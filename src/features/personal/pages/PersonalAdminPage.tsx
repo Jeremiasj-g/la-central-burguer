@@ -53,7 +53,7 @@ const actionClass = staffButtonTable;
 
 function TableLoading() {
   return <div className="animate-pulse overflow-hidden rounded-[15px] border border-neutral-200 bg-white">
-    <div className="h-11 bg-neutral-100"/>
+    <div className="h-11 border-b-2 border-central-orange bg-neutral-100"/>
     {Array.from({ length: 6 }, (_, index) => (
       <div key={index} className="flex h-14 items-center gap-5 border-t border-neutral-100 px-4">
         <div className="h-3 w-1/3 rounded bg-neutral-100"/><div className="h-3 w-1/4 rounded bg-neutral-100"/>

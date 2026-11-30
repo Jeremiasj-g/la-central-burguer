@@ -48,12 +48,12 @@ export function StaffTable<T>({
     <section className="min-w-0 overflow-hidden rounded-[15px] border border-neutral-200/80 bg-white">
       <div className="w-full overflow-x-auto">
         <table className={"w-full border-collapse text-left text-[12px] text-neutral-700 " + minWidthClassName}>
-          <thead className="bg-[#F3F4F6] text-[11px] font-medium text-neutral-600">
+          <thead className="border-b-2 border-central-orange bg-[#F3F4F6] text-[11px] font-medium text-neutral-600">
             <tr>
               {columns.map((column) => (
                 <th key={column.id} scope="col"
                   aria-sort={column.value ? sortBy === column.id ? sortDir === 'asc' ? 'ascending' : 'descending' : 'none' : undefined}
-                  className={'border-b border-neutral-200/75 px-4 py-3 font-medium ' + (column.numeric || column.id === 'action' ? 'text-right' : 'text-left')}>
+                  className={'px-4 py-3 font-medium ' + (column.numeric || column.id === 'action' ? 'text-right' : 'text-left')}>
                   {column.value ? (
                     <button type="button" onClick={() => {
                       if (sortBy === column.id) setSortDir((current) => current === 'asc' ? 'desc' : 'asc');
