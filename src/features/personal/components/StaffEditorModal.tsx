@@ -8,15 +8,17 @@ import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { Select } from '@/shared/components/ui/Select';
 import { Textarea } from '@/shared/components/ui/Textarea';
 import type { StaffDashboard, StaffAttendanceKind } from '../types/staff-payroll.types';
-import { getUnallocatedAdvance } from '../types/staff-payroll.types';
+import { getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, type StaffAmountMode } from '../types/staff-payroll.types';
 import { formatCurrency } from '@/shared/utils/format.utils';
+
+type AmountChoice = { amountMode?: StaffAmountMode; percent?: number };
 
 export type StaffEditor =
   | { type: 'rate'; employeeId: string; from: string; weekday: number | undefined; saturday: number | undefined; sunday: number | undefined }
   | { type: 'attendance'; employeeId: string; day: string; kind: StaffAttendanceKind; notes: string; reason: string; previouslyApproved: boolean; locked: boolean }
   | { type: 'payroll'; employeeId: string; from: string; to: string; notes: string }
-  | { type: 'payment'; employeeId: string; payrollId: string | null; amount: number | undefined; day: string; notes: string; requestKey: string }
-  | { type: 'apply'; payrollId: string; employeeId: string; advanceId: string; amount: number | undefined; requestKey: string }
+  | ({ type: 'payment'; employeeId: string; payrollId: string | null; amount: number | undefined; day: string; notes: string; requestKey: string } & AmountChoice)
+  | ({ type: 'apply'; payrollId: string; employeeId: string; advanceId: string; amount: number | undefined; requestKey: string } & AmountChoice)
   | { type: 'reverse'; id: string; kind: 'payment' | 'allocation'; reason: string };
 
 const controlClass = '!h-10 !rounded-[11px] !border-neutral-200 !bg-[#f7f7f9] !px-3 !text-[13px] !font-normal !text-neutral-900 !shadow-none !placeholder:text-neutral-400';
@@ -24,6 +26,43 @@ const labelClass = 'mb-1.5 block text-[11px] font-medium text-neutral-600';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block min-w-0"><span className={labelClass}>{label}</span>{children}</label>;
+}
+
+function AmountField({ label, limit, draft, onChange, busy }: {
+  label: string; limit: number; draft: AmountChoice & { amount: number | undefined };
+  onChange: (choice: AmountChoice & { amount: number | undefined }) => void; busy: boolean;
+}) {
+  const mode = draft.amountMode ?? 'manual';
+  const resolved = resolveStaffAmount(mode, limit, draft.amount, draft.percent);
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+        <span className="font-medium text-neutral-600">{label}</span>
+        <span className="tabular-nums text-neutral-600">Máximo: {formatCurrency(limit)}</span>
+      </div>
+      <div role="group" aria-label="Modalidad del importe" className="flex flex-wrap gap-1 border-b border-neutral-200">
+        {([['full','Monto completo'],['percent','Porcentaje'],['manual','Monto manual']] as const).map(([id,name])=>(
+          <button key={id} type="button" aria-pressed={mode===id} disabled={busy}
+            onClick={()=>{if(mode!==id)onChange({amountMode:id,percent:undefined,amount:undefined});}}
+            className={'border-b-2 px-3 py-2 text-[12px] font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-central-orange '+(mode===id?'border-central-orange text-neutral-900':'border-transparent text-neutral-500 hover:text-neutral-900')}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {mode==='percent' ? <Field label="Porcentaje (%)">
+          <NumericInput kind="decimal" min={0.01} max={100} maxDecimals={2} value={draft.percent}
+            disabled={busy} onValueChange={percent=>onChange({amountMode:mode,amount:draft.amount,percent})} className={controlClass} placeholder="Ej.: 50"/>
+        </Field>:null}
+        <div className={mode==='percent'?'':'col-span-2'}>
+          {mode==='manual' ? <NumericInput aria-label={label} kind="money" min={0.01} max={limit} value={draft.amount}
+            disabled={busy} onValueChange={amount=>onChange({amountMode:mode,amount,percent:draft.percent})} className={controlClass} placeholder="Ej.: $2.500,00"/>
+            : <Field label="Importe calculado"><output className="flex h-10 items-center rounded-[11px] border border-neutral-200 bg-[#f7f7f9] px-3 text-[13px] tabular-nums text-neutral-900" aria-live="polite">{resolved===undefined?'—':formatCurrency(resolved)}</output></Field>}
+        </div>
+      </div>
+      {mode==='manual' && draft.amount!==undefined && resolved===undefined ? <p role="alert" className="text-[11px] text-red-700">Ingresá un importe positivo que no supere el máximo.</p>:null}
+    </div>
+  );
 }
 
 export function StaffEditorModal({
@@ -44,6 +83,10 @@ export function StaffEditorModal({
     .filter((payment) => payment.employee_id === (draft.type === 'apply' ? draft.employeeId : '') && payment.payment_kind === 'advance')
     .filter((payment) => getUnallocatedAdvance(payment.id, dashboard) > 0)
     .map((payment) => ({ value: payment.id, label: payment.paid_on + ' · Disponible ' + formatCurrency(getUnallocatedAdvance(payment.id, dashboard)) }));
+  const amountLimit = draft.type==='apply' ? staffAmountLimit(draft.payrollId,dashboard,draft.advanceId)
+    : draft.type==='payment' && draft.payrollId ? staffAmountLimit(draft.payrollId,dashboard) : undefined;
+  const amountInvalid = amountLimit!==undefined && (draft.type==='apply' || draft.type==='payment')
+    && resolveStaffAmount(draft.amountMode??'manual',amountLimit,draft.amount,draft.percent)===undefined;
   const title = {
     rate: 'Nueva tarifa',
     attendance: 'Registrar asistencia',
@@ -65,7 +108,7 @@ export function StaffEditorModal({
       footer={
         <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-100 px-3.5 py-3.5 sm:px-5 sm:py-4">
           <Button variant="secondary" size="sm" className={staffButtonSecondary} type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
-          <Button variant={draft.type === 'reverse' ? 'danger' : 'primary'} size="sm" className={staffButtonAccent} type="submit" form="staff-editor" disabled={busy}>
+          <Button variant={draft.type === 'reverse' ? 'danger' : 'primary'} size="sm" className={staffButtonAccent} type="submit" form="staff-editor" disabled={busy || amountInvalid}>
             {busy ? 'Guardando…' : draft.type === 'reverse' ? 'Confirmar reversión' : 'Guardar'}
           </Button>
         </div>
@@ -142,10 +185,12 @@ export function StaffEditorModal({
             {draft.payrollId ? (
               <p className="text-[13px] text-neutral-700">Liquidación de <strong className="font-semibold">{employeeName(draft.employeeId)}</strong></p>
             ) : employeeSelector(draft.employeeId, (value) => onChange({ ...draft, employeeId: value }))}
-            <Field label="Importe entregado">
-              <NumericInput kind="money" value={draft.amount} min={0.01} onValueChange={(value) => onChange({ ...draft, amount: value })}
-                className={controlClass} placeholder="Ej.: 2500,50"/>
-            </Field>
+            {draft.payrollId ? <AmountField label="Importe entregado" limit={amountLimit??0} draft={draft} busy={busy}
+              onChange={choice=>onChange({...draft,...choice,requestKey:crypto.randomUUID()})}/>
+              : <Field label="Importe entregado">
+                <NumericInput kind="money" value={draft.amount} min={0.01} onValueChange={(value) => onChange({ ...draft, amount: value })}
+                  className={controlClass} placeholder="Ej.: $2.500,00"/>
+              </Field>}
             <Field label="Fecha de pago">
               <DatePickerField ariaLabel="Fecha del pago" maxDate={today} value={draft.day} onChange={(value) => onChange({ ...draft, day: value })}/>
             </Field>
@@ -162,13 +207,11 @@ export function StaffEditorModal({
             <p className="text-[13px] text-neutral-700">Aplicar un anticipo disponible de <strong className="font-semibold">{employeeName(draft.employeeId)}</strong> a esta liquidación.</p>
             <Field label="Anticipo">
               <Select variant="light" value={draft.advanceId || undefined} placeholder="Seleccionar anticipo"
-                options={advances} onValueChange={(value) => onChange({ ...draft, advanceId: value })}
+                options={advances} disabled={busy} onValueChange={(value) => onChange({ ...draft, advanceId: value, amountMode:'manual',percent:undefined,amount:undefined,requestKey:crypto.randomUUID() })}
                 className="!rounded-[11px] !border-neutral-200 !bg-[#f7f7f9]"/>
             </Field>
-            <Field label="Importe a aplicar">
-              <NumericInput kind="money" min={0.01} value={draft.amount} onValueChange={(value) => onChange({ ...draft, amount: value })}
-                className={controlClass} placeholder="Ej.: 2500,50"/>
-            </Field>
+            <AmountField label="Importe a aplicar" limit={amountLimit??0} draft={draft} busy={busy}
+              onChange={choice=>onChange({...draft,...choice,requestKey:crypto.randomUUID()})}/>
             <p className="text-[12px] text-neutral-500">Aplicar un anticipo descuenta el saldo, pero no registra una nueva salida de dinero.</p>
           </>
         ) : null}

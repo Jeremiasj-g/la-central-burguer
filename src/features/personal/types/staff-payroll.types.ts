@@ -92,3 +92,25 @@ export function getUnallocatedAdvance(id: string, dashboard: StaffDashboard): nu
     .reduce((sum, item) => sum + Number(item.amount), 0);
   return Math.max(0, Math.round((Number(advance.amount) - allocated) * 100) / 100);
 }
+
+export type StaffAmountMode = 'manual' | 'full' | 'percent';
+
+export function staffAmountLimit(payrollId: string, dashboard: StaffDashboard, advanceId?: string): number {
+  if (!dashboard.payrolls.some(row => row.id === payrollId)) return 0;
+  const pending = getPayrollBalance(payrollId, dashboard).pending;
+  return advanceId === undefined ? pending : Math.min(pending, getUnallocatedAdvance(advanceId, dashboard));
+}
+
+export function resolveStaffAmount(mode: StaffAmountMode, limit: number, manual?: number, percent?: number): number | undefined {
+  if (!Number.isFinite(limit) || limit <= 0) return undefined;
+  const cents = Math.round(limit * 100);
+  if (mode === 'full') return cents / 100;
+  if (mode === 'percent') {
+    if (percent === undefined || !Number.isFinite(percent) || percent <= 0 || percent > 100) return undefined;
+    const amount = Math.round(cents * percent / 100);
+    return amount > 0 ? amount / 100 : undefined;
+  }
+  if (manual === undefined || !Number.isFinite(manual) || manual <= 0 || manual > limit ||
+    Math.abs(manual * 100 - Math.round(manual * 100)) > 0.000001) return undefined;
+  return manual;
+}

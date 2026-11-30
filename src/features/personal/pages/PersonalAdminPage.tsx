@@ -26,7 +26,7 @@ import {
   staffButtonPrimary, staffButtonSecondary, staffButtonExport, staffButtonTable,
 } from '../components/staff-button.styles';
 import {
-  getPayrollBalance, getUnallocatedAdvance, type StaffAttendance,
+  getPayrollBalance, getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, type StaffAttendance,
   type StaffDashboard, type StaffEmployee, type StaffPayment, type StaffPayroll,
   type StaffAdvanceAllocation,
 } from '../types/staff-payroll.types';
@@ -301,14 +301,18 @@ export function PersonalAdminPage() {
           if (!draft.employeeId || !draft.from || !draft.to || draft.to < draft.from) throw Error('Ingresá un período válido.');
           if (draft.to > argentinaDay()) throw Error('El período de liquidación no puede terminar después de hoy.');
           return createStaffPayroll(draft.employeeId, draft.from, draft.to, draft.notes);
-        case 'payment':
-          if (!draft.employeeId || !draft.day || !(draft.amount && draft.amount > 0)) throw Error('Completá empleado, fecha e importe.');
+        case 'payment': {
+          const amount = draft.payrollId ? resolveStaffAmount(draft.amountMode??'manual',staffAmountLimit(draft.payrollId,dashboard),draft.amount,draft.percent) : draft.amount;
+          if (!draft.employeeId || !draft.day || !(amount && amount > 0)) throw Error('Completá empleado, fecha e importe válido dentro del saldo.');
           if (draft.day > argentinaDay()) throw Error('No se puede registrar un pago con fecha futura.');
-          return recordStaffPayment(draft.employeeId, draft.payrollId, draft.amount, draft.day,
+          return recordStaffPayment(draft.employeeId, draft.payrollId, amount, draft.day,
             draft.payrollId ? 'payroll' : 'advance', draft.notes, draft.requestKey);
-        case 'apply':
-          if (!draft.advanceId || !(draft.amount && draft.amount > 0)) throw Error('Seleccioná anticipo e importe.');
-          return applyStaffAdvance(draft.advanceId, draft.payrollId, draft.amount, draft.requestKey);
+        }
+        case 'apply': {
+          const amount=resolveStaffAmount(draft.amountMode??'manual',staffAmountLimit(draft.payrollId,dashboard,draft.advanceId),draft.amount,draft.percent);
+          if (!draft.advanceId || amount===undefined) throw Error('Seleccioná anticipo e importe válido dentro del saldo disponible.');
+          return applyStaffAdvance(draft.advanceId, draft.payrollId, amount, draft.requestKey);
+        }
         case 'reverse':
           if (draft.reason.trim().length < 5) throw Error('Ingresá un motivo de reversión.');
           return draft.kind === 'payment'
