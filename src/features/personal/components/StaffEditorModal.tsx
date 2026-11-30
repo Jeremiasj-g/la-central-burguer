@@ -6,6 +6,8 @@ import { DatePickerField } from '@/shared/components/ui/DatePickerField';
 import { Modal } from '@/shared/components/ui/Modal';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { Select } from '@/shared/components/ui/Select';
+import { Input } from '@/shared/components/ui/Input';
+import { STAFF_DAYS, type StaffSpecialRate } from '../types/staff-payroll.types';
 import { Textarea } from '@/shared/components/ui/Textarea';
 import type { StaffDashboard, StaffAttendanceKind } from '../types/staff-payroll.types';
 import { getUnallocatedAdvance, getPayrollBalance, staffAmountLimit, resolveStaffAmount, type StaffAmountMode } from '../types/staff-payroll.types';
@@ -14,7 +16,8 @@ import { formatCurrency } from '@/shared/utils/format.utils';
 type AmountChoice = { amountMode?: StaffAmountMode; percent?: number };
 
 export type StaffEditor =
-  | { type: 'rate'; employeeId: string; from: string; weekday: number | undefined; saturday: number | undefined; sunday: number | undefined }
+  | { type: 'rate'; employeeId: string; from: string; days: (number|undefined)[]; inherit: boolean }
+  | { type:'special'; employeeId:string; day:string; reason:string; mode:StaffSpecialRate['mode']; value:number|undefined }
   | { type: 'attendance'; employeeId: string; day: string; kind: StaffAttendanceKind; notes: string; reason: string; previouslyApproved: boolean; locked: boolean }
   | { type: 'payroll'; employeeId: string; from: string; to: string; notes: string }
   | ({ type: 'payment'; employeeId: string; payrollId: string | null; amount: number | undefined; day: string; notes: string; requestKey: string } & AmountChoice)
@@ -93,6 +96,7 @@ export function StaffEditorModal({
   const applyAmount = draft.type==='apply' ? amountLimit??0 : 0;
   const title = {
     rate: 'Nueva tarifa',
+    special: 'Nueva fecha especial',
     attendance: 'Registrar asistencia',
     payroll: 'Generar liquidación',
     payment: draft.type === 'payment' && draft.payrollId ? 'Registrar pago' : 'Registrar anticipo',
@@ -120,25 +124,26 @@ export function StaffEditorModal({
       <form id="staff-editor" onSubmit={(event) => { event.preventDefault(); onSave(); }} className="space-y-4">
         {draft.type === 'rate' ? (
           <>
-            {employeeSelector(draft.employeeId, (value) => onChange({ ...draft, employeeId: value }))}
-            <Field label="Tarifa vigente desde">
-              <DatePickerField ariaLabel="Fecha de inicio de tarifa" value={draft.from} onChange={(value) => onChange({ ...draft, from: value })}/>
-            </Field>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {([
-                ['weekday', 'Lunes a viernes'],
-                ['saturday', 'Sábado'],
-                ['sunday', 'Domingo'],
-              ] as const).map(([field, label]) => (
-                <Field key={field} label={label}>
-                  <NumericInput kind="money" min={0} value={draft[field]} onValueChange={(value) => onChange({ ...draft, [field]: value })}
-                    className={controlClass} placeholder="Ej.: 2500,50"/>
-                </Field>
-              ))}
-            </div>
+            <Field label="Aplicar a"><Select variant="light" value={draft.employeeId||'all'} options={[{value:'all',label:'Todo el personal'},...employees]} disabled={busy} onValueChange={value=>onChange({...draft,employeeId:value==='all'?'':value,inherit:false})}/></Field>
+            <Field label="Vigente desde"><DatePickerField ariaLabel="Vigente desde" value={draft.from} onChange={from=>onChange({...draft,from})}/></Field>
+            {draft.employeeId ? <Field label="Tipo de tarifa"><Select variant="light" value={draft.inherit?'general':'individual'} options={[{value:'individual',label:'Tarifa particular'},{value:'general',label:'Volver a tarifa general'}]} onValueChange={value=>onChange({...draft,inherit:value==='general'})}/></Field>:null}
+            {!draft.inherit ? <>
+              <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy||draft.days[0]===undefined} onClick={()=>onChange({...draft,days:Array(7).fill(draft.days[0])})}>Igualar todos los días al lunes</Button>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {STAFF_DAYS.map((label,index)=><Field key={label} label={label}><NumericInput kind="money" min={0} zeroAsEmpty={false} value={draft.days[index]} disabled={busy} onValueChange={value=>onChange({...draft,days:draft.days.map((v,i)=>i===index?value:v)})} className={controlClass} placeholder="Ej.: $10.000,00"/></Field>)}
+              </div>
+            </>:null}
             <p className="text-[12px] text-neutral-500">Cada cambio crea una nueva versión. No modifica jornadas ya aprobadas.</p>
           </>
-        ) : null}
+        ):null}
+        {draft.type==='special' ? <>
+          <Field label="Aplicar a"><Select variant="light" value={draft.employeeId||'all'} options={[{value:'all',label:'Todo el personal'},...employees]} onValueChange={value=>onChange({...draft,employeeId:value==='all'?'':value})}/></Field>
+          <Field label="Fecha"><DatePickerField ariaLabel="Fecha especial" value={draft.day} onChange={day=>onChange({...draft,day})}/></Field>
+          <Field label="Motivo"><Input value={draft.reason} maxLength={200} onChange={e=>onChange({...draft,reason:e.target.value})} placeholder="Ej.: Navidad" className={controlClass}/></Field>
+          <Field label="Modalidad"><Select variant="light" value={draft.mode} options={[{value:'multiplier',label:'Multiplicador'},{value:'percent',label:'Adicional porcentual'},{value:'fixed',label:'Importe fijo'}]} onValueChange={value=>onChange({...draft,mode:value as StaffSpecialRate['mode'],value:undefined})}/></Field>
+          <Field label={draft.mode==='fixed'?'Importe fijo':draft.mode==='percent'?'Adicional (%)':'Multiplicador'}><NumericInput kind={draft.mode==='fixed'?'money':'decimal'} maxDecimals={2} min={draft.mode==='multiplier'?0.01:0} value={draft.value} onValueChange={value=>onChange({...draft,value})} className={controlClass} placeholder={draft.mode==='multiplier'?'Ej.: 2':draft.mode==='percent'?'Ej.: 50':'Ej.: $25.000,00'}/></Field>
+          <p className="text-[12px] text-neutral-500">La excepción individual tiene prioridad sobre la general. No se acumulan ni modifican jornadas aprobadas.</p>
+        </>:null}
 
         {draft.type === 'attendance' ? (
           <>

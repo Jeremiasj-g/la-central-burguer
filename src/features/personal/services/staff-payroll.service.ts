@@ -100,3 +100,8 @@ export const createStaffPayrollBatch = (ids: string[], fromDay: string, toDay: s
 
 export const approveStaffWeek = (ids: string[]) =>
   staffRpc<number>('admin_staff_approve_week', { attendance_uuids: ids });
+
+export const addStaffDailyRate=(employeeId:string|null,from:string,days:(number|undefined)[],inherit:boolean)=>
+ staffRpc<string>('admin_staff_add_daily_rate',{employee_uuid:employeeId,valid_from:from,day_values:inherit?null:days,use_general:inherit});
+export const addStaffSpecialRate=(employeeId:string|null,day:string,reason:string,mode:string,value:number)=>
+ staffRpc<string>('admin_staff_add_special_rate',{employee_uuid:employeeId,special_day:day,special_reason:reason,special_mode:mode,special_value:value});

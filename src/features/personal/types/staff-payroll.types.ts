@@ -12,7 +12,8 @@ export interface StaffEmployee {
 }
 export interface StaffRate {
   id: string;
-  employee_id: string;
+  employee_id: string | null;
+  inherit_general?: boolean;
   effective_from: string;
   weekday_rate: number;
   saturday_rate: number;
@@ -64,6 +65,8 @@ export interface StaffAdvanceAllocation {
 export interface StaffDashboard {
   employees: StaffEmployee[];
   rates: StaffRate[];
+  rate_days?: {rate_id:string;iso_day:number;amount:number}[];
+  special_rates?: StaffSpecialRate[];
   attendance: StaffAttendance[];
   payrolls: StaffPayroll[];
   lines: StaffPayrollLine[];
@@ -113,4 +116,15 @@ export function resolveStaffAmount(mode: StaffAmountMode, limit: number, manual?
   if (manual === undefined || !Number.isFinite(manual) || manual <= 0 || manual > limit ||
     Math.abs(manual * 100 - Math.round(manual * 100)) > 0.000001) return undefined;
   return manual;
+}
+
+export interface StaffSpecialRate {id:string;employee_id:string|null;work_date:string;reason:string;mode:'multiplier'|'percent'|'fixed';value:number}
+export const STAFF_DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as const;
+export function effectiveStaffRate(rates:StaffRate[],employeeId:string,day:string):StaffRate|undefined {
+ const latest=(id:string|null)=>rates.filter(r=>r.employee_id===id && r.effective_from<=day).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0];
+ const individual=latest(employeeId);
+ return individual&&!individual.inherit_general?individual:latest(null);
+}
+export function staffRateDay(rate:StaffRate,day:number,dashboard:StaffDashboard):number {
+ return Number(dashboard.rate_days?.find(r=>r.rate_id===rate.id&&r.iso_day===day)?.amount ?? (day===6?rate.saturday_rate:day===7?rate.sunday_rate:rate.weekday_rate));
 }

@@ -11,7 +11,7 @@ import { formatCurrency } from '@/shared/utils/format.utils';
 import { ROUTES } from '@/shared/constants/routes';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 import {
-  addStaffRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
+  addStaffDailyRate, addStaffSpecialRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
   readStaffDashboard, readPendingStaffAttendance, recordStaffPayment, reverseStaffAllocation, reverseStaffPayment,
   saveStaffAttendance, saveStaffWeek, createStaffPayrollBatch, approveStaffWeek,
 } from '../services/staff-payroll.service';
@@ -26,14 +26,15 @@ import {
   staffButtonPrimary, staffButtonSecondary, staffButtonExport, staffButtonTable,
 } from '../components/staff-button.styles';
 import {
-  getPayrollBalance, getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, type StaffAttendance,
+  getPayrollBalance, getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, effectiveStaffRate, staffRateDay, STAFF_DAYS, type StaffRate, type StaffSpecialRate, type StaffAttendance,
   type StaffDashboard, type StaffEmployee, type StaffPayment, type StaffPayroll,
   type StaffAdvanceAllocation,
 } from '../types/staff-payroll.types';
 
-type Tab = 'employees' | 'attendance' | 'payrolls' | 'payments';
+type Tab = 'employees' | 'rates' | 'attendance' | 'payrolls' | 'payments';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'employees', label: 'Personal' },
+  { id: 'rates', label: 'Tarifas' },
   { id: 'attendance', label: 'Asistencias' },
   { id: 'payrolls', label: 'Liquidaciones' },
   { id: 'payments', label: 'Pagos' },
@@ -71,6 +72,7 @@ export function PersonalAdminPage() {
   const [from, setFrom] = useState(today.slice(0, 7) + '-01');
   const [to, setTo] = useState(today);
   const [tab, setTab] = useState<Tab>('employees');
+  const [rateView,setRateView]=useState<'general'|'individual'|'special'|'history'>('general');
   const [weeklyDraft, setWeeklyDraft] = useState<AttendanceDraft>({});
   const [weekAnchor, setWeekAnchor] = useState(today);
   const [confirmOperation, setConfirmOperation] = useState<'week' | 'batch' | 'approve' | null>(null);
@@ -146,13 +148,7 @@ export function PersonalAdminPage() {
   },[today,revision]);
 
   const employeesById = useMemo(() => new Map(dashboard.employees.map((employee) => [employee.id, employee])), [dashboard]);
-  const latestRates = useMemo(() => {
-    const result = new Map<string, StaffDashboard['rates'][number]>();
-    for (const rate of [...dashboard.rates].sort((a, b) => b.effective_from.localeCompare(a.effective_from))) {
-      if (!result.has(rate.employee_id) && rate.effective_from <= today) result.set(rate.employee_id, rate);
-    }
-    return result;
-  }, [dashboard.rates, today]);
+  const latestRates = useMemo(()=>new Map(dashboard.employees.map(e=>[e.id,effectiveStaffRate(dashboard.rates,e.id,today)])),[dashboard,today]);
   const nameFor = (employeeId: string) => employeesById.get(employeeId)?.full_name ?? 'Empleado';
   const eligible = (employeeId: string) =>
     (employeeFilter === 'all' || employeeFilter === employeeId)
@@ -222,7 +218,7 @@ export function PersonalAdminPage() {
     });
   }
   function newRate(employeeId = '') {
-    openEditor({ type: 'rate', employeeId, from: today, weekday: undefined, saturday: undefined, sunday: undefined });
+    openEditor({ type: 'rate', employeeId, from: today, days: Array(7).fill(undefined), inherit:false });
   }
   function newPayroll(employeeId = '') {
     openEditor({ type: 'payroll', employeeId, from, to, notes: '' });
@@ -261,7 +257,7 @@ export function PersonalAdminPage() {
     } else if (operation === 'approve') {
       const ids = [...approvalIds];
       if (!ids.length) return;
-      const missing=dashboard.attendance.find(item=>ids.includes(item.id) && item.attendance_kind==='present' && !dashboard.rates.some(rate=>rate.employee_id===item.employee_id && rate.effective_from<=item.work_date));
+      const missing=dashboard.attendance.find(item=>ids.includes(item.id) && item.attendance_kind==='present' && !effectiveStaffRate(dashboard.rates,item.employee_id,item.work_date));
       if(missing){
         toast.error(`${nameFor(missing.employee_id)}: configurá una tarifa vigente para el ${dayLabel(missing.work_date)}.`);
         return;
@@ -289,9 +285,11 @@ export function PersonalAdminPage() {
     await runAction(async () => {
       switch (draft.type) {
         case 'rate':
-          if (!draft.employeeId || !draft.from || [draft.weekday, draft.saturday, draft.sunday]
-            .some((value) => value === undefined || value < 0)) throw Error('Completá el empleado, la fecha y las tres tarifas.');
-          return addStaffRate(draft.employeeId, draft.from, draft.weekday!, draft.saturday!, draft.sunday!);
+          if (!draft.from || (!draft.inherit && (draft.days.length!==7 || draft.days.some(v=>v===undefined||!Number.isFinite(v)||v<0)))) throw Error('Completá la vigencia y las siete tarifas.');
+          return addStaffDailyRate(draft.employeeId||null,draft.from,draft.days,draft.inherit);
+        case 'special':
+          if(!draft.day||draft.reason.trim().length<2||draft.value===undefined||!Number.isFinite(draft.value)||draft.value<0||(draft.mode==='multiplier'&&draft.value<=0)) throw Error('Completá fecha, motivo e importe válido.');
+          return addStaffSpecialRate(draft.employeeId||null,draft.day,draft.reason,draft.mode,draft.value);
         case 'attendance':
           if (!draft.employeeId || !draft.day) throw Error('Seleccioná empleado y fecha.');
           if (draft.day > argentinaDay()) throw Error('No se puede registrar una asistencia posterior a hoy.');
@@ -322,6 +320,18 @@ export function PersonalAdminPage() {
     }, 'Cambios guardados correctamente.');
   }
 
+  const rateColumns:StaffColumn<StaffRate>[]=[
+    {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?nameFor(r.employee_id):'General'},
+    {id:'date',title:'Vigente desde',value:r=>r.effective_from,render:r=>dayLabel(r.effective_from)},
+    ...STAFF_DAYS.map((day,index):StaffColumn<StaffRate>=>({id:'d'+index,title:day.slice(0,3),numeric:true,value:r=>r.inherit_general?null:staffRateDay(r,index+1,dashboard),render:r=>r.inherit_general?'—':money(staffRateDay(r,index+1,dashboard))})),
+    {id:'status',title:'Estado',value:r=>r.effective_from>today?'Programada':dashboard.rates.some(x=>x.employee_id===r.employee_id&&x.effective_from>r.effective_from&&x.effective_from<=today)?'Histórica':'Vigente',render:r=>r.inherit_general?'Hereda general':r.effective_from>today?'Programada':dashboard.rates.some(x=>x.employee_id===r.employee_id&&x.effective_from>r.effective_from&&x.effective_from<=today)?'Histórica':'Vigente'},
+  ];
+  const specialColumns:StaffColumn<StaffSpecialRate>[]=[
+    {id:'date',title:'Fecha',value:r=>r.work_date,render:r=>dayLabel(r.work_date)},
+    {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?nameFor(r.employee_id):'General'},
+    {id:'reason',title:'Motivo',value:r=>r.reason,render:r=>r.reason},
+    {id:'value',title:'Excepción',value:r=>r.value,render:r=>r.mode==='fixed'?money(r.value):r.mode==='percent'?'+'+r.value+'%':'×'+r.value},
+  ];
   const employeeColumns: StaffColumn<StaffEmployee>[] = [
     { id: 'name', title: 'Empleado', value: (row) => row.full_name,
       render: (row) => <span className="font-medium text-neutral-900">{row.full_name}</span> },
@@ -329,14 +339,9 @@ export function PersonalAdminPage() {
       render: (row) => <span className={'rounded-full px-2 py-1 text-[11px] ' +
         (row.active ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-500')}>
         {row.active ? 'Activo' : 'Inactivo'}</span> },
-    { id: 'rate', title: 'Tarifa L–V', numeric: true, value: (row) => latestRates.get(row.id)?.weekday_rate ?? null,
-      render: (row) => latestRates.has(row.id) ? money(latestRates.get(row.id)!.weekday_rate) : 'Sin tarifa' },
-    { id: 'weekend', title: 'Sáb. / Dom.', numeric: true, value: (row) => latestRates.get(row.id)?.saturday_rate ?? null,
-      render: (row) => latestRates.has(row.id)
-        ? money(latestRates.get(row.id)!.saturday_rate) + ' / ' + money(latestRates.get(row.id)!.sunday_rate)
-        : '—' },
+    { id:'rate',title:'Tarifa vigente',value:row=>latestRates.get(row.id)?(latestRates.get(row.id)!.employee_id?'Particular':'General'):'Sin tarifa',render:row=>latestRates.get(row.id)?(latestRates.get(row.id)!.employee_id?'Particular':'General'):'Sin tarifa' },
     { id: 'action', title: 'Acción', render: (row) => <div className="flex flex-wrap justify-end gap-2">
-      <button type="button" className={actionClass} disabled={!row.active} onClick={() => newRate(row.id)}>Tarifas</button>
+      <button type="button" className={actionClass} disabled={!row.active} onClick={() => requestNavigation(()=>{setTab('rates');setRateView('individual');newRate(row.id);})}>Tarifas</button>
     </div> },
   ];
 
@@ -484,6 +489,16 @@ export function PersonalAdminPage() {
         <StaffTable loading={refreshing} rows={displayedEmployees} columns={employeeColumns} getId={rowId}
           initialSort="name" emptyMessage="No hay usuarios con rol Personal. Asigná ese rol desde Usuarios para comenzar."/>
       </div>
+      <div className={tab === 'rates' && !initialLoading ? 'space-y-4' : 'hidden'}>
+        <div className="flex flex-wrap justify-between gap-3">
+          <div role="group" aria-label="Tipos de tarifa" className={staffTabListClass}>
+            {([['general','General'],['individual','Particulares'],['special','Fechas especiales'],['history','Historial']] as const).map(([id,label])=><button key={id} type="button" aria-pressed={rateView===id} className={staffTabClass(rateView===id)} onClick={()=>setRateView(id)}>{label}</button>)}
+          </div>
+          <Button type="button" variant="dark" className={staffButtonPrimary} disabled={busy||refreshing} onClick={()=>rateView==='special'?openEditor({type:'special',employeeId:'',day:today,reason:'',mode:'multiplier',value:2}):newRate(rateView==='individual'?(employeeFilter==='all'?dashboard.employees.find(e=>e.active)?.id??'':employeeFilter):'')}><Plus size={14}/> {rateView==='special'?'Fecha especial':'Nueva tarifa'}</Button>
+        </div>
+        {rateView==='special'?<StaffTable rows={(dashboard.special_rates??[]).filter(r=>!r.employee_id||eligible(r.employee_id))} columns={specialColumns} getId={rowId} loading={refreshing} initialSort="date"/>:
+          <StaffTable rows={dashboard.rates.filter(r=>(rateView==='history'||(rateView==='general'?!r.employee_id:!!r.employee_id))&&(!r.employee_id||eligible(r.employee_id)))} columns={rateColumns} getId={rowId} loading={refreshing} initialSort="date"/>}
+      </div>
       <div className={tab === 'attendance' && !initialLoading ? '' : 'hidden'}>
         <WeeklyAttendanceGrid employees={displayedEmployees}
           attendance={dashboard.attendance} lines={dashboard.lines} payrolls={dashboard.payrolls}
@@ -499,7 +514,7 @@ export function PersonalAdminPage() {
               return;
             }
             const record=dashboard.attendance.find(item=>item.id===id);
-            if(record?.attendance_kind==='present' && !dashboard.rates.some(rate=>rate.employee_id===record.employee_id && rate.effective_from<=record.work_date)){
+            if(record?.attendance_kind==='present' && !effectiveStaffRate(dashboard.rates,record.employee_id,record.work_date)){
               toast.error(`${nameFor(record.employee_id)}: configurá una tarifa vigente para el ${dayLabel(record.work_date)}.`);
               return;
             }
