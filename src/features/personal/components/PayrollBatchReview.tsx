@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import { AlertCircle, Check } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { DatePickerField } from '@/shared/components/ui/DatePickerField';
+import { TablePagination } from '@/shared/components/ui/TablePagination';
+import { ArrowDown, ArrowDownUp, ArrowUp } from 'lucide-react';
 import { StaffCheckbox } from './StaffCheckbox';
 import { staffButtonAccent } from './staff-button.styles';
 import { formatCurrency } from '@/shared/utils/format.utils';
@@ -44,6 +46,22 @@ export function PayrollBatchReview({
 }) {
   const rows = useMemo(() => calculatePayrollPreview(data,from,to,employees),[data,from,to,employees]);
   const [selected,setSelected] = useState<string[]>([]);
+  const [page,setPage] = useState(1);
+  const [sort,setSort] = useState<{key:'name'|'days'|'gross'|'ready';desc:boolean}>({key:'name',desc:false});
+  const sorted = [...rows].sort((a,b)=>{
+    const left=a[sort.key], right=b[sort.key];
+    const comparison=typeof left==='string' ? left.localeCompare(String(right),'es',{sensitivity:'base'}) : Number(left)-Number(right);
+    return (sort.desc ? -comparison : comparison) || a.id.localeCompare(b.id);
+  });
+  const safePage=Math.min(page,Math.max(1,Math.ceil(sorted.length/10)));
+  const visible=sorted.slice((safePage-1)*10,safePage*10);
+  const sortHeader=(key:typeof sort.key,label:string,numeric=false)=>(
+    <th scope="col" aria-sort={sort.key===key?(sort.desc?'descending':'ascending'):'none'} className={'px-3 py-3 font-medium '+(numeric?'text-right':'text-left')}>
+      <button type="button" className="inline-flex items-center gap-1.5 rounded focus-visible:outline-2 focus-visible:outline-central-orange" onClick={()=>{setSort(current=>({key,desc:current.key===key?!current.desc:false}));setPage(1);}}>
+        {label}{sort.key===key?(sort.desc?<ArrowDown size={13}/>:<ArrowUp size={13}/>):<ArrowDownUp size={13} className="text-neutral-400"/>}
+      </button>
+    </th>
+  );
   const valid = from.length===10 && to.length===10 && from<=to && to<=today
     && Math.floor((Date.parse(to+'T12:00:00Z')-Date.parse(from+'T12:00:00Z'))/86400000)<=92;
   const ready = valid ? rows.filter(row=>row.ready) : [];
@@ -77,14 +95,14 @@ export function PayrollBatchReview({
                   mixed={ready.some(row=>selected.includes(row.id)) && !ready.every(row=>selected.includes(row.id))}
                   onChange={value=>setSelected(value?ready.map(row=>row.id):[])} />
               </th>
-              <th scope="col" className="px-3 py-3 text-left font-medium">Empleado</th>
-              <th scope="col" className="px-3 py-3 text-right font-medium">Jornadas</th>
-              <th scope="col" className="px-3 py-3 text-right font-medium">Devengado</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium">Validación</th>
+              {sortHeader('name','Empleado')}
+              {sortHeader('days','Jornadas',true)}
+              {sortHeader('gross','Devengado',true)}
+              {sortHeader('ready','Validación')}
             </tr>
           </thead>
           <tbody>
-            {rows.map(row=><tr key={row.id} className="border-t border-neutral-100">
+            {visible.map(row=><tr key={row.id} className="border-t border-neutral-100 odd:bg-white even:bg-[#F3F4F6] hover:bg-neutral-100 transition-colors duration-200 motion-reduce:transition-none">
               <td className="px-4 py-3">
                 <StaffCheckbox label={`Seleccionar ${row.name}`} disabled={!valid || !row.ready || busy}
                   checked={row.ready && selected.includes(row.id)}
@@ -104,6 +122,7 @@ export function PayrollBatchReview({
           </tbody>
         </table>
       </div>
+      <TablePagination page={safePage} pageSize={10} totalItems={rows.length} onPageChange={setPage}/>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 px-4 py-3 sm:px-5">
         <p className="text-[11px] text-neutral-500">{blocked.length} con incidencias · {ready.length} elegible(s) · {chosen.length} seleccionado(s) · {formatCurrency(chosen.reduce((sum,r)=>sum+r.gross,0))}</p>
         <Button variant="primary" size="sm" className={staffButtonAccent} disabled={busy || !valid || !chosen.length} onClick={()=>onBatch(chosen.map(row=>row.id))}>

@@ -149,10 +149,10 @@ export function WeeklyAttendanceGrid({
             </tr>
           </thead>
           <tbody>
-            {visible.map(employee => {
+            {visible.map((employee, index) => {
               const weeklyRows = week.map(w => byKey.get(attendanceKey(employee.id,w.day))).filter((r): r is StaffAttendance => Boolean(r));
               return <Fragment key={employee.id}>
-                <tr className="border-b border-neutral-100 transition-colors duration-200 hover:bg-neutral-50/60">
+                <tr className={'border-b border-neutral-100 transition-colors duration-200 hover:bg-neutral-100 motion-reduce:transition-none ' + (index % 2 === 0 ? 'bg-white' : 'bg-[#F3F4F6]')}>
                   <th scope="row" className="px-4 py-3 text-left font-medium text-neutral-900 sm:px-5">
                     {employee.full_name}
                     {!employee.active ? <span className="block text-[10px] font-normal text-neutral-400">Inactivo</span> : null}
@@ -199,10 +199,10 @@ export function WeeklyAttendanceGrid({
                     className={'grid min-w-0 transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ' +
                       (expanded===employee.id ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
                     <div className="min-h-0 overflow-hidden">
-                      <div className="bg-neutral-50/70 px-4 py-3 sm:px-5">
+                      <div className={'px-4 py-3 sm:px-5 ' + (index % 2 === 0 ? 'bg-white' : 'bg-[#F3F4F6]')}>
                         <div className="space-y-2">
                     {weeklyRows.length ? weeklyRows.map(row =>
-                      <div key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-neutral-100 py-2 text-[11px] last:border-0">
+                      <div key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-neutral-100 px-2 py-2 text-[11px] last:border-0 odd:bg-white even:bg-[#F3F4F6]">
                         <span className="min-w-20 text-neutral-700">{row.work_date.split('-').reverse().join('/')}</span>
                         <span>{row.attendance_kind==='present' ? 'Presente' : 'Ausente'}</span>
                         <span className={row.approval_status==='approved'?'text-emerald-700':'text-amber-700'}>

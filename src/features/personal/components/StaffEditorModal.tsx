@@ -61,7 +61,7 @@ export function StaffEditorModal({
   );
 
   return (
-    <Modal open title={title} theme="light" onClose={onClose} size="md"
+    <Modal open title={title} theme="light" onClose={()=>{if(!busy)onClose();}} size="md"
       footer={
         <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-100 px-3.5 py-3.5 sm:px-5 sm:py-4">
           <Button variant="secondary" size="sm" className={staffButtonSecondary} type="button" onClick={onClose} disabled={busy}>Cancelar</Button>

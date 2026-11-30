@@ -53,7 +53,7 @@ export function StaffTable<T>({
               {columns.map((column) => (
                 <th key={column.id} scope="col"
                   aria-sort={column.value ? sortBy === column.id ? sortDir === 'asc' ? 'ascending' : 'descending' : 'none' : undefined}
-                  className={'border-b border-neutral-200/75 px-4 py-3 font-medium ' + (column.numeric ? 'text-right' : 'text-left')}>
+                  className={'border-b border-neutral-200/75 px-4 py-3 font-medium ' + (column.numeric || column.id === 'action' ? 'text-right' : 'text-left')}>
                   {column.value ? (
                     <button type="button" onClick={() => {
                       if (sortBy === column.id) setSortDir((current) => current === 'asc' ? 'desc' : 'asc');
@@ -70,9 +70,9 @@ export function StaffTable<T>({
           </thead>
           <tbody>
             {visible.map((row) => (
-              <tr key={getId(row)} className="transition-colors duration-200 hover:bg-neutral-50">
+              <tr key={getId(row)} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 hover:bg-neutral-100 motion-reduce:transition-none">
                 {columns.map((column) => (
-                  <td key={column.id} className={'border-b border-neutral-100 px-4 py-3 align-middle ' + (column.numeric ? 'text-right tabular-nums' : '')}>
+                  <td key={column.id} className={'border-b border-neutral-100 px-4 py-3 align-middle ' + (column.numeric ? 'text-right tabular-nums' : column.id === 'action' ? 'text-right' : '')}>
                     {column.render(row)}
                   </td>
                 ))}

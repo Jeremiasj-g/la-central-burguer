@@ -70,3 +70,20 @@ describe('Contratos de UI / estados, navegación y accesibilidad',()=>{
     assert.match(access,/central-burguer-dev/);
   });
 });
+
+
+describe('Personal / estándar de filas alternadas',()=>{
+  test('las cuatro tablas usan fondos alternados y la grilla cuenta empleados, no filas auxiliares',()=>{
+    for(const name of ['StaffTable','PayrollBatchReview','PayrollReceiptModal','WeeklyAttendanceGrid']){
+      const source=require('node:fs').readFileSync('src/features/personal/components/'+name+'.tsx','utf8');
+      assert.ok(source.includes('bg-[#F3F4F6]'));
+      assert.ok(source.includes(name==='WeeklyAttendanceGrid'?'index % 2 === 0':'even:bg-[#F3F4F6]'));
+    }
+  });
+  test('la vista previa permite ordenar y paginar sin limitar la selección masiva',()=>{
+    const source=require('node:fs').readFileSync('src/features/personal/components/PayrollBatchReview.tsx','utf8');
+    assert.match(source,/aria-sort=/);
+    assert.match(source,/<TablePagination/);
+    assert.match(source,/ready\.map\(row=>row\.id\)/);
+  });
+});

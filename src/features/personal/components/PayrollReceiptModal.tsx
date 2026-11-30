@@ -51,7 +51,7 @@ export function PayrollReceiptModal({
             <th className="py-2 font-medium">Registro</th>
             <th className="py-2 text-right font-medium">Tarifa aplicada</th>
           </tr></thead>
-          <tbody>{lines.map(({line,attendance})=><tr key={line.id} className="border-b border-neutral-100">
+          <tbody>{lines.map(({line,attendance})=><tr key={line.id} className="border-b border-neutral-100 odd:bg-white even:bg-[#F3F4F6]">
             <td className="py-2">{attendance ? dateLabel(attendance.work_date) : 'Registro histórico'}</td>
             <td className="py-2">{attendance?.attendance_kind==='absent' ? 'Ausente' : 'Presente'}</td>
             <td className="py-2 text-right tabular-nums">{formatCurrency(Number(line.rate_amount_snapshot))}</td>

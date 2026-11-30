@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CreditCard, Download, Plus, RefreshCw, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/shared/components/ui/Button';
@@ -80,6 +80,7 @@ export function PersonalAdminPage() {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const actionInFlight = useRef(false);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<StaffEditor | null>(null);
   const [receipt, setReceipt] = useState<{payroll:StaffPayroll; data:StaffDashboard}|null>(null);
@@ -148,11 +149,12 @@ export function PersonalAdminPage() {
     setEditorInitial(JSON.stringify(next));
     setEditor(next);
   };
-  const closeEditor = () => requestNavigation(() => setEditor(null));
+  const closeEditor = () => { if (!busy) requestNavigation(() => setEditor(null)); };
   const refresh = () => setRevision((value) => value + 1);
   const discardAndRefresh = () => requestNavigation(() => { setWeeklyDraft({}); setEditor(null); refresh(); });
   async function runAction(task: () => Promise<unknown>, success: string) {
-    if (busy) return;
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
     setBusy(true);
     try {
       await task();
@@ -162,6 +164,7 @@ export function PersonalAdminPage() {
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : 'No se pudo completar la operación.');
     } finally {
+      actionInFlight.current = false;
       setBusy(false);
     }
   }
@@ -238,6 +241,11 @@ export function PersonalAdminPage() {
     } else if (operation === 'approve') {
       const ids = [...approvalIds];
       if (!ids.length) return;
+      const missing=dashboard.attendance.find(item=>ids.includes(item.id) && item.attendance_kind==='present' && !dashboard.rates.some(rate=>rate.employee_id===item.employee_id && rate.effective_from<=item.work_date));
+      if(missing){
+        toast.error(`${nameFor(missing.employee_id)}: configurá una tarifa vigente para el ${dayLabel(missing.work_date)}.`);
+        return;
+      }
       await runAction(() => approveStaffWeek(ids), `${ids.length} asistencias aprobadas.`);
       setApprovalIds([]);
     } else if (operation === 'batch') {
@@ -303,7 +311,7 @@ export function PersonalAdminPage() {
       render: (row) => latestRates.has(row.id)
         ? money(latestRates.get(row.id)!.saturday_rate) + ' / ' + money(latestRates.get(row.id)!.sunday_rate)
         : '—' },
-    { id: 'action', title: 'Acción', render: (row) => <div className="flex flex-wrap gap-2">
+    { id: 'action', title: 'Acción', render: (row) => <div className="flex flex-wrap justify-end gap-2">
       <button type="button" className={actionClass} disabled={!row.active} onClick={() => newRate(row.id)}>Tarifas</button>
     </div> },
   ];
@@ -326,7 +334,7 @@ export function PersonalAdminPage() {
       const advanceAvailable = dashboard.payments.some((payment) =>
         payment.employee_id === row.employee_id && payment.payment_kind === 'advance'
         && getUnallocatedAdvance(payment.id, dashboard) > 0);
-      return <div className="flex flex-wrap gap-2">
+      return <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={actionClass} disabled={due <= 0} onClick={() => newPayment(row)}>Pagar</button>
         <button type="button" className={actionClass} disabled={due <= 0 || !advanceAvailable}
           onClick={() => newAllocation(row)}>Aplicar anticipo</button>
@@ -414,13 +422,13 @@ export function PersonalAdminPage() {
         <div className="flex min-w-0 flex-1 flex-wrap gap-3">
           <div className="min-w-[180px] flex-1 sm:max-w-[290px]">
             <span className="mb-1 block text-[11px] text-neutral-500">Buscar empleado</span>
-            <Input value={search} onChange={(event) => setSearch(event.target.value)}
+            <Input aria-label="Buscar empleado" value={search} onChange={(event) => setSearch(event.target.value)}
               placeholder="Buscar por nombre"
               className="!h-10 !rounded-[11px] !border-neutral-200 !bg-white !text-[13px] !text-neutral-900 !placeholder:text-neutral-400"/>
           </div>
           <div className="min-w-[180px] flex-1 sm:max-w-[270px]">
             <span className="mb-1 block text-[11px] text-neutral-500">Personal</span>
-            <Select variant="light" value={employeeFilter}
+            <Select aria-label="Filtrar personal" variant="light" value={employeeFilter}
               options={[{ value: 'all', label: 'Todos los empleados' }, ...dashboard.employees.map((e) => ({ value: e.id, label: e.full_name }))]}
               onValueChange={setEmployeeFilter} className="!rounded-[11px]"/>
           </div>
@@ -462,6 +470,11 @@ export function PersonalAdminPage() {
           onApprove={id=>{
             if (Object.keys(weeklyDraft).length) {
               toast.warning('Guardá o descartá los cambios de la semana antes de aprobar.');
+              return;
+            }
+            const record=dashboard.attendance.find(item=>item.id===id);
+            if(record?.attendance_kind==='present' && !dashboard.rates.some(rate=>rate.employee_id===record.employee_id && rate.effective_from<=record.work_date)){
+              toast.error(`${nameFor(record.employee_id)}: configurá una tarifa vigente para el ${dayLabel(record.work_date)}.`);
               return;
             }
             void runAction(()=>approveStaffAttendance(id),'Asistencia aprobada.');
