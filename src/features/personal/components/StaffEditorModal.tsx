@@ -8,7 +8,7 @@ import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { Select } from '@/shared/components/ui/Select';
 import { Textarea } from '@/shared/components/ui/Textarea';
 import type { StaffDashboard, StaffAttendanceKind } from '../types/staff-payroll.types';
-import { getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, type StaffAmountMode } from '../types/staff-payroll.types';
+import { getUnallocatedAdvance, getPayrollBalance, staffAmountLimit, resolveStaffAmount, type StaffAmountMode } from '../types/staff-payroll.types';
 import { formatCurrency } from '@/shared/utils/format.utils';
 
 type AmountChoice = { amountMode?: StaffAmountMode; percent?: number };
@@ -18,7 +18,7 @@ export type StaffEditor =
   | { type: 'attendance'; employeeId: string; day: string; kind: StaffAttendanceKind; notes: string; reason: string; previouslyApproved: boolean; locked: boolean }
   | { type: 'payroll'; employeeId: string; from: string; to: string; notes: string }
   | ({ type: 'payment'; employeeId: string; payrollId: string | null; amount: number | undefined; day: string; notes: string; requestKey: string } & AmountChoice)
-  | ({ type: 'apply'; payrollId: string; employeeId: string; advanceId: string; amount: number | undefined; requestKey: string } & AmountChoice)
+  | { type: 'apply'; payrollId: string; employeeId: string; advanceId: string; requestKey: string }
   | { type: 'reverse'; id: string; kind: 'payment' | 'allocation'; reason: string };
 
 const controlClass = '!h-10 !rounded-[11px] !border-neutral-200 !bg-[#f7f7f9] !px-3 !text-[13px] !font-normal !text-neutral-900 !shadow-none !placeholder:text-neutral-400';
@@ -85,8 +85,12 @@ export function StaffEditorModal({
     .map((payment) => ({ value: payment.id, label: payment.paid_on + ' · Disponible ' + formatCurrency(getUnallocatedAdvance(payment.id, dashboard)) }));
   const amountLimit = draft.type==='apply' ? staffAmountLimit(draft.payrollId,dashboard,draft.advanceId)
     : draft.type==='payment' && draft.payrollId ? staffAmountLimit(draft.payrollId,dashboard) : undefined;
-  const amountInvalid = amountLimit!==undefined && (draft.type==='apply' || draft.type==='payment')
-    && resolveStaffAmount(draft.amountMode??'manual',amountLimit,draft.amount,draft.percent)===undefined;
+  const amountInvalid = draft.type==='apply' ? !(amountLimit && amountLimit>0)
+    : draft.type==='payment' && amountLimit!==undefined
+      && resolveStaffAmount(draft.amountMode??'manual',amountLimit,draft.amount,draft.percent)===undefined;
+  const applyPending = draft.type==='apply' ? getPayrollBalance(draft.payrollId,dashboard).pending : 0;
+  const applyAvailable = draft.type==='apply' ? getUnallocatedAdvance(draft.advanceId,dashboard) : 0;
+  const applyAmount = draft.type==='apply' ? amountLimit??0 : 0;
   const title = {
     rate: 'Nueva tarifa',
     attendance: 'Registrar asistencia',
@@ -109,7 +113,7 @@ export function StaffEditorModal({
         <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-100 px-3.5 py-3.5 sm:px-5 sm:py-4">
           <Button variant="secondary" size="sm" className={staffButtonSecondary} type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
           <Button variant={draft.type === 'reverse' ? 'danger' : 'primary'} size="sm" className={staffButtonAccent} type="submit" form="staff-editor" disabled={busy || amountInvalid}>
-            {busy ? 'Guardando…' : draft.type === 'reverse' ? 'Confirmar reversión' : 'Guardar'}
+            {busy ? 'Guardando…' : draft.type === 'reverse' ? 'Confirmar reversión' : draft.type === 'apply' ? 'Aplicar anticipo' : 'Guardar'}
           </Button>
         </div>
       }>
@@ -207,11 +211,20 @@ export function StaffEditorModal({
             <p className="text-[13px] text-neutral-700">Aplicar un anticipo disponible de <strong className="font-semibold">{employeeName(draft.employeeId)}</strong> a esta liquidación.</p>
             <Field label="Anticipo">
               <Select variant="light" value={draft.advanceId || undefined} placeholder="Seleccionar anticipo"
-                options={advances} disabled={busy} onValueChange={(value) => onChange({ ...draft, advanceId: value, amountMode:'manual',percent:undefined,amount:undefined,requestKey:crypto.randomUUID() })}
+                options={advances} disabled={busy} onValueChange={(value) => onChange({ ...draft, advanceId: value, requestKey:crypto.randomUUID() })}
                 className="!rounded-[11px] !border-neutral-200 !bg-[#f7f7f9]"/>
             </Field>
-            <AmountField label="Importe a aplicar" limit={amountLimit??0} draft={draft} busy={busy}
-              onChange={choice=>onChange({...draft,...choice,requestKey:crypto.randomUUID()})}/>
+            <dl className="space-y-2 text-[13px] text-neutral-600" aria-live="polite">
+              <div className="flex justify-between gap-3"><dt>Saldo pendiente</dt><dd className="tabular-nums">{formatCurrency(applyPending)}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Anticipo disponible</dt><dd className="tabular-nums">{formatCurrency(applyAvailable)}</dd></div>
+              <div className="border-y border-neutral-200 py-3">
+                <dt className="text-[11px] font-medium">Importe a aplicar automáticamente</dt>
+                <dd className="mt-1 text-lg font-medium tabular-nums text-neutral-900">{formatCurrency(applyAmount)}</dd>
+              </div>
+              <div className="flex justify-between gap-3"><dt>Saldo restante de liquidación</dt><dd className="font-medium tabular-nums text-neutral-900">{formatCurrency(Math.round((applyPending-applyAmount)*100)/100)}</dd></div>
+              <div className="flex justify-between gap-3"><dt>Anticipo restante</dt><dd className="tabular-nums">{formatCurrency(Math.round((applyAvailable-applyAmount)*100)/100)}</dd></div>
+            </dl>
+            {amountInvalid ? <p role="status" className="text-[12px] text-amber-700">No hay saldo disponible para aplicar este anticipo.</p>:null}
             <p className="text-[12px] text-neutral-500">Aplicar un anticipo descuenta el saldo, pero no registra una nueva salida de dinero.</p>
           </>
         ) : null}

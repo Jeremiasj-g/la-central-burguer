@@ -238,7 +238,7 @@ export function PersonalAdminPage() {
       payment.employee_id === payroll.employee_id && payment.payment_kind === 'advance'
       && getUnallocatedAdvance(payment.id, dashboard) > 0);
     openEditor({ type: 'apply', employeeId: payroll.employee_id, payrollId: payroll.id,
-      advanceId: available?.id ?? '', amount: undefined, requestKey: crypto.randomUUID() });
+      advanceId: available?.id ?? '', requestKey: crypto.randomUUID() });
   }
 
   const weeklyEntries = () => Object.entries(weeklyDraft).map(([key,kind]) => {
@@ -309,7 +309,7 @@ export function PersonalAdminPage() {
             draft.payrollId ? 'payroll' : 'advance', draft.notes, draft.requestKey);
         }
         case 'apply': {
-          const amount=resolveStaffAmount(draft.amountMode??'manual',staffAmountLimit(draft.payrollId,dashboard,draft.advanceId),draft.amount,draft.percent);
+          const amount=resolveStaffAmount('full',staffAmountLimit(draft.payrollId,dashboard,draft.advanceId));
           if (!draft.advanceId || amount===undefined) throw Error('Seleccioná anticipo e importe válido dentro del saldo disponible.');
           return applyStaffAdvance(draft.advanceId, draft.payrollId, amount, draft.requestKey);
         }
