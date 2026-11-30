@@ -102,7 +102,7 @@ export function PayrollBatchReview({
             </tr>
           </thead>
           <tbody>
-            {visible.map(row=><tr key={row.id} className="border-t border-neutral-100 odd:bg-white even:bg-[#F3F4F6] hover:bg-neutral-100 transition-colors duration-200 motion-reduce:transition-none">
+            {visible.map(row=><tr key={row.id} className="border-t border-neutral-100 first:border-t-0 odd:bg-white even:bg-[#F3F4F6] hover:bg-neutral-100 transition-colors duration-200 motion-reduce:transition-none">
               <td className="px-4 py-3">
                 <StaffCheckbox label={`Seleccionar ${row.name}`} disabled={!valid || !row.ready || busy}
                   checked={row.ready && selected.includes(row.id)}

@@ -100,3 +100,9 @@ describe('Personal / encabezados de tabla',()=>{
     assert.match(page,/h-11 border-b border-b-\[#D1D5DB\] bg-neutral-100/);
   });
 });
+
+
+test('la primera fila de vista previa no pisa el borde inferior del encabezado',()=>{
+  const preview=source('src/features/personal/components/PayrollBatchReview.tsx');
+  assert.match(preview,/border-t border-neutral-100 first:border-t-0 odd:bg-white/);
+});
