@@ -90,13 +90,13 @@ describe('Personal / estándar de filas alternadas',()=>{
 
 
 describe('Personal / encabezados de tabla',()=>{
-  test('todas las tablas conservan la línea naranja bajo el encabezado',()=>{
+  test('todas las tablas conservan la línea gris carbón bajo el encabezado',()=>{
     for(const name of ['StaffTable','WeeklyAttendanceGrid','PayrollBatchReview','PayrollReceiptModal']){
       const source=require('node:fs').readFileSync('src/features/personal/components/'+name+'.tsx','utf8');
-      assert.match(source,/<thead className="[^"]*border-b-2 border-central-orange/);
+      assert.match(source,/<thead className="[^"]*border-b-2 border-\[#525252\]/);
     }
   });
   test('el skeleton mantiene el borde inferior del encabezado',()=>{
-    assert.match(page,/h-11 border-b-2 border-central-orange bg-neutral-100/);
+    assert.match(page,/h-11 border-b-2 border-\[#525252\] bg-neutral-100/);
   });
 });
