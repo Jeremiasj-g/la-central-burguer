@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CreditCard, Download, Plus, RefreshCw, Wallet } from 'lucide-react';
+import { CreditCard, Download, Plus, RefreshCw, RotateCcw, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
@@ -12,7 +12,7 @@ import { ROUTES } from '@/shared/constants/routes';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 import {
   addStaffRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
-  readStaffDashboard, recordStaffPayment, reverseStaffAllocation, reverseStaffPayment,
+  readStaffDashboard, readPendingStaffAttendance, recordStaffPayment, reverseStaffAllocation, reverseStaffPayment,
   saveStaffAttendance, saveStaffWeek, createStaffPayrollBatch, approveStaffWeek,
 } from '../services/staff-payroll.service';
 import { StaffEditorModal, type StaffEditor } from '../components/StaffEditorModal';
@@ -79,6 +79,13 @@ export function PersonalAdminPage() {
   const [dashboard, setDashboard] = useState<StaffDashboard>(EMPTY);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadedKey,setLoadedKey] = useState('');
+  const [pendingHistory,setPendingHistory] = useState<StaffAttendance[]>([]);
+  const [pendingError,setPendingError] = useState(false);
+  const [pendingLoading,setPendingLoading] = useState(true);
+  const requestKey = `${from}:${to}:${weekAnchor}:${revision}`;
+  const refreshing = loading || loadedKey !== requestKey;
+  const initialLoading = !loadedKey && refreshing;
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [error, setError] = useState('');
@@ -117,13 +124,23 @@ export function PersonalAdminPage() {
     request.then((result) => {
       if (!active) return;
       setDashboard(result);
+      setLoadedKey(requestKey);
       setError('');
     }).catch((caught: unknown) => {
       if (!active) return;
       setError(caught instanceof Error ? caught.message : 'No se pudieron cargar los datos del personal.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [from, to, weekAnchor, revision]);
+  }, [from, to, weekAnchor, revision, requestKey]);
+
+  useEffect(()=>{
+    let active=true;
+    queueMicrotask(()=>{if(active){setPendingLoading(true);setPendingError(false);}});
+    readPendingStaffAttendance(today).then(rows=>{if(active)setPendingHistory(rows);})
+      .catch(()=>{if(active)setPendingError(true);})
+      .finally(()=>{if(active)setPendingLoading(false);});
+    return ()=>{active=false;};
+  },[today,revision]);
 
   const employeesById = useMemo(() => new Map(dashboard.employees.map((employee) => [employee.id, employee])), [dashboard]);
   const latestRates = useMemo(() => {
@@ -153,7 +170,7 @@ export function PersonalAdminPage() {
   const refresh = () => setRevision((value) => value + 1);
   const discardAndRefresh = () => requestNavigation(() => { setWeeklyDraft({}); setEditor(null); refresh(); });
   async function runAction(task: () => Promise<unknown>, success: string) {
-    if (actionInFlight.current) return;
+    if (actionInFlight.current || refreshing) return;
     actionInFlight.current = true;
     setBusy(true);
     try {
@@ -355,8 +372,8 @@ export function PersonalAdminPage() {
       render: (row) => row.reversed_at ? 'Revertido' :
         row.payment_kind === 'advance' ? 'Disponible ' + money(getUnallocatedAdvance(row.id, dashboard)) : 'Registrado' },
     { id: 'action', title: 'Acción', render: (row) => row.reversed_at ? '—' :
-      <button type="button" className={actionClass} onClick={() =>
-        openEditor({ type: 'reverse', kind: 'payment', id: row.id, reason: '' })}>Revertir</button> },
+      <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || refreshing} onClick={() =>
+        openEditor({ type: 'reverse', kind: 'payment', id: row.id, reason: '' })}><RotateCcw size={13}/>Revertir</Button> },
   ];
 
   const allocationColumns: StaffColumn<StaffAdvanceAllocation>[] = [
@@ -373,13 +390,15 @@ export function PersonalAdminPage() {
     { id: 'status', title: 'Estado', value: (row) => row.reversed_at ? 'reversed' : 'active',
       render: (row) => row.reversed_at ? 'Revertido' : 'Aplicado' },
     { id: 'action', title: 'Acción', render: (row) => row.reversed_at ? '—' :
-      <button type="button" className={actionClass} onClick={() =>
-        openEditor({ type: 'reverse', kind: 'allocation', id: row.id, reason: '' })}>Revertir</button> },
+      <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || refreshing} onClick={() =>
+        openEditor({ type: 'reverse', kind: 'allocation', id: row.id, reason: '' })}><RotateCcw size={13}/>Revertir</Button> },
   ];
 
   const weeklyChangeList = weeklyEntries();
 
-  const pendingApproval = dashboard.attendance.filter((item) => item.approval_status === 'pending').length;
+  const pendingApproval = pendingHistory.length;
+  const historicalPending = pendingHistory.filter(item=>eligible(item.employee_id)
+    && item.work_date < attendanceWeek(weekAnchor)[0].day);
   const pendingBalance = dashboard.payrolls.reduce((total, row) => total + getPayrollBalance(row.id, dashboard).pending, 0);
   const unallocated = dashboard.payments.reduce((total, pay) =>
     total + (pay.payment_kind === 'advance' ? getUnallocatedAdvance(pay.id, dashboard) : 0), 0);
@@ -389,7 +408,7 @@ export function PersonalAdminPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="text-[28px] font-semibold tracking-[-.045em] text-neutral-950 sm:text-[34px]">Pago a empleados</h1></div>
         <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary}
-          onClick={discardAndRefresh} disabled={loading} title="Actualizar información">
+          onClick={discardAndRefresh} disabled={refreshing || busy} title="Actualizar información">
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''}/> Actualizar
         </Button>
       </div>
@@ -397,7 +416,7 @@ export function PersonalAdminPage() {
       <div className="grid grid-cols-2 gap-3 border-b border-neutral-200 pb-4 sm:grid-cols-4">
         {([
           ['Empleados activos', dashboard.employees.filter((row) => row.active).length.toString()],
-          ['Pendientes de aprobar', pendingApproval.toString()],
+          ['Pendientes de aprobar', pendingLoading ? '…' : pendingError ? 'No disponible' : pendingApproval.toString()],
           ['Saldo a pagar', money(pendingBalance)],
           ['Anticipos disponibles', money(unallocated)],
         ] as const).map(([label, value]) => (
@@ -454,17 +473,18 @@ export function PersonalAdminPage() {
         {error}. Revisá que estés conectado a Supabase <strong className="font-semibold">central-burguer-dev</strong> y que la migración del módulo esté aplicada.
       </div> : null}
 
-      {loading ? <TableLoading/> : null}
-      <div className={tab === 'employees' && !loading ? '' : 'hidden'}>
-        <StaffTable rows={displayedEmployees} columns={employeeColumns} getId={rowId}
+      {initialLoading ? <TableLoading/> : null}
+      <div className={tab === 'employees' && !initialLoading ? '' : 'hidden'}>
+        <StaffTable loading={refreshing} rows={displayedEmployees} columns={employeeColumns} getId={rowId}
           initialSort="name" emptyMessage="No hay usuarios con rol Personal. Asigná ese rol desde Usuarios para comenzar."/>
       </div>
-      <div className={tab === 'attendance' && !loading ? '' : 'hidden'}>
+      <div className={tab === 'attendance' && !initialLoading ? '' : 'hidden'}>
         <WeeklyAttendanceGrid employees={displayedEmployees}
           attendance={dashboard.attendance} lines={dashboard.lines} payrolls={dashboard.payrolls}
           today={today} weekAnchor={weekAnchor}
           onWeekChange={date=>setWeekAnchor(date)}
-          draft={weeklyDraft} onDraft={setWeeklyDraft} busy={busy}
+          draft={weeklyDraft} onDraft={setWeeklyDraft} busy={busy || refreshing} loading={refreshing}
+          historicalPending={historicalPending} pendingUnavailable={pendingLoading || pendingError}
           onSave={()=>setConfirmOperation('week')}
           onApproveAll={ids=>{setApprovalIds(ids);setConfirmOperation('approve');}}
           onApprove={id=>{
@@ -481,15 +501,15 @@ export function PersonalAdminPage() {
           }}
           onCorrect={row=>requestNavigation(()=>{setWeeklyDraft({});editAttendance(row);})}/>
       </div>
-      <div className={tab === 'payrolls' && !loading ? 'space-y-4' : 'hidden'}>
+      <div className={tab === 'payrolls' && !initialLoading ? 'space-y-4' : 'hidden'}>
         <PayrollBatchReview data={dashboard} from={from} to={to}
-          onFrom={setFrom} onTo={setTo} today={today} busy={busy}
+          onFrom={setFrom} onTo={setTo} today={today} busy={busy || refreshing} loading={refreshing}
           employees={displayedEmployees.map(e=>e.id)}
           onBatch={ids=>{setBatchIds(ids);setConfirmOperation('batch');}}/>
-        <StaffTable rows={displayedPayrolls} columns={payrollColumns} getId={rowId}
+        <StaffTable loading={refreshing} rows={displayedPayrolls} columns={payrollColumns} getId={rowId}
           initialSort="period" emptyMessage="Todavía no hay liquidaciones. Primero aprobá asistencias."/>
       </div>
-      <div className={tab === 'payments' && !loading ? 'space-y-4' : 'hidden'}>
+      <div className={tab === 'payments' && !initialLoading ? 'space-y-4' : 'hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1 rounded-[11px] bg-neutral-100 p-1">
             {([
@@ -517,10 +537,10 @@ export function PersonalAdminPage() {
             </Button>
           </div>
         </div>
-        <StaffTable rows={displayedPayments} columns={paymentColumns} getId={rowId}
+        <StaffTable loading={refreshing} rows={displayedPayments} columns={paymentColumns} getId={rowId}
           initialSort="date" emptyMessage="Todavía no hay pagos ni anticipos registrados."/>
         <h2 className="text-[14px] font-semibold text-neutral-800">Anticipos aplicados a liquidaciones</h2>
-        <StaffTable rows={displayedAllocations} columns={allocationColumns} getId={rowId}
+        <StaffTable loading={refreshing} rows={displayedAllocations} columns={allocationColumns} getId={rowId}
           initialSort="period" emptyMessage="No hay anticipos aplicados."/>
       </div>
 

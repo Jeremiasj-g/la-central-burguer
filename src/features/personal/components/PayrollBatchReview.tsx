@@ -38,11 +38,11 @@ export function calculatePayrollPreview(
   });
 }
 export function PayrollBatchReview({
-  data, from, to, onFrom, onTo, today, onBatch, busy, employees,
+  data, from, to, onFrom, onTo, today, onBatch, busy, employees, loading=false,
 }: {
   data: StaffDashboard; from: string; to: string;
   onFrom: (value:string)=>void; onTo:(value:string)=>void;
-  today:string; onBatch:(ids:string[])=>void; busy:boolean; employees:string[];
+  today:string; onBatch:(ids:string[])=>void; busy:boolean; employees:string[]; loading?:boolean;
 }) {
   const rows = useMemo(() => calculatePayrollPreview(data,from,to,employees),[data,from,to,employees]);
   const [selected,setSelected] = useState<string[]>([]);
@@ -84,7 +84,7 @@ export function PayrollBatchReview({
         </div>
       </div>
       {!valid ? <p role="alert" className="px-5 py-3 text-[12px] text-red-600">Seleccioná un período válido de hasta 93 días, sin fechas futuras.</p> : null}
-      <div className="overflow-x-auto">
+      <div className="min-h-[360px] overflow-x-auto" aria-busy={loading}>
         <table className="w-full min-w-[640px] border-collapse text-[12px] text-neutral-700">
           <thead className="border-b border-b-[#D1D5DB] bg-[#F3F4F6] text-[11px] text-neutral-600">
             <tr>
@@ -101,7 +101,7 @@ export function PayrollBatchReview({
               {sortHeader('ready','Validación')}
             </tr>
           </thead>
-          <tbody>
+          <tbody inert={loading} className={loading?'opacity-60 transition-opacity duration-200 motion-reduce:transition-none':undefined}>
             {visible.map(row=><tr key={row.id} className="border-t border-neutral-100 first:border-t-0 odd:bg-white even:bg-[#F3F4F6] hover:bg-neutral-100 transition-colors duration-200 motion-reduce:transition-none">
               <td className="px-4 py-3">
                 <StaffCheckbox label={`Seleccionar ${row.name}`} disabled={!valid || !row.ready || busy}

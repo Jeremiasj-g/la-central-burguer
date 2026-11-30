@@ -136,3 +136,14 @@ describe('Confirmación / revisión por empleado',()=>{
     assert.match(html,/<button disabled="">Guardando…<\/button>/);
   });
 });
+
+
+test('una ausencia en borrador resalta toda la celda en rojo',()=>{
+  assert.match(renderWeek({draft:{'e1:2026-11-17':'absent'}}),/bg-red-100/);
+});
+test('la semana actual y los pendientes históricos tienen acciones visibles',()=>{
+  const html=renderWeek({historicalPending:[attendance('old','e1','2026-11-09',{approval_status:'pending'})]});
+  assert.match(html,/Semana actual/);
+  assert.match(html,/1 pendientes de semanas anteriores/);
+  assert.match(html,/Ir a la semana más antigua/);
+});

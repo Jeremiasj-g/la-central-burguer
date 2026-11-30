@@ -40,9 +40,12 @@ interface Props {
   onApproveAll: (ids: string[]) => void;
   onCorrect: (row: StaffAttendance) => void;
   busy: boolean;
+  loading?: boolean;
+  historicalPending?: StaffAttendance[];
+  pendingUnavailable?: boolean;
 }
 export function WeeklyAttendanceGrid({
-  employees, attendance, lines, payrolls, today, weekAnchor, onWeekChange, draft, onDraft, onSave, onApprove, onApproveAll, onCorrect, busy,
+  employees, attendance, lines, payrolls, today, weekAnchor, onWeekChange, draft, onDraft, onSave, onApprove, onApproveAll, onCorrect, busy, loading=false, historicalPending=[], pendingUnavailable=false,
 }: Props) {
   const week = useMemo(() => attendanceWeek(weekAnchor), [weekAnchor]);
   const moveWeek = (offset: number) => {
@@ -53,6 +56,8 @@ export function WeeklyAttendanceGrid({
     setExpanded(null);
   };
   const canNext = week[6].day < today;
+  const isCurrentWeek=week[0].day===attendanceWeek(today)[0].day;
+  const oldestPending=historicalPending.reduce<string|null>((oldest,row)=>!oldest||row.work_date<oldest?row.work_date:oldest,null);
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<string | null>(null);
   const byKey = useMemo(() =>
@@ -112,10 +117,12 @@ export function WeeklyAttendanceGrid({
             className={staffButtonIcon}><ChevronLeft size={15}/></button>
           <button type="button" aria-label="Semana siguiente" disabled={busy || keys.length>0 || !canNext} onClick={()=>moveWeek(1)}
             className={staffButtonIcon}><ChevronRight size={15}/></button>
-          <button type="button" disabled={busy || !keys.length} onClick={() => onDraft({})}
+          <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || keys.length>0 || isCurrentWeek}
+            onClick={()=>{onWeekChange(today);setPage(1);setExpanded(null);}}>Semana actual</Button>
+          <Button type="button" variant="secondary" size="sm" disabled={busy || !keys.length} onClick={() => onDraft({})}
             className={staffButtonSecondary}>
             <RotateCcw size={13}/> Descartar
-          </button>
+          </Button>
           <Button variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || keys.length>0 || !pendingIds.length}
             onClick={()=>onApproveAll(pendingIds)}>Aprobar pendientes ({pendingIds.length})</Button>
           <Button variant="primary" size="sm" className={staffButtonAccent} disabled={busy || !keys.length} onClick={onSave}>
@@ -123,7 +130,14 @@ export function WeeklyAttendanceGrid({
           </Button>
         </div>
       </div>
-      <div className="overflow-x-auto">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-4 py-1.5 text-[11px] sm:px-5">
+        <span role="status" className={historicalPending.length?'text-amber-700':'text-neutral-500'}>
+          {pendingUnavailable?'Pendientes históricos: consultando o no disponibles':historicalPending.length?`${historicalPending.length} pendientes de semanas anteriores`:'Sin pendientes de semanas anteriores'}
+        </span>
+        {oldestPending && !pendingUnavailable ? <button type="button" className={staffButtonTable} disabled={busy || keys.length>0}
+          onClick={()=>{onWeekChange(oldestPending);setPage(1);setExpanded(null);}}>Ir a la semana más antigua</button>:null}
+      </div>
+      <div className="min-h-[440px] overflow-x-auto" aria-busy={loading}>
         <table className="w-full min-w-[820px] border-collapse text-[12px] text-neutral-700">
           <thead className="border-b border-b-[#D1D5DB] bg-[#F3F4F6] text-[11px] font-medium text-neutral-600">
             <tr className="border-b border-neutral-200">
@@ -148,8 +162,8 @@ export function WeeklyAttendanceGrid({
               })}
             </tr>
           </thead>
-          <tbody>
-            {visible.map((employee, index) => {
+          <tbody aria-busy={loading} className={loading?'opacity-50 transition-opacity duration-200 motion-reduce:transition-none':undefined}>
+            {loading ? Array.from({length:Math.max(visible.length,1)},(_,i)=><tr key={i} className="h-[62px] border-b border-neutral-100"><td colSpan={9} className="px-5"><div className="h-4 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none"/></td></tr>) : visible.map((employee, index) => {
               const weeklyRows = week.map(w => byKey.get(attendanceKey(employee.id,w.day))).filter((r): r is StaffAttendance => Boolean(r));
               return <Fragment key={employee.id}>
                 <tr className={'border-b border-neutral-100 transition-colors duration-200 hover:bg-neutral-100 motion-reduce:transition-none ' + (index % 2 === 0 ? 'bg-white' : 'bg-[#F3F4F6]')}>
@@ -162,7 +176,7 @@ export function WeeklyAttendanceGrid({
                     const key = attendanceKey(employee.id,day);
                     const locked = disabled(employee,day);
                     const changed = Object.prototype.hasOwnProperty.call(draft,key);
-                    return <td key={day} className={'px-1 py-1 text-center ' + (changed ? 'bg-amber-50/65' : '')}>
+                    return <td key={day} className={'px-1 py-1 text-center ' + (value === 'absent' ? (changed ? 'bg-red-100' : 'bg-red-50') : changed ? 'bg-amber-50/65' : '')}>
                       <div className="flex flex-col items-center gap-0.5">
                         <label className="relative grid h-8 w-8 cursor-pointer place-items-center rounded-[9px] hover:bg-neutral-100 has-[:disabled]:cursor-not-allowed">
                           <input type="checkbox" aria-label={`${employee.full_name} presente el ${name}`}
@@ -174,10 +188,10 @@ export function WeeklyAttendanceGrid({
                           </span>
                         </label>
                         <button type="button" disabled={locked} title={`Marcar ausente: ${employee.full_name}, ${name}`}
-                          aria-label={`Marcar ausente: ${employee.full_name}, ${name}`}
+                          aria-label={`Marcar ausente: ${employee.full_name}, ${name}`} aria-pressed={value === 'absent'}
                           onClick={() => setDay(employee,day,'absent')}
                           className={'grid h-5 w-6 place-items-center rounded text-[10px] transition-colors duration-200 disabled:opacity-40 ' +
-                            (value === 'absent' ? 'bg-red-50 text-red-600' : 'text-neutral-300 hover:bg-neutral-100 hover:text-neutral-700')}>
+                            (value === 'absent' ? 'bg-red-600 text-white disabled:!opacity-80' : 'text-neutral-300 hover:bg-neutral-100 hover:text-neutral-700')}>
                           <Minus size={12}/>
                         </button>
                       </div>
@@ -224,7 +238,7 @@ export function WeeklyAttendanceGrid({
                 </td></tr>
               </Fragment>;
             })}
-            {!employees.length && <tr><td colSpan={9} className="px-4 py-12 text-center text-neutral-500">No hay empleados para estos filtros.</td></tr>}
+            {!loading && !employees.length && <tr><td colSpan={9} className="px-4 py-12 text-center text-neutral-500">No hay empleados para estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>

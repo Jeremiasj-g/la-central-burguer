@@ -13,7 +13,7 @@ export interface StaffColumn<T> {
 }
 
 export function StaffTable<T>({
-  rows, columns, getId, initialSort, emptyMessage = 'No hay registros para mostrar.', minWidthClassName = 'min-w-[740px]',
+  rows, columns, getId, initialSort, emptyMessage = 'No hay registros para mostrar.', minWidthClassName = 'min-w-[740px]', loading=false,
 }: {
   rows: T[];
   columns: StaffColumn<T>[];
@@ -21,6 +21,7 @@ export function StaffTable<T>({
   initialSort?: string;
   emptyMessage?: string;
   minWidthClassName?: string;
+  loading?: boolean;
 }) {
   const [sortBy, setSortBy] = useState(initialSort ?? columns.find((column) => column.value)?.id ?? '');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -46,7 +47,7 @@ export function StaffTable<T>({
 
   return (
     <section className="min-w-0 overflow-hidden rounded-[15px] border border-neutral-200/80 bg-white">
-      <div className="w-full overflow-x-auto">
+      <div className="min-h-[360px] w-full overflow-x-auto" aria-busy={loading}>
         <table className={"w-full border-collapse text-left text-[12px] text-neutral-700 " + minWidthClassName}>
           <thead className="border-b border-b-[#D1D5DB] bg-[#F3F4F6] text-[11px] font-medium text-neutral-600">
             <tr>
@@ -68,7 +69,7 @@ export function StaffTable<T>({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody inert={loading} className={loading?'opacity-60 transition-opacity duration-200 motion-reduce:transition-none':undefined}>
             {visible.map((row) => (
               <tr key={getId(row)} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 hover:bg-neutral-100 motion-reduce:transition-none">
                 {columns.map((column) => (

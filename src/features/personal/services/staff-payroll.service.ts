@@ -21,6 +21,29 @@ async function staffRpc<T>(name: string, args?: Record<string, unknown>): Promis
 export const readStaffDashboard = (fromDay: string, toDay: string) =>
   staffRpc<StaffDashboard>('admin_staff_dashboard', { from_day: fromDay, to_day: toDay });
 
+// Consultar sólo pendientes de todo el historial mediante la política RLS de lectura administrativa existente.
+export async function readPendingStaffAttendance(today: string): Promise<import('../types/staff-payroll.types').StaffAttendance[]> {
+  requireSupabaseConfigured('consultar asistencias pendientes');
+  if (new URL(env.supabaseUrl).hostname !== 'vsfcjmyiiviyydvbdlrn.supabase.co') {
+    throw new Error('Pago a empleados V1 está habilitado únicamente en DEV.');
+  }
+  const client = getSupabaseBrowserClient();
+  const result: import('../types/staff-payroll.types').StaffAttendance[] = [];
+  // Cursor estable por PK; no depender del límite de filas de PostgREST.
+  let cursor: string | null = null;
+  for (;;) {
+    let query = client.from('staff_attendance').select('*').eq('approval_status','pending')
+      .lte('work_date',today).order('id',{ascending:true}).limit(200);
+    if(cursor) query=query.gt('id',cursor);
+    const {data,error}=await query;
+    if(error) throw new Error(error.message);
+    const rows=(data ?? []) as unknown as import('../types/staff-payroll.types').StaffAttendance[];
+    result.push(...rows);
+    if(!rows.length) return result;
+    cursor=rows[rows.length-1].id;
+  }
+}
+
 export const addStaffRate = (employeeId: string, effectiveFrom: string, weekday: number, saturday: number, sunday: number) =>
   staffRpc<string>('admin_staff_add_rate', {
     employee_uuid: employeeId, valid_from: effectiveFrom,

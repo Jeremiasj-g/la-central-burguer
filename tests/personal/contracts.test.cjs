@@ -106,3 +106,13 @@ test('la primera fila de vista previa no pisa el borde inferior del encabezado',
   const preview=source('src/features/personal/components/PayrollBatchReview.tsx');
   assert.match(preview,/border-t border-neutral-100 first:border-t-0 odd:bg-white/);
 });
+
+
+test('las recargas no desmontan tablas y la consulta histórica es independiente',()=>{
+  assert.match(page,/readPendingStaffAttendance\(today\)/);
+  assert.match(page,/tab === 'attendance' && !initialLoading/);
+  assert.match(week,/Semana actual/);
+  assert.match(week,/Ir a la semana más antigua/);
+  assert.match(week,/bg-red-100/);
+  assert.match(week,/min-h-\[440px\]/);
+});
