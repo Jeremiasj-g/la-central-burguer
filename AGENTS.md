@@ -160,6 +160,7 @@ Estas reglas aplican a **toda interfaz nueva y toda interfaz existente que se mo
 
 ## Navegación, estados y accesibilidad
 
+- **Navegaciones y subnavegaciones uniformes:** usar el mismo patrón visual de las pestañas principales de Personal (`PersonalAdminPage.tsx`) para cambios de sección, subvista y filtros principales equivalentes: línea base gris sutil, borde inferior activo naranja de 2 px, texto activo oscuro e inactivo gris, mismo padding, tipografía y transición de ~200 ms. No usar chips, fondos redondeados ni sombras para estas navegaciones. Reutilizar estilos, conservar foco visible, semántica adecuada (tabs para paneles, botones con `aria-pressed` para filtros), adaptación móvil y movimiento reducido.
 - Agrupar configuraciones o funcionalidades extensas en **pestañas con nombres descriptivos**. Mantener filtros, búsquedas y selecciones al cambiar de pestaña si el usuario no los restableció.
 - **Skeleton loaders con la forma y dimensiones reales** del contenido (cards, métricas, tablas, formularios) para evitar saltos. No reemplazarlos arbitrariamente por spinners genéricos.
 - Diseño adaptado de verdad a escritorio, tablet y móvil; sin clipping, desbordamientos involuntarios ni controles inaccesibles. Considerar teclado, foco visible, etiquetas y contraste.

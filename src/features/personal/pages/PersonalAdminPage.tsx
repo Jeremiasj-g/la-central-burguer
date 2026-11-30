@@ -50,6 +50,9 @@ function argentinaDay() {
 const dayLabel = (date: string) => date.split('-').reverse().join('/');
 const money = (value: number) => formatCurrency(Math.round(value * 100) / 100);
 const actionClass = staffButtonTable;
+const staffTabListClass = 'flex flex-wrap gap-1 border-b border-neutral-200';
+const staffTabClass = (active: boolean) => 'border-b-2 px-4 py-3 text-[13px] font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-central-orange ' +
+  (active ? 'border-central-orange text-neutral-900' : 'border-transparent text-neutral-500 hover:text-neutral-900');
 
 function TableLoading() {
   return <div className="animate-pulse overflow-hidden rounded-[15px] border border-neutral-200 bg-white">
@@ -426,12 +429,11 @@ export function PersonalAdminPage() {
       </div>
 
       <div role="tablist" aria-label="Secciones de pago a empleados"
-        className="flex flex-wrap gap-1 border-b border-neutral-200">
+        className={staffTabListClass}>
         {TABS.map(({ id, label }) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id}
             onClick={() => requestNavigation(() => { setWeeklyDraft({}); setEditor(null); setTab(id); })}
-            className={'border-b-2 px-4 py-3 text-[13px] font-medium transition-colors duration-200 ' +
-              (tab === id ? 'border-central-orange text-neutral-900' : 'border-transparent text-neutral-500 hover:text-neutral-900')}>
+            className={staffTabClass(tab === id)}>
             {label}
           </button>
         ))}
@@ -511,7 +513,7 @@ export function PersonalAdminPage() {
       </div>
       <div className={tab === 'payments' && !initialLoading ? 'space-y-4' : 'hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1 rounded-[11px] bg-neutral-100 p-1">
+          <div role="group" aria-label="Filtros de movimientos de pagos" className={staffTabListClass}>
             {([
               ['all','Todos'],
               ['advance','Anticipos'],
@@ -519,8 +521,7 @@ export function PersonalAdminPage() {
             ] as const).map(([value,label])=>
               <button key={value} type="button" aria-pressed={paymentView===value}
                 onClick={()=>setPaymentView(value)}
-                className={'rounded-[9px] px-3 py-2 text-[12px] font-medium transition-colors duration-200 ' +
-                  (paymentView===value?'bg-white text-neutral-900 shadow-sm':'text-neutral-500 hover:text-neutral-900')}>
+                className={staffTabClass(paymentView === value)}>
                 {label}
               </button>)}
           </div>
