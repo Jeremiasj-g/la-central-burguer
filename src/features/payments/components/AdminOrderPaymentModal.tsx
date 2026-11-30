@@ -9,7 +9,7 @@ import { Input } from '@/shared/components/ui/Input';
 import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
-import { parseLocalizedNumber } from '@/shared/utils/localized-number.utils';
+import { NumericInput } from '@/shared/components/ui/NumericInput';
 import {
   getAdminOrderPaymentState,
   setAdminOrderPaymentPlan,
@@ -23,9 +23,8 @@ import type { PaymentMethod } from '../types/payment.types';
 
 const fieldClass = '!h-11 !rounded-[11px] !border-neutral-200 !bg-white !text-neutral-900 !text-[13px] !font-normal placeholder:!text-neutral-400';
 
-function moneyInput(value: string): number | null {
-  const parsed = parseLocalizedNumber(value, 'money');
-  return typeof parsed === 'number' && parsed >= 0 ? parsed : null;
+function moneyInput(value: number | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
@@ -37,9 +36,9 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [transferInput, setTransferInput] = useState('');
+  const [transferInput, setTransferInput] = useState<number | undefined>();
   const [method, setMethod] = useState<PaymentMethod>('transferencia');
-  const [amountInput, setAmountInput] = useState('');
+  const [amountInput, setAmountInput] = useState<number | undefined>();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reversalId, setReversalId] = useState<string | null>(null);
   const [reverseReason, setReverseReason] = useState('');
@@ -56,7 +55,7 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
       if (firstLoad) {
         const proposal = result.plan?.transfer ??
           (result.preference === 'transferencia' ? result.total : 0);
-        setTransferInput(String(proposal));
+        setTransferInput(Number(proposal));
       }
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : 'No se pudieron consultar los cobros.');
@@ -105,7 +104,7 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
     try {
       await setAdminOrderPaymentPlan(order.id, split.transfer, split.cash);
       await load();
-      setAmountInput('');
+      setAmountInput(undefined);
       paymentKey.current = null;
       toast.success('Distribución de cobro guardada.');
       onSaved();
@@ -122,7 +121,7 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
       await confirmAdminOrderPayment(order.id, method, amount, paymentKey.current);
       paymentKey.current = null;
       setConfirmOpen(false);
-      setAmountInput('');
+      setAmountInput(undefined);
       await load();
       onSaved();
       toast.success('Cobro confirmado y registrado.');
@@ -218,9 +217,9 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
               <label htmlFor="payment-transfer-plan" className="block text-[12px] font-medium text-neutral-700">
                 Transferencia prevista
               </label>
-              <Input id="payment-transfer-plan" type="text" inputMode="decimal" value={transferInput}
-                onChange={event => setTransferInput(event.target.value)} disabled={busy || isCanceled}
-                placeholder="0" className={fieldClass} />
+              <NumericInput id="payment-transfer-plan" kind="money" min={0} zeroAsEmpty={false} value={transferInput}
+                onValueChange={setTransferInput} disabled={busy || isCanceled}
+                placeholder="Ej.: $0,00" className={fieldClass} />
               <div className="flex items-center justify-between gap-2 py-1">
                 <span className="text-[12px] text-neutral-500">Efectivo previsto</span>
                 <strong className="tabular-nums">{split ? formatCurrency(split.cash) : '—'}</strong>
@@ -244,7 +243,7 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
                     aria-pressed={method === value}
                     onClick={() => {
                       setMethod(value);
-                      setAmountInput('');
+                      setAmountInput(undefined);
                       paymentKey.current = null;
                     }}
                     className={`flex min-h-10 items-center justify-center gap-1.5 rounded-[10px] px-2 text-[12px] font-medium transition-colors duration-200 ${method === value
@@ -268,9 +267,9 @@ export function AdminOrderPaymentModal({ order, onClose, onSaved }: {
               <label htmlFor="payment-amount" className="block text-[12px] font-medium text-neutral-700">
                 Importe recibido
               </label>
-              <Input id="payment-amount" type="text" inputMode="decimal"
-                value={amountInput} onChange={event => {
-                  setAmountInput(event.target.value);
+              <NumericInput id="payment-amount" kind="money" min={0}
+                value={amountInput} onValueChange={value => {
+                  setAmountInput(value);
                   paymentKey.current = null;
                 }}
                 disabled={busy || isCanceled || !data.plan || deliveryCashBlocked}

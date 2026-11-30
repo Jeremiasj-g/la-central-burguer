@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentPropsWithoutRef, FocusEvent, ChangeEvent } from 'react';
 import { Input } from './Input';
-import { displayLocalizedNumber, parseLocalizedNumber, type LocalizedNumberKind } from '@/shared/utils/localized-number.utils';
+import { displayLocalizedNumber, editMoneyInput, parseLocalizedNumber, type LocalizedNumberKind } from '@/shared/utils/localized-number.utils';
 
 type NumericInputProps = Omit<ComponentPropsWithoutRef<'input'>,
   'type' | 'value' | 'defaultValue' | 'onChange' | 'min' | 'max' | 'step' | 'inputMode'> & {
@@ -54,11 +54,20 @@ export function NumericInput({
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const text = event.target.value;
+    if (kind === 'money') {
+      const input = event.currentTarget;
+      const next = editMoneyInput(draft, text, input.selectionStart ?? text.length, (event.nativeEvent as InputEvent).inputType);
+      if (!next) return;
+      setDraft(next.text);
+      input.value = next.text;
+      input.setSelectionRange(next.caret, next.caret);
+      input.setCustomValidity(errorMessage(next.text));
+      if (next.value !== value) onValueChange(next.value);
+      return;
+    }
     // Letras, signos extraños y decimales mal formados nunca llegan al dominio.
     // Un importe también puede pegarse como "$ 26.000,50".
-    const characters = kind === 'money'
-      ? text.replace(/[\s\u00a0\u202f]/g, '').replace(/^\$/, '')
-      : text;
+    const characters = text;
     if (!/^-?[\d.,]*$/.test(characters) || text.length > 40) return;
     setDraft(text);
     event.currentTarget.setCustomValidity(errorMessage(text));

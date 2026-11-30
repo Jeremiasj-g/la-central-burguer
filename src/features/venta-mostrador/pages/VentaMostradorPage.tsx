@@ -21,7 +21,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
-import { parseLocalizedNumber } from '@/shared/utils/localized-number.utils';
+import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { getProductos, subscribeToProducts } from '@/features/productos/services/productos.service';
 import type { Product } from '@/features/productos/types/producto.types';
 import { getCategorias, subscribeToCategories } from '@/features/categorias/services/categorias.service';
@@ -52,7 +52,7 @@ export function VentaMostradorPage() {
   const [submitting, setSubmitting] = useState(false);
   const [serviceMode, setServiceMode] = useState<CounterServiceMode>('takeaway');
   const [paymentMethod, setPaymentMethod] = useState<CounterPaymentMethod>('efectivo');
-  const [transferAmount, setTransferAmount] = useState('');
+  const [transferAmount, setTransferAmount] = useState<number | undefined>();
   const saleRequestKey = useRef<string | null>(null);
   const mixedPaymentsEnabled = process.env.NEXT_PUBLIC_ENABLE_MIXED_PAYMENTS === 'true';
   const [customerName, setCustomerName] = useState('');
@@ -156,7 +156,7 @@ export function VentaMostradorPage() {
 
   const itemCount = cart.reduce((total, line) => total + line.quantity, 0);
   const total = cart.reduce((sum, line) => sum + line.product.currentPrice * line.quantity, 0);
-  const parsedTransferAmount = parseLocalizedNumber(transferAmount, 'money') ?? NaN;
+  const parsedTransferAmount = transferAmount ?? NaN;
   const validMixedSplit = paymentMethod !== 'combinado' || (
     !editingSale && Number.isFinite(parsedTransferAmount) && parsedTransferAmount > 0
     && Math.abs(parsedTransferAmount * 100 - Math.round(parsedTransferAmount * 100)) < 0.000001
@@ -201,7 +201,7 @@ export function VentaMostradorPage() {
     setNotes('');
     setServiceMode('takeaway');
     setPaymentMethod('efectivo');
-    setTransferAmount('');
+    setTransferAmount(undefined);
     saleRequestKey.current = null;
     setLastSale(null);
     setEditingSale(null);
@@ -244,7 +244,7 @@ export function VentaMostradorPage() {
       setCustomerPhone(detail.customerPhone === 'Sin teléfono' ? '' : detail.customerPhone);
       setServiceMode(detail.serviceMode);
       setPaymentMethod(detail.paymentMethod);
-      setTransferAmount('');
+      setTransferAmount(undefined);
       saleRequestKey.current = null;
       setNotes(detail.notes);
       setEditingSale({ id: detail.id, orderCode: detail.orderCode });
@@ -529,8 +529,8 @@ export function VentaMostradorPage() {
               {paymentMethod === 'combinado' ? (
                 <div className="mt-3 space-y-2">
                   <label htmlFor="mixed-counter-transfer" className="block text-xs font-medium text-neutral-600">Transferencia recibida y verificada</label>
-                  <input id="mixed-counter-transfer" type="text" inputMode="decimal" value={transferAmount}
-                    onChange={e => { setTransferAmount(e.target.value); saleRequestKey.current = null; }} placeholder="Ej.: 10000"
+                  <NumericInput id="mixed-counter-transfer" kind="money" min={0} value={transferAmount}
+                    onValueChange={value => { setTransferAmount(value); saleRequestKey.current = null; }} placeholder="Ej.: $10.000,00"
                     className="h-10 w-full rounded-[11px] border border-neutral-200 bg-white px-3 text-[13px] outline-none focus:border-central-orange/50"/>
                   <div className="flex justify-between text-xs text-neutral-600"><span>Efectivo recibido</span><strong>{Number.isFinite(parsedTransferAmount) ? formatCurrency(Math.max(0,total-parsedTransferAmount)) : '—'}</strong></div>
                   {!validMixedSplit ? <p className="text-[11px] text-red-600">La transferencia debe ser mayor a cero y menor que el total.</p> : null}
