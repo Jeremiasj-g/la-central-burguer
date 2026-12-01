@@ -5,7 +5,8 @@ import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { adminTabListClass, adminTabClass } from '@/shared/components/ui/admin-tab.styles';
 import { AccessOverview } from '../components/AccessOverview';
-import { UserCard, UserTableRow, RoleCard } from '../components/AccessDirectoryViews';
+import { UserCard, RoleCard, AccessUsersTable, AccessEmptyState } from '../components/AccessDirectoryViews';
+import { compareAccessUsers, normalizeAccessSearch as normalize, userColumns, type UserSort, type UserSortKey } from '../utils/access-directory-sort';
 import { useAccessDashboard } from '../hooks/useAccessDashboard';
 import type { ConfirmState } from '../types/access-management.types';
 import {
@@ -46,7 +47,11 @@ export function AccessManagementPage() {
   const query = tab === 'users' ? userQuery : roleQuery;
   const [statusFilter, setStatusFilter] = useState<AccessUserStatus | 'all'>('all');
   const [roleFilter, setRoleFilter] = useState('all');
-  const [sort, setSort] = useState('name-asc');
+  const [sort, setSort] = useState<UserSort>({ key: 'name', direction: 'asc' });
+  function sortBy(key: UserSortKey) {
+    setSort(current => ({ key, direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc' }));
+    setUserPage(1);
+  }
   const [userPage, setUserPage] = useState(1);
   const pageSize = 10;
   const mutationInFlight = useRef(false);
@@ -64,20 +69,13 @@ export function AccessManagementPage() {
   }, []);
 
 
-  const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').trim();
   const users = useMemo(() => {
     const needle = normalize(userQuery);
     const filtered = data.users.filter((user) =>
       (statusFilter === 'all' || user.accessStatus === statusFilter)
       && (roleFilter === 'all' || user.roles.some((role) => role.id === roleFilter))
       && (!needle || [user.fullName, user.email ?? '', user.phone ?? '', user.accessStatus, ...user.roles.flatMap((role) => [role.name, role.code])].some((value) => normalize(value).includes(needle))));
-    return filtered.sort((a,b) => {
-      const byName = a.fullName.localeCompare(b.fullName, 'es', { sensitivity: 'base' });
-      if (sort === 'name-desc') return -byName || a.id.localeCompare(b.id);
-      if (sort === 'created-desc') return Date.parse(b.createdAt) - Date.parse(a.createdAt) || byName;
-      if (sort === 'last-desc') return (Date.parse(b.lastSignInAt ?? '') || 0) - (Date.parse(a.lastSignInAt ?? '') || 0) || byName;
-      return byName || a.id.localeCompare(b.id);
-    });
+    return filtered.sort((a,b) => compareAccessUsers(a,b,sort));
   }, [data.users, userQuery, statusFilter, roleFilter, sort]);
   const safePage = Math.min(userPage, Math.max(1, Math.ceil(users.length / pageSize)));
   const visibleUsers = users.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -163,7 +161,7 @@ export function AccessManagementPage() {
           <Button size="sm" variant="secondary" className="!h-9 !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-medium !shadow-none" onClick={() => void load(true)} disabled={refreshing}>
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Actualizar
           </Button>
-          <Button size="sm" className="!h-9 !rounded-[11px] !px-3 !text-[12px] !font-semibold !shadow-none" onClick={() => tab === 'users' ? setUserModal('new') : setRoleModal('new')}>
+          <Button size="sm" variant="dark" className="!h-9 !rounded-[11px] !bg-[#191b20] !px-3 !text-[12px] !font-medium !shadow-none hover:!bg-neutral-800" onClick={() => tab === 'users' ? setUserModal('new') : setRoleModal('new')}>
             <Plus size={14} /> {tab === 'users' ? 'Nuevo usuario' : 'Nuevo rol'}
           </Button>
         </div>
@@ -191,26 +189,25 @@ export function AccessManagementPage() {
           </div>
           <div id="access-tab-panel" role="tabpanel" aria-labelledby={`access-tab-${tab}`}>
           {error ? <p role="alert" className="mb-3 text-[12px] text-red-700">No se pudo actualizar la información: {error}</p> : null}
-          <div className="mb-4 flex max-w-[450px] items-center gap-2 rounded-[12px] border border-neutral-200/80 bg-white px-3 transition-colors duration-200 focus-within:border-central-orange/40 focus-within:ring-2 focus-within:ring-central-orange/10">
-            <Search size={15} className="text-neutral-400" />
-            <input aria-label={tab === 'users' ? 'Buscar usuarios' : 'Buscar roles o permisos'} value={query} onChange={(event) => { if (tab === 'users') { setUserQuery(event.target.value); setUserPage(1); } else setRoleQuery(event.target.value); }}
-              placeholder={tab === 'users' ? 'Buscar usuario, email o rol…' : 'Buscar rol o permiso…'}
-              className="h-9 min-w-0 flex-1 bg-transparent text-[12px] font-normal outline-none placeholder:text-neutral-400" />
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            <div className="flex h-10 w-full min-w-0 items-center gap-2 rounded-[11px] border border-neutral-200/80 bg-white px-3 transition-colors duration-200 focus-within:border-central-orange/40 focus-within:ring-2 focus-within:ring-central-orange/10 sm:w-auto sm:min-w-[240px] sm:max-w-[360px] sm:flex-1">
+              <Search size={15} className="shrink-0 text-neutral-400" />
+              <input aria-label={tab === 'users' ? 'Buscar usuarios' : 'Buscar roles o permisos'} value={query} onChange={(event) => { if (tab === 'users') { setUserQuery(event.target.value); setUserPage(1); } else setRoleQuery(event.target.value); }} placeholder={tab === 'users' ? 'Buscar usuario, email o rol…' : 'Buscar rol o permiso…'} className="min-w-0 flex-1 bg-transparent text-[13px] font-normal outline-none placeholder:text-neutral-400" />
+            </div>
+            {tab === 'users' ? <>
+              <div className="min-w-[145px] flex-1 sm:max-w-[190px]"><Select variant="light" className="!h-10 !rounded-[11px] !text-[13px] !font-normal !shadow-none" aria-label="Filtrar estado" value={statusFilter} onValueChange={(value) => { setStatusFilter(value as AccessUserStatus | 'all'); setUserPage(1); }} options={[{value:'all',label:'Todos los estados'},{value:'active',label:'Activos'},{value:'pending_activation',label:'Pendientes'},{value:'inactive',label:'Inactivos'},{value:'archived',label:'Archivados'}]} /></div>
+              <div className="min-w-[145px] flex-1 sm:max-w-[190px]"><Select variant="light" className="!h-10 !rounded-[11px] !text-[13px] !font-normal !shadow-none" aria-label="Filtrar rol" value={roleFilter} onValueChange={(value) => { setRoleFilter(value); setUserPage(1); }} options={[{value:'all',label:'Todos los roles'},...data.roles.map((role) => ({value:role.id,label:role.name}))]} /></div>
+              {userViewMode === 'grid' ? <div className="min-w-[170px] flex-1 sm:max-w-[220px]"><Select variant="light" className="!h-10 !rounded-[11px] !text-[13px] !font-normal !shadow-none" aria-label="Orden de usuarios" value={sort.key + ':' + sort.direction} onValueChange={(value) => { const [key,direction] = value.split(':'); setSort({key:key as UserSortKey,direction:direction as UserSort['direction']}); setUserPage(1); }} options={userColumns.flatMap(column => [{value:column.key+':asc',label:column.label+' ↑'},{value:column.key+':desc',label:column.label+' ↓'}])}/></div> : null}
+              {(userQuery || statusFilter !== 'all' || roleFilter !== 'all') ? <button type="button" className="h-10 px-2 text-[12px] text-neutral-600 hover:text-central-ember focus-visible:outline-2 focus-visible:outline-central-orange" onClick={() => {setUserQuery('');setStatusFilter('all');setRoleFilter('all');setUserPage(1);}}>Limpiar filtros</button> : null}
+            </> : null}
           </div>
 
           {tab === 'users' ? (
-            <div className="mb-4 grid gap-2 sm:grid-cols-3">
-              <Select variant="light" aria-label="Filtrar estado" value={statusFilter} onValueChange={(value) => { setStatusFilter(value as AccessUserStatus | 'all'); setUserPage(1); }} options={[{value:'all',label:'Todos los estados'},{value:'active',label:'Activos'},{value:'pending_activation',label:'Pendientes'},{value:'inactive',label:'Inactivos'},{value:'archived',label:'Archivados'}]} />
-              <Select variant="light" aria-label="Filtrar rol" value={roleFilter} onValueChange={(value) => { setRoleFilter(value); setUserPage(1); }} options={[{value:'all',label:'Todos los roles'},...data.roles.map((role) => ({value:role.id,label:role.name}))]} />
-              <Select variant="light" aria-label="Orden de usuarios" value={sort} onValueChange={(value) => { setSort(value); setUserPage(1); }} options={[{value:'name-asc',label:'Nombre A–Z'},{value:'name-desc',label:'Nombre Z–A'},{value:'created-desc',label:'Más recientes'},{value:'last-desc',label:'Último ingreso'}]} />
-            </div>
-          ) : null}
-          {tab === 'users' ? (
-            <section className="min-w-0 rounded-2xl border border-neutral-200/80 bg-white p-4 sm:p-5">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <section className="min-w-0 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900">Cuentas de usuario</h2>
-                  <p className="mt-1 text-[12px] text-neutral-500">{users.length} usuarios · invitaciones, roles y accesos.</p>
+                  <p className="mt-1 text-[12px] text-neutral-500">{users.length} de {data.users.length} usuarios</p>
                 </div>
                 <div role="group" aria-label="Cambiar vista de usuarios" className="inline-grid grid-cols-2 rounded-[11px] bg-[#efeff1] p-1">
                   <button type="button" aria-pressed={userViewMode === 'grid'} onClick={() => setUserViewMode('grid')}
@@ -231,28 +228,19 @@ export function AccessManagementPage() {
               {userViewMode === 'grid' ? (
                 <div className="grid min-w-0 gap-3 md:grid-cols-2 2xl:grid-cols-3">
                   {visibleUsers.map((user) => <UserCard key={user.id} user={user} onEdit={() => setUserModal(user)} onPassword={() => { setPasswordUser(user); setNewPassword(''); setIdentityAcknowledged(false); }} onConfirm={setConfirmState} />)}
-                  {users.length === 0 ? <div className="md:col-span-2 2xl:col-span-3 rounded-[12px] border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">No hay usuarios que coincidan con la búsqueda.</div> : null}
+                  {users.length === 0 ? <div className="md:col-span-2 2xl:col-span-3"><AccessEmptyState title="No hay usuarios que coincidan" /></div> : null}
                 </div>
               ) : (
-                <div className="min-w-0 overflow-hidden rounded-[12px] border border-neutral-100">
-                  <div className="hidden grid-cols-[minmax(0,1.55fr)_minmax(0,.8fr)_minmax(0,1.05fr)_minmax(0,.9fr)_minmax(0,.9fr)_minmax(0,1.35fr)] items-center gap-3 border-b border-[#D1D5DB] bg-[#f8f8f9] px-4 py-3 text-[10px] font-medium uppercase tracking-[.08em] text-neutral-500 xl:grid">
-                    <span>Usuario</span><span>Roles</span><span>Delivery</span><span>Creado</span><span>Último ingreso</span><span className="text-right">Acciones</span>
-                  </div>
-                  {visibleUsers.map((user, index) => <UserTableRow key={user.id} user={user} index={index} onEdit={() => setUserModal(user)} onPassword={() => { setPasswordUser(user); setNewPassword(''); setIdentityAcknowledged(false); }} onConfirm={setConfirmState} />)}
-                  {users.length === 0 ? <div className="p-10 text-center text-sm text-neutral-500">No hay usuarios que coincidan con la búsqueda.</div> : null}
-                </div>
+                <AccessUsersTable users={visibleUsers} sort={sort} onSort={sortBy} onEdit={setUserModal} onPassword={(user) => { setPasswordUser(user); setNewPassword(''); setIdentityAcknowledged(false); }} onConfirm={setConfirmState} />
               )}
               {users.length > pageSize ? <TablePagination page={safePage} pageSize={pageSize} totalItems={users.length} onPageChange={setUserPage}/> : null}
             </section>
           ) : (
-            <section className="min-w-0 rounded-2xl border border-neutral-200/80 bg-white p-4 sm:p-5">
-              <div className="mb-5">
-                <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900">Roles y permisos</h2>
-                <p className="mt-1 text-[12px] text-neutral-500">Los roles del sistema protegen funciones esenciales; podés gestionar los demás sin modificar el historial.</p>
-              </div>
+            <section className="min-w-0 space-y-4">
+              <header className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-[15px] font-semibold text-neutral-900">Roles y permisos</h2><span className="text-[12px] text-neutral-500">{roles.length} de {data.roles.length} roles</span></header>
               <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
                 {roles.map((role) => <RoleCard key={role.id} role={role} onEdit={() => setRoleModal(role)} onDelete={() => setConfirmState({ type: 'delete-role', role })} />)}
-                {roles.length === 0 ? <div className="md:col-span-2 2xl:col-span-3 rounded-[12px] border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">No hay roles que coincidan con la búsqueda.</div> : null}
+                {roles.length === 0 ? <div className="md:col-span-2 2xl:col-span-3"><AccessEmptyState title="No hay roles que coincidan" /></div> : null}
               </div>
             </section>
           )}
