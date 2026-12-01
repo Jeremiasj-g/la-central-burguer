@@ -3,20 +3,11 @@ import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type {
   AccessManagementDashboard,
   AccessRoleFormPayload,
-  AccessUser,
   AccessUserFormPayload,
 } from '../types/access.types';
 
 type RpcError = { message: string } | null;
 type RpcInvoker = <T>(name: string, args?: Record<string, unknown>) => Promise<{ data: T | null; error: RpcError }>;
-type InvitationState = {
-  userId: string;
-  invitedAt: string | null;
-  confirmationSentAt: string | null;
-  emailConfirmedAt: string | null;
-};
-
-type InvitationStatusResponse = { users?: InvitationState[]; error?: string };
 type InviteResponse = { ok?: boolean; userId?: string; error?: string };
 
 function client() {
@@ -76,49 +67,13 @@ function activationUrl() {
   return `${window.location.origin}/activar-cuenta`;
 }
 
-function mergeInvitationState(user: Omit<AccessUser, 'invitedAt' | 'confirmationSentAt' | 'emailConfirmedAt' | 'accessStatus'>, state?: InvitationState): AccessUser {
-  const invitedAt = state?.invitedAt ?? null;
-  const confirmationSentAt = state?.confirmationSentAt ?? null;
-  const emailConfirmedAt = state?.emailConfirmedAt ?? null;
-  const accessStatus = user.archivedAt
-    ? 'archived' as const
-    : invitedAt && !emailConfirmedAt
-      ? 'pending_activation' as const
-      : !user.active
-        ? 'inactive' as const
-        : 'active' as const;
-
-  return {
-    ...user,
-    active: accessStatus === 'active',
-    invitedAt,
-    confirmationSentAt,
-    emailConfirmedAt,
-    accessStatus,
-    delivery: user.delivery ? { ...user.delivery, active: user.delivery.active && accessStatus === 'active' } : null,
-  };
-}
-
 export async function getAccessManagementDashboard(): Promise<AccessManagementDashboard> {
-  const data = await accessRpc<Omit<AccessManagementDashboard, 'users'> & { users: Array<Omit<AccessUser, 'invitedAt' | 'confirmationSentAt' | 'emailConfirmedAt' | 'accessStatus'>> }>('get_access_management_dashboard');
-  if (!data) throw new Error('No se pudo obtener la administración de accesos.');
-
-  let states = new Map<string, InvitationState>();
-  if (data.users.length > 0) {
-    try {
-      const status = await invokeEdge<InvitationStatusResponse>('access-invitation-status', {
-        userIds: data.users.map((user) => user.id),
-      });
-      states = new Map((status.users ?? []).map((item) => [item.userId, item]));
-    } catch {
-      // El CRUD sigue disponible aunque temporalmente no se pueda consultar Auth.
-    }
+  const data = await accessRpc<AccessManagementDashboard>('get_access_management_dashboard');
+  if (!data || !Array.isArray(data.users) || !Array.isArray(data.roles) || !Array.isArray(data.permissions)
+      || data.users.some((user) => !['active','inactive','pending_activation','archived'].includes(user.accessStatus))) {
+    throw new Error('No se pudo obtener el estado de los accesos. Verificá la versión de la base de datos.');
   }
-
-  return {
-    ...data,
-    users: data.users.map((user) => mergeInvitationState(user, states.get(user.id))),
-  };
+  return data;
 }
 
 export async function saveAccessUser(payload: AccessUserFormPayload) {
