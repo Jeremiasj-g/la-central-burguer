@@ -255,13 +255,7 @@ export async function getDeliveryDriverDashboard(): Promise<DeliveryDriverDashbo
   const data = await deliveryRpc<DeliveryDriverDashboard>('get_delivery_driver_dashboard');
   if (!data) throw new Error('El panel de reparto no devolvió información.');
 
-  const metadata = await getRouteMetadata(data.activeAssignments.map((item) => item.orderId));
-
-  return {
-    ...data,
-    activeAssignments: data.activeAssignments.map((item) =>
-      mergeRouteMetadata(item, metadata.get(item.orderId))),
-  };
+  return data;
 }
 
 export async function getDeliveryDriverDeliveryDetail(assignmentId: string): Promise<DeliveryDriverDeliveryDetail> {
