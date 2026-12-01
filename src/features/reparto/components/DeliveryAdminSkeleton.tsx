@@ -19,23 +19,23 @@ export function DeliveryAdminSkeleton() {
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-between gap-3 border-b border-neutral-200 py-4">
+      <div className="mt-8 space-y-3">
         <Skeleton width={180} height={24} />
-        <Skeleton width={280} height={36} />
+        <div className="flex flex-wrap gap-1 border-b border-neutral-200">
+          {[65, 57, 85, 84].map((width, index) => (
+            <div key={index} className="border-b-2 border-transparent px-4 py-3"><Skeleton width={width} height={15} /></div>
+          ))}
+        </div>
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         {Array.from({ length: 2 }).map((_, index) => (
-          <div key={index} className="rounded-[20px] border border-neutral-200/70 bg-white p-5">
+          <div key={index} className="min-h-[280px] rounded-2xl border border-neutral-200/80 bg-white p-5">
             <Skeleton width={170} height={20} />
             <Skeleton className="mt-2" width={220} height={13} />
-            <div className="mt-5 space-y-4">
-              {Array.from({ length: 3 }).map((__, row) => (
-                <div key={row} className="border-b border-neutral-100 pb-4">
-                  <Skeleton width="65%" height={15} />
-                  <Skeleton className="mt-3" width="85%" height={12} />
-                  <Skeleton className="mt-3" width="100%" height={32} />
-                </div>
-              ))}
+            <div className="flex min-h-[220px] flex-col items-center justify-center gap-2">
+              <Skeleton width={48} height={48} borderRadius={16}/>
+              <Skeleton width={180} height={16}/>
+              <Skeleton width={200} height={13}/>
             </div>
           </div>
         ))}

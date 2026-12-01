@@ -20,6 +20,8 @@ export function createSharedRealtimeSubscription(
   configureChannel: ConfigureRealtimeChannel,
 ) {
   const listeners = new Set<RealtimeListener>();
+  const statusListeners = new Set<(connected: boolean) => void>();
+  let connected = false;
   let channel: RealtimeChannel | null = null;
   let supabase: ReturnType<typeof getSupabaseBrowserClient> | null = null;
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -55,23 +57,32 @@ export function createSharedRealtimeSubscription(
     );
 
     channel = configuredChannel.subscribe((status, error) => {
+      if (channel !== configuredChannel) return;
+      const nextConnected = status === 'SUBSCRIBED';
+      if (connected !== nextConnected) {
+        connected = nextConnected;
+        statusListeners.forEach((listener) => listener(connected));
+      }
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         console.error(`[Realtime:${scope}] ${status}`, error);
       }
     });
   }
 
-  return function subscribe(listener: RealtimeListener) {
+  return function subscribe(listener: RealtimeListener, onStatus?: (connected: boolean) => void) {
     if (cleanupTimer) {
       clearTimeout(cleanupTimer);
       cleanupTimer = null;
     }
 
     listeners.add(listener);
+    if (onStatus) statusListeners.add(onStatus);
     ensureChannel();
+    onStatus?.(connected);
 
     return () => {
       listeners.delete(listener);
+      if (onStatus) statusListeners.delete(onStatus);
 
       if (listeners.size > 0 || !channel || !supabase) return;
 
@@ -83,6 +94,7 @@ export function createSharedRealtimeSubscription(
         const channelToRemove = channel;
         const client = supabase;
         channel = null;
+        connected = false;
         supabase = null;
         void client.removeChannel(channelToRemove);
       }, 0);
