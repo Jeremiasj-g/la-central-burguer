@@ -19,9 +19,13 @@ export function DeliveryAdminSkeleton() {
           </div>
         ))}
       </div>
-      <div className="flex items-center justify-between gap-3 border-b border-neutral-200 py-4">
+      <div className="mt-8 space-y-3">
         <Skeleton width={180} height={24} />
-        <Skeleton width={280} height={36} />
+        <div className="flex flex-wrap gap-1 border-b border-neutral-200">
+          {[65, 57, 85, 84].map((width, index) => (
+            <div key={index} className="border-b-2 border-transparent px-4 py-3"><Skeleton width={width} height={15} /></div>
+          ))}
+        </div>
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         {Array.from({ length: 2 }).map((_, index) => (

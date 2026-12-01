@@ -11,7 +11,6 @@ import {
   PackageCheck,
   RefreshCw,
   RotateCcw,
-  Route,
   Search,
   ShieldCheck,
   Truck,
@@ -22,6 +21,7 @@ import {
 import { toast } from 'react-toastify';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
 import { Button } from '@/shared/components/ui/Button';
+import { adminTabListClass, adminTabClass } from '@/shared/components/ui/admin-tab.styles';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { DatePickerField } from '@/shared/components/ui/DatePickerField';
 import { Modal } from '@/shared/components/ui/Modal';
@@ -354,11 +354,11 @@ export function DeliveryAdminPage() {
     }
   }
 
-  const tabs: Array<{ id: Tab; label: string; icon: React.ComponentType<{ size?: number }> }> = [
-    { id: 'operation', label: 'Operación', icon: Route },
-    { id: 'history', label: 'Historial', icon: History },
-    { id: 'drivers', label: 'Repartidores', icon: Users },
-    { id: 'settlements', label: 'Liquidaciones', icon: WalletCards },
+  const tabs: Array<{ id: Tab; label: string }> = [
+    { id: 'operation', label: 'Operación' },
+    { id: 'history', label: 'Historial' },
+    { id: 'drivers', label: 'Repartidores' },
+    { id: 'settlements', label: 'Liquidaciones' },
   ];
 
   const emptyOrdersMessage = normalizedQuery
@@ -433,25 +433,38 @@ export function DeliveryAdminPage() {
             <DeliveryMetricCard icon={Users} label="Repartidores activos" value={String(data.summary.activeDrivers)} detail="Disponibles para recibir pedidos" />
           </section>
 
-          <section aria-label="Navegación de delivery" className="mb-5 mt-8 flex min-w-0 flex-col justify-between gap-3 border-b border-neutral-200 pb-4 sm:flex-row sm:items-center">
-            <div>
-              <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Actividad de delivery</h2>
-            </div>
-            <div className="flex min-w-0 max-w-full overflow-x-auto border-b border-[#D1D5DB]">
-              {tabs.map(({ id, label, icon: Icon }) => (
+          <section aria-label="Navegación de delivery" className="mb-5 mt-8 min-w-0 space-y-3">
+            <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Actividad de delivery</h2>
+            <div role="tablist" aria-label="Secciones de delivery" className={adminTabListClass}>
+              {tabs.map(({ id, label }, index) => (
                 <button
                   key={id}
+                  id={`delivery-tab-${id}`}
                   type="button"
-                  aria-pressed={tab === id}
+                  role="tab"
+                  aria-selected={tab === id}
+                  aria-controls="delivery-tab-panel"
+                  tabIndex={tab === id ? 0 : -1}
                   onClick={() => setTab(id)}
-                  className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-[12px] font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-central-orange ${tab === id ? 'border-central-orange text-neutral-950' : 'border-transparent text-neutral-500 hover:text-neutral-900'}`}
+                  onKeyDown={(event) => {
+                    const nextIndex = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+                      : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+                        : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+                    if (nextIndex < 0) return;
+                    event.preventDefault();
+                    const next = tabs[nextIndex].id;
+                    setTab(next);
+                    document.getElementById(`delivery-tab-${next}`)?.focus();
+                  }}
+                  className={adminTabClass(tab === id)}
                 >
-                  <Icon size={14} /> {label}
+                  {label}
                 </button>
               ))}
             </div>
           </section>
 
+          <div id="delivery-tab-panel" role="tabpanel" aria-labelledby={`delivery-tab-${tab}`} className="min-w-0">
           {tab === 'operation' || tab === 'drivers' ? (
             <div className="mb-5 flex max-w-[450px] items-center gap-2 rounded-[12px] border border-neutral-200/80 bg-white px-3 transition-colors duration-200 focus-within:border-central-orange/40 focus-within:ring-2 focus-within:ring-central-orange/10">
               <Search size={16} className="shrink-0 text-neutral-400" />
@@ -663,6 +676,7 @@ export function DeliveryAdminPage() {
               </section>
             </div>
           ) : null}
+          </div>
         </>
       )}
 

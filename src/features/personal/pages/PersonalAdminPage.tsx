@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CreditCard, Download, Plus, RefreshCw, RotateCcw, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/shared/components/ui/Button';
+import { adminTabListClass as staffTabListClass, adminTabClass as staffTabClass } from '@/shared/components/ui/admin-tab.styles';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { Input } from '@/shared/components/ui/Input';
 import { Select } from '@/shared/components/ui/Select';
@@ -51,9 +52,7 @@ function argentinaDay() {
 const dayLabel = (date: string) => date.split('-').reverse().join('/');
 const money = (value: number) => formatCurrency(Math.round(value * 100) / 100);
 const actionClass = staffButtonTable;
-const staffTabListClass = 'flex flex-wrap gap-1 border-b border-neutral-200';
-const staffTabClass = (active: boolean) => 'border-b-2 px-4 py-3 text-[13px] font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-central-orange ' +
-  (active ? 'border-central-orange text-neutral-900' : 'border-transparent text-neutral-500 hover:text-neutral-900');
+
 
 function TableLoading() {
   return <div className="animate-pulse overflow-hidden rounded-[15px] border border-neutral-200 bg-white">
