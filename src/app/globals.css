@@ -679,14 +679,27 @@ main[style*="SF Pro Display"] section.grid.grid-cols-3 > article:not([class*="or
 }
 
 
+/* Delivery administrativo: los portales salen del layout que define Manrope. */
+body.delivery-wallet-active :is(.lcb-modal-overlay, .lcb-dropdown-content, .lcb-calendar-popover) {
+  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+body.delivery-wallet-active .lcb-modal-panel {
+  box-shadow: 0 16px 48px rgba(17, 16, 15, .16);
+}
+
+/* Las confirmaciones comparten Modal; mantener sus acciones compactas sin cambiar otros módulos. */
+body.delivery-wallet-active .lcb-modal-panel button:not([aria-label]) {
+  font-weight: 500;
+}
+
 /* Los modales y popovers de Delivery se renderizan en un portal fuera de .delivery-wallet. */
 body.delivery-wallet-active [role="dialog"] h2,
 body.delivery-wallet-active [role="dialog"] h3,
-body.delivery-wallet-active [role="dialog"] button,
 body.delivery-wallet-active [role="dialog"] strong,
 body.delivery-wallet-active .lcb-dropdown-content [cmdk-item],
 body.delivery-wallet-active .lcb-dropdown-content [role="option"] {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 body.delivery-wallet-active [role="dialog"] input,

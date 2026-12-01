@@ -8,6 +8,8 @@ import { PasswordInput } from '@/shared/components/ui/PasswordInput';
 import { resetDeliveryDriverPassword } from '../services/delivery-admin.service';
 import type { DeliveryDriver } from '../types/delivery-management.types';
 
+const actionClass = '!h-9 !rounded-[11px] !px-3.5 !text-[12px] !font-medium !shadow-none motion-reduce:transition-none';
+
 export function DeliveryResetPasswordModal({ driver, onClose }: { driver: DeliveryDriver; onClose: () => void }) {
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
@@ -35,9 +37,9 @@ export function DeliveryResetPasswordModal({ driver, onClose }: { driver: Delive
   return (
     <Modal open onClose={close} title="Cambiar contraseña" size="sm" theme="light">
       <form onSubmit={submit}>
-        <p className="mb-4 text-sm leading-6 text-neutral-600">Definí una nueva contraseña para <strong>{driver.fullName}</strong>. El cambio se aplica inmediatamente al acceso del repartidor.</p>
-        <label><span className="mb-1.5 block text-[11px] font-medium text-neutral-500">Nueva contraseña</span><PasswordInput variant="light" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoFocus autoComplete="new-password" placeholder="Mínimo 8 caracteres" /></label>
-        <div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={close} disabled={saving}>Cancelar</Button><Button type="submit" disabled={saving || password.length < 8}>{saving ? 'Guardando…' : 'Guardar contraseña'}</Button></div>
+        <div className="mb-5"><p className="text-[14px] font-semibold text-neutral-900">{driver.fullName}</p>{driver.email ? <p className="mt-0.5 break-all text-[12px] text-neutral-500">{driver.email}</p> : null}<p className="mt-3 text-[12px] leading-5 text-neutral-600">La nueva contraseña se aplicará inmediatamente al acceso del repartidor.</p></div>
+        <label><span className="mb-1.5 block text-[12px] font-medium text-neutral-700">Nueva contraseña</span><PasswordInput variant="light" className="h-10 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[13px] font-normal text-neutral-900 outline-none transition-colors duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10 !pr-11" minLength={8} required disabled={saving} value={password} onChange={(event) => setPassword(event.target.value)} autoFocus autoComplete="new-password" placeholder="Mínimo 8 caracteres" /></label>
+        <div className="mt-5 flex flex-col-reverse gap-2 border-t border-neutral-100 pt-4 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" className={actionClass} onClick={close} disabled={saving}>Cancelar</Button><Button type="submit" className={actionClass} disabled={saving || password.length < 8}>{saving ? 'Guardando…' : 'Guardar contraseña'}</Button></div>
       </form>
     </Modal>
   );

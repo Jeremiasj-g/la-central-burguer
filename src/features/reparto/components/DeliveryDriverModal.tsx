@@ -11,7 +11,8 @@ import { saveDeliveryDriver } from '../services/delivery-admin.service';
 import type { DeliveryDriver, DriverFormPayload, DeliveryVehicleType } from '../types/delivery-management.types';
 
 const fieldClass = 'h-10 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[13px] font-normal text-neutral-900 outline-none transition duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10';
-const labelClass = 'mb-1.5 block text-[11px] font-medium text-neutral-500';
+const labelClass = 'mb-1.5 block text-[12px] font-medium text-neutral-700';
+const actionClass = '!h-9 !rounded-[11px] !px-3.5 !text-[12px] !font-medium !shadow-none motion-reduce:transition-none';
 
 const VEHICLE_OPTIONS = [
   { value: 'moto', label: 'Moto' },
@@ -64,13 +65,14 @@ export function DeliveryDriverModal({ driver, onClose, onSaved }: { driver?: Del
   return (
     <Modal open onClose={close} title={driver ? 'Editar repartidor' : 'Invitar repartidor'} size="md" theme="light">
       <form onSubmit={submit}>
-        <div className="mb-5 rounded-sm border border-central-orange/15 bg-central-orange/[.05] p-3 text-xs leading-5 text-neutral-600">
-          {driver
-            ? 'La cuenta de acceso, los datos operativos y la tarifa se gestionan por separado para conservar el historial de entregas y comisiones.'
-            : 'Se enviará una invitación al email indicado. El repartidor verificará su correo y elegirá su propia contraseña antes de quedar disponible para recibir pedidos.'}
-        </div>
         {!driver ? (
-          <div className="mb-4 flex items-start gap-3 rounded-sm border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-700"><MailCheck size={17} className="mt-0.5 shrink-0" /><span>No necesitás comunicarle una contraseña temporal. La activación se completa desde el correo de invitación.</span></div>
+          <div className="mb-5 flex items-start gap-3 rounded-xl bg-neutral-50 p-3.5">
+            <MailCheck size={18} strokeWidth={1.7} className="mt-0.5 shrink-0 text-central-ember"/>
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-neutral-900">Invitación por correo</p>
+              <p className="mt-1 text-[12px] leading-5 text-neutral-600">El repartidor verificará su email y creará su contraseña antes de quedar disponible para recibir pedidos.</p>
+            </div>
+          </div>
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="sm:col-span-2">
@@ -83,12 +85,13 @@ export function DeliveryDriverModal({ driver, onClose, onSaved }: { driver?: Del
           </label>
           <label>
             <span className={labelClass}>Teléfono</span>
-            <input className={fieldClass} placeholder="Número de teléfono" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+            <input type="tel" autoComplete="tel" className={fieldClass} placeholder="Opcional" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
           </label>
           <div>
             <span className={labelClass}>Vehículo</span>
             <Select
               variant="light"
+              className="!rounded-[11px] !bg-[#f7f7f9] !text-[13px] !shadow-none"
               value={form.vehicleType}
               options={VEHICLE_OPTIONS}
               onValueChange={(value) => setForm({ ...form, vehicleType: value as DeliveryVehicleType })}
@@ -103,13 +106,15 @@ export function DeliveryDriverModal({ driver, onClose, onSaved }: { driver?: Del
               value={commission}
               onValueChange={setCommission}
               placeholder="Ej.: 30"
+              zeroAsEmpty={false}
               required
             />
+            {driver ? <p className="mt-1.5 text-[11px] leading-5 text-neutral-500">La nueva tarifa se aplica a futuras asignaciones; el historial se conserva.</p> : null}
           </label>
         </div>
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={close} disabled={saving}>Cancelar</Button>
-          <Button type="submit" disabled={saving}>{saving ? (driver ? 'Guardando…' : 'Enviando…') : driver ? 'Guardar cambios' : 'Enviar invitación'}</Button>
+        <div className="mt-6 flex flex-col-reverse gap-2 border-t border-neutral-100 pt-4 sm:flex-row sm:justify-end">
+          <Button type="button" variant="secondary" className={actionClass} onClick={close} disabled={saving}>Cancelar</Button>
+          <Button type="submit" className={actionClass} disabled={saving}>{saving ? (driver ? 'Guardando…' : 'Enviando…') : driver ? 'Guardar cambios' : 'Enviar invitación'}</Button>
         </div>
       </form>
     </Modal>

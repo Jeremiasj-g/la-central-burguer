@@ -2,9 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2,
   CircleHelp,
-  ExternalLink,
   History,
   PackageCheck,
   Package,
@@ -683,7 +681,7 @@ export function DeliveryAdminPage() {
               ) : cashDetailsError ? (
                 <p role="alert" className="py-3 text-[12px] text-red-600">No se pudo consultar el detalle: {cashDetailsError}</p>
               ) : cashDetails?.length ? (
-                <div className="custom-scrollbar max-h-[39vh] divide-y divide-neutral-100 overflow-y-auto">
+                <div className="divide-y divide-neutral-100">
                   {cashDetails.map((item, index) => (
                     <div key={`${item.orderCode}-${index}`} className="flex items-start justify-between gap-3 py-3">
                       <div className="min-w-0">
@@ -698,8 +696,8 @@ export function DeliveryAdminPage() {
                 <p className="py-3 text-[12px] text-neutral-500">No hay entregas en efectivo pendientes de liquidación.</p>
               )}
             </div>
-            <p className="text-[11px] leading-5 text-neutral-500">Este monto es <strong>bruto</strong>: no se descuentan las comisiones del repartidor en esta tarjeta. Se concilia al cerrar la liquidación correspondiente.</p>
-            <Button size="sm" variant="secondary" className="w-full sm:w-auto" onClick={() => { setHelpTopic(null); setTab('settlements'); }}>
+            <p className="border-t border-neutral-100 pt-3 text-[12px] leading-5 text-neutral-500">Este monto es <strong>bruto</strong>: no se descuentan las comisiones del repartidor en esta tarjeta. Se concilia al cerrar la liquidación correspondiente.</p>
+            <Button size="sm" variant="secondary" className={compactAction + ' w-full sm:w-auto'} onClick={() => { setHelpTopic(null); setTab('settlements'); }}>
               <WalletCards size={15} /> Ver liquidaciones
             </Button>
           </div>
@@ -709,7 +707,7 @@ export function DeliveryAdminPage() {
             <p>La comisión se calcula sobre <strong className="text-neutral-900">el costo de envío</strong>, no sobre el total del pedido, aplicando el porcentaje asignado al repartidor.</p>
             <p>Ejemplo: envío de $2.000 con comisión del 30 % = $600 para el repartidor.</p>
             <div className="border-t border-neutral-100 pt-3 text-[12px] text-neutral-500">En Liquidaciones se registra la conciliación del efectivo y las comisiones. El saldo neto es comisión menos efectivo cobrado.</div>
-            <Button size="sm" variant="secondary" className="w-full sm:w-auto" onClick={() => { setHelpTopic(null); setTab('settlements'); }}>
+            <Button size="sm" variant="secondary" className={compactAction + ' w-full sm:w-auto'} onClick={() => { setHelpTopic(null); setTab('settlements'); }}>
               <WalletCards size={15} /> Ir a liquidaciones
             </Button>
           </div>
