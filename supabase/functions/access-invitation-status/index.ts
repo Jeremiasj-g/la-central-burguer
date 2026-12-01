@@ -12,32 +12,32 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return out({ error: 'Método no permitido.' }, 405);
 
   const url = Deno.env.get('SUPABASE_URL');
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const key = Deno.env.get('SUPABASE_ANON_KEY');
   if (!url || !key) return out({ error: 'Configuración incompleta.' }, 500);
 
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
-  const supabase = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  if (!token) return out({ error: 'Sesión inválida.' }, 401);
+  const supabase = createClient(url, key, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const { data: auth, error: authError } = await supabase.auth.getUser(token);
   if (authError || !auth.user) return out({ error: 'Sesión inválida.' }, 401);
+  if (auth.user.invited_at && !auth.user.email_confirmed_at) return out({ error: 'No autorizado.' }, 403);
 
-  const { data: role } = await supabase.from('roles').select('id').eq('code', 'admin').eq('active', true).maybeSingle();
-  if (!role) return out({ error: 'No autorizado.' }, 403);
-  const { data: membership } = await supabase.from('user_roles').select('user_id').eq('user_id', auth.user.id).eq('role_id', role.id).maybeSingle();
-  if (!membership) return out({ error: 'No autorizado.' }, 403);
-
-  const body = await req.json();
-  const ids = Array.isArray(body.userIds) ? [...new Set(body.userIds.map(String))].slice(0, 200) : [];
-  const users = [];
-  for (const id of ids) {
-    const { data } = await supabase.auth.admin.getUserById(id);
-    if (data.user) {
-      users.push({
-        userId: id,
-        invitedAt: data.user.invited_at ?? null,
-        confirmationSentAt: data.user.confirmation_sent_at ?? null,
-        emailConfirmedAt: data.user.email_confirmed_at ?? null,
-      });
-    }
-  }
+  let body: { userIds?: unknown };
+  try { body = await req.json(); } catch { return out({ error: 'Solicitud inválida.' }, 400); }
+  if (!body || !Array.isArray(body.userIds)) return out({ error: 'Solicitud inválida.' }, 400);
+  const ids = new Set(body.userIds.filter((id): id is string => typeof id === 'string').slice(0, 200));
+  // The admin-only dashboard already reads Auth invitation metadata in one query.
+  const { data, error } = await supabase.rpc('get_access_management_dashboard');
+  if (error) return out({ error: error.code === '42501' ? 'No autorizado.' : 'No se pudo consultar el estado de las invitaciones.' }, error.code === '42501' ? 403 : 500);
+  if (!data || !Array.isArray(data.users)) return out({ error: 'Respuesta de accesos inválida.' }, 500);
+  const users = data.users.filter((user: { id: string }) => ids.has(user.id)).map((user: { id: string; invitedAt: string | null; confirmationSentAt: string | null; emailConfirmedAt: string | null }) => ({
+    userId: user.id,
+    invitedAt: user.invitedAt,
+    confirmationSentAt: user.confirmationSentAt,
+    emailConfirmedAt: user.emailConfirmedAt,
+  }));
   return out({ users });
 });
