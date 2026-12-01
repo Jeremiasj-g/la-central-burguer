@@ -4,6 +4,8 @@ import { requireSupabaseConfigured } from '@/lib/config/env';
 import { createSharedRealtimeSubscription } from '@/lib/supabase/realtime-subscription';
 import type { DeliveryAdminDashboard, DeliveryHistoryPage, DriverFormPayload, DeliveryCashPendingItem } from '../types/delivery-management.types';
 
+import { DEFAULT_HISTORY_FILTERS, type DeliveryHistoryFilters } from '../types/delivery-history-filters.types';
+
 type RpcError = { message: string } | null;
 type RpcInvoker = <T>(name: string, args?: Record<string, unknown>) => Promise<{ data: T | null; error: RpcError }>;
 
@@ -35,15 +37,21 @@ export async function getDeliveryCashPendingDetails(): Promise<DeliveryCashPendi
 export async function getDeliveryHistoryPage({
   page = 1,
   pageSize = 10,
+  filters = DEFAULT_HISTORY_FILTERS,
 }: {
   page?: number;
   pageSize?: number;
+  filters?: DeliveryHistoryFilters;
 } = {}): Promise<DeliveryHistoryPage> {
   const safePage = Number.isFinite(page) ? Math.min(2147483647, Math.max(1, Math.trunc(page))) : 1;
   const safePageSize = Number.isFinite(pageSize) ? Math.max(1, Math.min(10, Math.trunc(pageSize))) : 10;
-  const data = await deliveryRpc<DeliveryHistoryPage>('get_delivery_admin_history', {
+  const data = await deliveryRpc<DeliveryHistoryPage>('get_delivery_admin_history_filtered', {
     p_page: safePage,
     p_page_size: safePageSize,
+    p_query: filters.query,
+    p_status: filters.status,
+    p_sort: filters.sort,
+    p_direction: filters.direction,
   });
   if (!data) throw new Error('No se pudo obtener el historial de delivery.');
   return data;

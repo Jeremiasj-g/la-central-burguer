@@ -2,15 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BadgeDollarSign,
   Bike,
   CheckCircle2,
   CircleHelp,
   Edit3,
   ExternalLink,
-  Eye,
   History,
-  MailCheck,
   PackageCheck,
   RefreshCw,
   RotateCcw,
@@ -37,6 +34,12 @@ import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
 import { DeliveryAdminSkeleton } from '../components/DeliveryAdminSkeleton';
 import { DeliveryMetricCard } from '../components/DeliveryMetricCard';
+import { DeliveryDriverModal } from '../components/DeliveryDriverModal';
+import { DeliveryWalletOverview } from '../components/DeliveryWalletOverview';
+import { DeliveryHistoryDetailModal } from '../components/DeliveryHistoryDetailModal';
+import { DeliveryHistoryTable } from '../components/DeliveryHistoryTable';
+import { useDeliveryHistory } from '../hooks/useDeliveryHistory';
+import { STATUS_LABELS, dateKey, normalizeDeliverySearch, statusClass } from '../utils/delivery-admin-presentation';
 import {
   assignDelivery,
   cancelDeliveryAssignment,
@@ -44,10 +47,8 @@ import {
   createDeliverySettlement,
   getDeliveryAdminDashboard,
   getDeliveryCashPendingDetails,
-  getDeliveryHistoryPage,
   markDeliverySettlementPaid,
   resetDeliveryDriverPassword,
-  saveDeliveryDriver,
   subscribeToDeliveryOrders,
   toggleDeliveryDriver,
 } from '../services/delivery-admin.service';
@@ -58,8 +59,6 @@ import type {
   DeliveryDriver,
   DeliveryCashPendingItem,
   DeliveryHistoryItem,
-  DeliveryVehicleType,
-  DriverFormPayload,
 } from '../types/delivery-management.types';
 
 type Tab = 'operation' | 'history' | 'drivers' | 'settlements';
@@ -82,205 +81,10 @@ const EMPTY: DeliveryAdminDashboard = {
 const fieldClass = 'h-10 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[13px] font-normal text-neutral-900 outline-none transition duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10';
 const labelClass = 'mb-1.5 block text-[11px] font-medium text-neutral-500';
 
-const STATUS_LABELS: Record<DeliveryAssignmentStatus, string> = {
-  assigned: 'Asignado',
-  accepted: 'Aceptado',
-  picked_up: 'Retirado',
-  in_transit: 'En camino',
-  rejected_by_customer: 'Rechazado por cliente',
-  delivered: 'Entregado',
-  cancelled: 'Cancelado',
-};
-
-const VEHICLE_OPTIONS = [
-  { value: 'moto', label: 'Moto' },
-  { value: 'auto', label: 'Auto' },
-  { value: 'bici', label: 'Bicicleta' },
-  { value: 'otro', label: 'Otro' },
-] as const;
-
 const UNASSIGNED_SCOPE_OPTIONS = [
   { value: 'today', label: 'Pendientes de hoy' },
   { value: 'all', label: 'Ver días anteriores' },
 ] as const;
-
-function statusClass(status: DeliveryAssignmentStatus) {
-  if (status === 'delivered') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
-  if (status === 'cancelled' || status === 'rejected_by_customer') return 'border-red-200 bg-red-50 text-red-700';
-  if (status === 'in_transit' || status === 'picked_up') return 'border-blue-200 bg-blue-50 text-blue-700';
-  return 'border-amber-200 bg-amber-50 text-amber-700';
-}
-
-function optionalDate(value: string | null) {
-  return value ? formatDateTime(value) : '—';
-}
-
-function settlementLabel(status: DeliveryHistoryItem['settlementStatus']) {
-  if (status === 'paid') return 'Pagada';
-  if (status === 'draft') return 'En borrador';
-  if (status === 'cancelled') return 'Cancelada';
-  return 'Sin liquidar';
-}
-
-function dateKey(value: string | Date, timeZone: string) {
-  const date = typeof value === 'string' ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return '';
-
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(date);
-    const year = parts.find((part) => part.type === 'year')?.value;
-    const month = parts.find((part) => part.type === 'month')?.value;
-    const day = parts.find((part) => part.type === 'day')?.value;
-    return year && month && day ? `${year}-${month}-${day}` : '';
-  } catch {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-}
-
-function DriverModal({ driver, onClose, onSaved }: { driver?: DeliveryDriver; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState<DriverFormPayload>({
-    driverId: driver?.id,
-    fullName: driver?.fullName ?? '',
-    email: driver?.email ?? '',
-    phone: driver?.phone ?? '',
-    vehicleType: driver?.vehicleType ?? 'moto',
-    commissionPercent: driver?.commissionPercent ?? 30,
-  });
-  const [saving, setSaving] = useState(false);
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (form.commissionPercent < 0 || form.commissionPercent > 100) {
-      toast.warning('La comisión debe estar entre 0% y 100%.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      await saveDeliveryDriver(form);
-      toast.success(driver ? 'Repartidor actualizado.' : 'Invitación enviada. El repartidor deberá verificar su email y crear su contraseña.');
-      onSaved();
-      onClose();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo guardar el repartidor.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal open onClose={onClose} title={driver ? 'Editar repartidor' : 'Invitar repartidor'} size="md" theme="light">
-      <form onSubmit={submit}>
-        <div className="mb-5 rounded-sm border border-central-orange/15 bg-central-orange/[.05] p-3 text-xs leading-5 text-neutral-600">
-          {driver
-            ? 'La cuenta de acceso, los datos operativos y la tarifa se gestionan por separado para conservar el historial de entregas y comisiones.'
-            : 'Se enviará una invitación al email indicado. El repartidor verificará su correo y elegirá su propia contraseña antes de quedar disponible para recibir pedidos.'}
-        </div>
-        {!driver ? (
-          <div className="mb-4 flex items-start gap-3 rounded-sm border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-700"><MailCheck size={17} className="mt-0.5 shrink-0" /><span>No necesitás comunicarle una contraseña temporal. La activación se completa desde el correo de invitación.</span></div>
-        ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="sm:col-span-2">
-            <span className={labelClass}>Nombre y apellido</span>
-            <input className={fieldClass} value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required />
-          </label>
-          <label>
-            <span className={labelClass}>Email de acceso</span>
-            <input type="email" className={fieldClass} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
-          </label>
-          <label>
-            <span className={labelClass}>Teléfono</span>
-            <input className={fieldClass} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
-          </label>
-          <div>
-            <span className={labelClass}>Vehículo</span>
-            <Select
-              variant="light"
-              value={form.vehicleType}
-              options={VEHICLE_OPTIONS}
-              onValueChange={(value) => setForm({ ...form, vehicleType: value as DeliveryVehicleType })}
-              aria-label="Tipo de vehículo"
-            />
-          </div>
-          <label>
-            <span className={labelClass}>Comisión sobre el envío (%)</span>
-            <NumericInput
-              kind="decimal" maxDecimals={2} min={0} max={100}
-              className={fieldClass}
-              value={form.commissionPercent}
-              onValueChange={(value) => setForm({ ...form, commissionPercent: value ?? 0 })}
-              required
-            />
-          </label>
-        </div>
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-          <Button type="submit" disabled={saving}>{saving ? (driver ? 'Guardando…' : 'Enviando…') : driver ? 'Guardar cambios' : 'Enviar invitación'}</Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function DeliveryWalletOverview({
-  cashPending,
-  pendingCommission,
-  onExplainCash,
-  onExplainCommissions,
-}: {
-  cashPending: number;
-  pendingCommission: number;
-  onExplainCash: () => void;
-  onExplainCommissions: () => void;
-}) {
-  return (
-    <section aria-label="Resumen financiero de reparto" className="relative flex min-w-0 flex-col overflow-hidden rounded-[23px] bg-[#191b20] px-5 py-6 text-white shadow-soft sm:px-7 sm:py-7 lg:min-h-[235px]">
-      <div className="pointer-events-none absolute -right-12 -top-16 h-56 w-56 rounded-full bg-central-orange/10 blur-[55px]" aria-hidden="true" />
-      <div className="relative flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-medium uppercase tracking-[.12em] text-white/45">Saldo de repartos</p>
-          <p className="mt-1 text-[12px] text-white/70">Efectivo pendiente de rendición</p>
-        </div>
-        <button
-          type="button"
-          onClick={onExplainCash}
-          title="Ver de qué pedidos sale el efectivo pendiente"
-          aria-label="Explicar efectivo pendiente y ver pedidos"
-          className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[.08] text-white/80 transition-colors duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
-        >
-          <CircleHelp size={20} strokeWidth={1.7} />
-        </button>
-      </div>
-      <p className="relative mt-5 break-words text-[clamp(2.5rem,4vw,3.65rem)] font-semibold leading-none tracking-[-.055em] [font-variant-numeric:tabular-nums]">
-        {formatCurrency(cashPending)}
-      </p>
-      <p className="relative mt-2 text-[11px] leading-5 text-white/50">Acumulado de entregas sin liquidación pagada, incluso de días anteriores.</p>
-      <div className="relative mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
-        <span className="inline-flex items-center gap-1.5 text-[12px] text-white/70">
-          <BadgeDollarSign size={15} className="text-central-orange" /> Comisiones pendientes
-          <button
-            type="button"
-            onClick={onExplainCommissions}
-            title="Cómo se calculan las comisiones pendientes"
-            aria-label="Explicar comisiones pendientes"
-            className="grid h-9 w-9 place-items-center rounded-full text-white/55 transition-colors duration-200 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
-          ><CircleHelp size={15} /></button>
-        </span>
-        <span className="text-[19px] font-semibold tracking-[-.035em] text-[#c7f0d7] [font-variant-numeric:tabular-nums]">
-          {formatCurrency(pendingCommission)}
-        </span>
-      </div>
-    </section>
-  );
-}
 
 export function DeliveryAdminPage() {
   const { config } = useBusinessConfig();
@@ -290,10 +94,12 @@ export function DeliveryAdminPage() {
   const [tab, setTab] = useState<Tab>('operation');
   const includeSettlements = tab === 'settlements';
   const dashboardRequest = useRef(0);
-  const historyRequest = useRef(0);
   const [settlementsReady, setSettlementsReady] = useState(false);
   const [settlementsError, setSettlementsError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const [operationQuery, setOperationQuery] = useState('');
+  const [driverQuery, setDriverQuery] = useState('');
+  const query = tab === 'drivers' ? driverQuery : operationQuery;
+  const setQuery = tab === 'drivers' ? setDriverQuery : setOperationQuery;
   const [unassignedScope, setUnassignedScope] = useState<UnassignedScope>('today');
   const [driverModal, setDriverModal] = useState<DeliveryDriver | 'new' | null>(null);
   const [resetDriver, setResetDriver] = useState<DeliveryDriver | null>(null);
@@ -306,10 +112,7 @@ export function DeliveryAdminPage() {
   const [settlementTo, setSettlementTo] = useState(() => dateKey(new Date(), 'America/Argentina/Buenos_Aires'));
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
-  const [historyRows, setHistoryRows] = useState<DeliveryHistoryItem[]>([]);
-  const [historyPage, setHistoryPage] = useState(1);
-  const [historyTotal, setHistoryTotal] = useState(0);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const history = useDeliveryHistory(tab === 'history');
   const [historyDetail, setHistoryDetail] = useState<DeliveryHistoryItem | null>(null);
   const [helpTopic, setHelpTopic] = useState<DeliveryHelpTopic | null>(null);
   const [cashDetails, setCashDetails] = useState<DeliveryCashPendingItem[] | null>(null);
@@ -355,18 +158,18 @@ export function DeliveryAdminPage() {
   const olderUnassignedCount = Math.max(0, deliveryUnassignedOrders.length - todayUnassignedOrders.length);
   const scopedOrders = unassignedScope === 'today' ? todayUnassignedOrders : deliveryUnassignedOrders;
 
-  const normalizedQuery = query.trim().toLocaleLowerCase('es');
+  const normalizedQuery = normalizeDeliverySearch(query);
   const filteredOrders = useMemo(() => {
     if (!normalizedQuery) return scopedOrders;
-    return scopedOrders.filter((order) => [order.orderCode, order.customerName, order.customerPhone, order.address ?? ''].some((value) => value.toLocaleLowerCase('es').includes(normalizedQuery)));
+    return scopedOrders.filter((order) => [order.orderCode, order.customerName, order.customerPhone, order.address ?? ''].some((value) => normalizeDeliverySearch(value).includes(normalizedQuery)));
   }, [normalizedQuery, scopedOrders]);
   const filteredAssignments = useMemo(() => {
     if (!normalizedQuery) return activeAssignments;
-    return activeAssignments.filter((item) => [item.orderCode, item.customerName, item.customerPhone, item.address ?? '', item.driverName].some((value) => value.toLocaleLowerCase('es').includes(normalizedQuery)));
+    return activeAssignments.filter((item) => [item.orderCode, item.customerName, item.customerPhone, item.address ?? '', item.driverName].some((value) => normalizeDeliverySearch(value).includes(normalizedQuery)));
   }, [activeAssignments, normalizedQuery]);
   const filteredDrivers = useMemo(() => {
     if (!normalizedQuery) return data.drivers;
-    return data.drivers.filter((driver) => [driver.fullName, driver.email ?? '', driver.phone ?? ''].some((value) => value.toLocaleLowerCase('es').includes(normalizedQuery)));
+    return data.drivers.filter((driver) => [driver.fullName, driver.email ?? '', driver.phone ?? ''].some((value) => normalizeDeliverySearch(value).includes(normalizedQuery)));
   }, [data.drivers, normalizedQuery]);
 
   const load = useCallback(async (background = false) => {
@@ -393,24 +196,6 @@ export function DeliveryAdminPage() {
   }, [includeSettlements]);
 
 
-  const loadHistory = useCallback(async (targetPage: number, background = false) => {
-    const request = ++historyRequest.current;
-    if (!background) setHistoryLoading(true);
-    try {
-      const result = await getDeliveryHistoryPage({ page: targetPage, pageSize: 10 });
-      if (request !== historyRequest.current) return;
-      setHistoryRows(result.rows);
-      setHistoryTotal(result.total);
-
-      const maxPage = Math.max(1, Math.ceil(result.total / result.pageSize));
-      if (targetPage > maxPage) setHistoryPage(maxPage);
-    } catch (error) {
-      if (request === historyRequest.current) toast.error(error instanceof Error ? error.message : 'No se pudo cargar el historial de delivery.');
-    } finally {
-      if (request === historyRequest.current) setHistoryLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     document.body.classList.add('delivery-wallet-active');
     return () => document.body.classList.remove('delivery-wallet-active');
@@ -430,21 +215,6 @@ export function DeliveryAdminPage() {
       unsubscribe();
     };
   }, [load]);
-
-  useEffect(() => {
-    if (tab !== 'history') return;
-    void loadHistory(historyPage);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = subscribeToDeliveryOrders(() => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void loadHistory(historyPage, true), 200);
-    });
-    return () => {
-      historyRequest.current += 1;
-      if (timer) clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [historyPage, loadHistory, tab]);
 
   function handleOrderDriverChange(orderId: string, driverId: string) {
     setDriverByOrder((current) => ({ ...current, [orderId]: driverId }));
@@ -692,14 +462,14 @@ export function DeliveryAdminPage() {
             className="!h-9 !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-medium !shadow-none"
             onClick={() => {
               void load(true);
-              if (tab === 'history') void loadHistory(historyPage, true);
+              if (tab === 'history') void history.reload(true);
             }}
-            disabled={refreshing || (tab === 'history' && historyLoading)}
+            disabled={refreshing || (tab === 'history' && history.loading)}
           >
-            <RefreshCw size={14} className={refreshing || (tab === 'history' && historyLoading) ? 'animate-spin' : ''} />
+            <RefreshCw size={14} className={refreshing || (tab === 'history' && history.loading) ? 'animate-spin' : ''} />
             Actualizar
           </Button>
-          <Button size="sm" className="!h-9 !rounded-[11px] !px-3 !text-[12px] !font-semibold !shadow-none" onClick={() => setDriverModal('new')}>
+          <Button variant="dark" size="sm" className="!h-9 !rounded-[11px] !px-3 !text-[12px] !font-semibold !shadow-none" onClick={() => setDriverModal('new')}>
             <UserPlus size={14} /> Nuevo repartidor
           </Button>
         </div>
@@ -731,14 +501,14 @@ export function DeliveryAdminPage() {
             <div>
               <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Actividad de delivery</h2>
             </div>
-            <div className="flex min-w-0 max-w-full gap-1 overflow-x-auto rounded-[12px] bg-[#eaeaec] p-1">
+            <div className="flex min-w-0 max-w-full overflow-x-auto border-b border-[#D1D5DB]">
               {tabs.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={tab === id}
-                  onClick={() => { setTab(id); setQuery(''); }}
-                  className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[9px] px-3 text-[12px] font-medium transition-all duration-200 ${tab === id ? 'bg-white text-neutral-950 shadow-[0_1px_4px_rgba(0,0,0,.1)]' : 'text-neutral-500 hover:text-neutral-900'}`}
+                  onClick={() => setTab(id)}
+                  className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-[12px] font-medium transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-central-orange ${tab === id ? 'border-central-orange text-neutral-950' : 'border-transparent text-neutral-500 hover:text-neutral-900'}`}
                 >
                   <Icon size={14} /> {label}
                 </button>
@@ -900,80 +670,8 @@ export function DeliveryAdminPage() {
 
 
           {tab === 'history' ? (
-            <section className="overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft">
-              <div className="flex flex-col gap-2 border-b border-neutral-100 p-5 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="font-semibold text-central-carbon">Historial de repartos asignados</h2>
-                  <p className="mt-1 text-xs text-neutral-500">Cada página consulta solo 10 asignaciones en la base de datos, ordenadas desde la más reciente.</p>
-                </div>
-                <span className="text-xs font-semibold text-neutral-500">{historyTotal} asignaciones registradas</span>
-              </div>
-
-              <div className="max-w-full overflow-x-auto">
-                <table className="w-full min-w-[850px] text-left text-[12px]">
-                  <thead className="border-b border-neutral-100 bg-[#f8f8f9] text-[10px] font-medium uppercase tracking-[.08em] text-neutral-500">
-                    <tr>
-                      <th className="whitespace-nowrap px-5 py-3.5">Fecha</th>
-                      <th className="px-4 py-3.5">Pedido / Cliente</th>
-                      <th className="px-4 py-3.5">Repartidor</th>
-                      <th className="px-4 py-3.5">Estado</th>
-                      <th className="px-4 py-3.5 text-right">Importe</th>
-                      <th className="px-4 py-3.5 text-right">Comisión</th>
-                      <th className="px-5 py-3.5 text-right">Detalle</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-neutral-100">
-                    {historyLoading ? (
-                      Array.from({ length: 5 }).map((_, index) => (
-                        <tr key={index}>
-                          <td colSpan={7} className="px-5 py-4"><div className="h-5 animate-pulse rounded-lg bg-neutral-100" /></td>
-                        </tr>
-                      ))
-                    ) : historyRows.length ? historyRows.map((item) => (
-                      <tr key={item.id} className="transition-colors duration-200 hover:bg-[#fafafa]">
-                        <td className="whitespace-nowrap px-5 py-4 text-neutral-500">{formatDateTime(item.assignedAt)}</td>
-                        <td className="px-4 py-4">
-                          <p className="font-semibold text-neutral-900">{item.orderCode}</p>
-                          <p className="mt-0.5 max-w-[230px] truncate text-[11px] text-neutral-500" title={item.customerName}>{item.customerName}</p>
-                        </td>
-                        <td className="px-4 py-4">
-                          <p className="font-medium text-neutral-900">{item.driverName}</p>
-                          <p className="mt-0.5 text-[11px] capitalize text-neutral-400">{item.vehicleType}</p>
-                        </td>
-                        <td className="px-4 py-4">
-                          <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium ${statusClass(item.status)}`}>
-                            {STATUS_LABELS[item.status]}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-4 text-right font-semibold text-neutral-900">{formatCurrency(item.orderTotal)}</td>
-                        <td className="px-4 py-4 text-right">
-                          <p className="whitespace-nowrap font-semibold text-emerald-700">{formatCurrency(item.commissionAmount)}</p>
-                          <p className="mt-0.5 text-[11px] text-neutral-400">{settlementLabel(item.settlementStatus)}</p>
-                        </td>
-                        <td className="px-5 py-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setHistoryDetail(item)}
-                            className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[9px] border border-neutral-200 bg-white px-2.5 text-[11px] font-medium text-neutral-600 transition hover:bg-neutral-50 hover:text-neutral-950"
-                          >
-                            <Eye size={13} /> Ver detalle
-                          </button>
-                        </td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={7} className="px-5 py-10 text-center text-[12px] text-neutral-500">Todavía no hay asignaciones de delivery registradas.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              <TablePagination
-                page={historyPage}
-                pageSize={10}
-                totalItems={historyTotal}
-                onPageChange={setHistoryPage}
-              />
-            </section>
+            <DeliveryHistoryTable rows={history.rows} total={history.total} page={history.page} loading={history.loading} error={history.error}
+              filters={history.filters} onFilters={history.setFilters} onPage={history.setPage} onDetail={setHistoryDetail} onRetry={() => void history.reload()} />
           ) : null}
 
           {tab === 'drivers' ? (
@@ -1033,94 +731,7 @@ export function DeliveryAdminPage() {
       )}
 
 
-      <Modal
-        open={Boolean(historyDetail)}
-        onClose={() => setHistoryDetail(null)}
-        title={historyDetail ? `Detalle de reparto · ${historyDetail.orderCode}` : 'Detalle de reparto'}
-        size="xl"
-        theme="light"
-      >
-        {historyDetail ? (
-          <div className="space-y-5">
-            <div className="grid gap-4 lg:grid-cols-3">
-              <section className="rounded-sm border border-neutral-200 bg-neutral-50/60 p-4 lg:col-span-2">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-central-orange">Pedido</p>
-                    <h3 className="mt-1 text-lg font-semibold text-central-carbon">{historyDetail.orderCode} · {historyDetail.customerName}</h3>
-                  </div>
-                  <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${statusClass(historyDetail.status)}`}>{STATUS_LABELS[historyDetail.status]}</span>
-                </div>
-
-                <div className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-                  <div><p className="text-xs text-neutral-400">Teléfono</p><p className="font-semibold text-central-carbon">{historyDetail.customerPhone}</p></div>
-                  <div><p className="text-xs text-neutral-400">Estado comercial</p><p className="font-semibold capitalize text-central-carbon">{historyDetail.orderStatus.replaceAll('_', ' ')}</p></div>
-                  <div className="sm:col-span-2"><p className="text-xs text-neutral-400">Dirección</p><p className="font-semibold text-central-carbon">{historyDetail.address || 'Sin dirección textual'}</p></div>
-                  <div><p className="text-xs text-neutral-400">Distancia por ruta</p><p className="font-semibold">{(historyDetail.routeDistanceKm ?? historyDetail.distanceKm) === null ? '—' : `${(historyDetail.routeDistanceKm ?? historyDetail.distanceKm)?.toFixed(2)} km`}</p></div>
-                  <div><p className="text-xs text-neutral-400">Tiempo estimado</p><p className="font-semibold">{formatRouteDuration(historyDetail.routeDurationSeconds)}</p></div>
-                  {historyDetail.routeVia ? <div><p className="text-xs text-neutral-400">Ruta sugerida</p><p className="font-semibold">{historyDetail.routeVia}</p></div> : null}
-                  {historyDetail.routeProvider ? <div><p className="text-xs text-neutral-400">Fuente de cálculo</p><p className="font-semibold">{historyDetail.routeProvider === 'serpapi_google_maps' ? 'Google Maps · SerpApi' : historyDetail.routeProvider}</p></div> : null}
-                  {historyDetail.travelMode ? <div><p className="text-xs text-neutral-400">Modo</p><p className="font-semibold">{historyDetail.travelMode === 'two_wheeler' ? 'Moto' : historyDetail.travelMode}</p></div> : null}
-                  <div><p className="text-xs text-neutral-400">Método de pago</p><p className="font-semibold">{historyDetail.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo'}</p></div>
-                  <div><p className="text-xs text-neutral-400">Subtotal</p><p className="font-semibold">{formatCurrency(historyDetail.subtotal)}</p></div>
-                  <div><p className="text-xs text-neutral-400">Costo de envío</p><p className="font-semibold">{formatCurrency(historyDetail.deliveryFee)}</p></div>
-                  <div><p className="text-xs text-neutral-400">Total del pedido</p><p className="font-semibold">{formatCurrency(historyDetail.orderTotal)}</p></div>
-                  <div><p className="text-xs text-neutral-400">Efectivo a cobrar</p><p className="font-semibold">{formatCurrency(historyDetail.cashToCollect)}</p></div>
-                </div>
-
-                {historyDetail.mapsUrl ? (
-                  <a href={historyDetail.mapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-central-orange hover:underline">
-                    <ExternalLink size={13} /> Abrir ubicación del cliente en Google Maps
-                  </a>
-                ) : null}
-              </section>
-
-              <section className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-central-orange">Repartidor y comisión</p>
-                <div className="mt-3 space-y-3 text-sm">
-                  <div><p className="text-xs text-neutral-400">Repartidor</p><p className="font-semibold text-central-carbon">{historyDetail.driverName}</p></div>
-                  <div><p className="text-xs text-neutral-400">Vehículo</p><p className="font-semibold capitalize">{historyDetail.vehicleType}</p></div>
-                  <div><p className="text-xs text-neutral-400">Comisión aplicada</p><p className="font-semibold text-emerald-700">{historyDetail.commissionPercent}% · {formatCurrency(historyDetail.commissionAmount)}</p></div>
-                  <div><p className="text-xs text-neutral-400">Liquidación</p><p className="font-semibold">{settlementLabel(historyDetail.settlementStatus)}</p></div>
-                  <div><p className="text-xs text-neutral-400">Fecha de pago</p><p className="font-semibold">{optionalDate(historyDetail.settlementPaidAt)}</p></div>
-                </div>
-              </section>
-            </div>
-
-            <section className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-central-orange">Tiempos del reparto</p>
-              <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                <div><p className="text-xs text-neutral-400">Asignado</p><p className="font-semibold">{optionalDate(historyDetail.assignedAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">Aceptado</p><p className="font-semibold">{optionalDate(historyDetail.acceptedAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">Retirado</p><p className="font-semibold">{optionalDate(historyDetail.pickedUpAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">En camino</p><p className="font-semibold">{optionalDate(historyDetail.inTransitAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">Entregado</p><p className="font-semibold">{optionalDate(historyDetail.deliveredAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">Rechazado</p><p className="font-semibold">{optionalDate(historyDetail.rejectedAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">Cancelado</p><p className="font-semibold">{optionalDate(historyDetail.cancelledAt)}</p></div>
-                <div><p className="text-xs text-neutral-400">Pedido creado</p><p className="font-semibold">{optionalDate(historyDetail.orderCreatedAt)}</p></div>
-              </div>
-              {historyDetail.rejectionReason ? <p className="mt-3 rounded-sm bg-red-50 p-3 text-xs text-red-700"><strong>Motivo de rechazo:</strong> {historyDetail.rejectionReason}</p> : null}
-              {historyDetail.cancellationReason ? <p className="mt-3 rounded-sm bg-red-50 p-3 text-xs text-red-700"><strong>Motivo de cancelación:</strong> {historyDetail.cancellationReason}</p> : null}
-            </section>
-
-            <section className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-central-orange">Cronología registrada</p>
-              <div className="mt-3 space-y-2">
-                {historyDetail.events.length ? historyDetail.events.map((event, index) => (
-                  <div key={`${event.createdAt}-${index}`} className="flex flex-col gap-1 rounded-sm bg-neutral-50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-sm font-semibold text-central-carbon">{STATUS_LABELS[event.status]}</p>
-                      {event.note ? <p className="mt-0.5 text-xs text-neutral-500">{event.note}</p> : null}
-                    </div>
-                    <p className="shrink-0 text-xs text-neutral-400">{formatDateTime(event.createdAt)}</p>
-                  </div>
-                )) : <p className="text-sm text-neutral-500">No hay eventos adicionales registrados para esta asignación.</p>}
-              </div>
-            </section>
-          </div>
-        ) : null}
-      </Modal>
-
+      <DeliveryHistoryDetailModal detail={historyDetail} onClose={() => setHistoryDetail(null)} />
 
       <Modal
         open={Boolean(helpTopic)}
@@ -1200,7 +811,7 @@ export function DeliveryAdminPage() {
         ) : null}
       </Modal>
 
-      {driverModal ? <DriverModal driver={driverModal === 'new' ? undefined : driverModal} onClose={() => setDriverModal(null)} onSaved={() => void load(true)} /> : null}
+      {driverModal ? <DeliveryDriverModal driver={driverModal === 'new' ? undefined : driverModal} onClose={() => setDriverModal(null)} onSaved={() => void load(true)} /> : null}
 
       <Modal open={Boolean(resetDriver)} onClose={() => { setResetDriver(null); setNewPassword(''); }} title="Cambiar contraseña" size="sm" theme="light">
         <div>
@@ -1216,6 +827,7 @@ export function DeliveryAdminPage() {
         description={confirmCopy.description}
         confirmLabel={confirmCopy.label}
         tone={confirmCopy.tone}
+        theme="light"
         isLoading={Boolean(pendingConfirmation && busyId)}
         onConfirm={executeConfirmation}
         onCancel={() => setPendingConfirmation(null)}
