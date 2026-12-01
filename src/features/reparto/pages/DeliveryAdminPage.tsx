@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeDollarSign,
   Bike,
@@ -288,6 +288,11 @@ export function DeliveryAdminPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>('operation');
+  const includeSettlements = tab === 'settlements';
+  const dashboardRequest = useRef(0);
+  const historyRequest = useRef(0);
+  const [settlementsReady, setSettlementsReady] = useState(false);
+  const [settlementsError, setSettlementsError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [unassignedScope, setUnassignedScope] = useState<UnassignedScope>('today');
   const [driverModal, setDriverModal] = useState<DeliveryDriver | 'new' | null>(null);
@@ -297,8 +302,8 @@ export function DeliveryAdminPage() {
   const [commissionByOrder, setCommissionByOrder] = useState<Record<string, number>>({});
   const [driverByAssignment, setDriverByAssignment] = useState<Record<string, string>>({});
   const [settlementDriver, setSettlementDriver] = useState('');
-  const [settlementFrom, setSettlementFrom] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
-  const [settlementTo, setSettlementTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [settlementFrom, setSettlementFrom] = useState(() => dateKey(new Date(), 'America/Argentina/Buenos_Aires').slice(0, 7) + '-01');
+  const [settlementTo, setSettlementTo] = useState(() => dateKey(new Date(), 'America/Argentina/Buenos_Aires'));
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [historyRows, setHistoryRows] = useState<DeliveryHistoryItem[]>([]);
@@ -365,31 +370,44 @@ export function DeliveryAdminPage() {
   }, [data.drivers, normalizedQuery]);
 
   const load = useCallback(async (background = false) => {
+    const request = ++dashboardRequest.current;
     background ? setRefreshing(true) : setLoading(true);
+    if (includeSettlements) setSettlementsError(null);
+    else setSettlementsReady(false);
     try {
-      setData(await getDeliveryAdminDashboard());
+      const next = await getDeliveryAdminDashboard(includeSettlements);
+      if (request !== dashboardRequest.current) return;
+      setData(next);
+      setSettlementsReady(includeSettlements);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo cargar el módulo de delivery.');
+      if (request !== dashboardRequest.current) return;
+      const message = error instanceof Error ? error.message : 'No se pudo cargar el módulo de delivery.';
+      if (includeSettlements) setSettlementsError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === dashboardRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [includeSettlements]);
 
 
   const loadHistory = useCallback(async (targetPage: number, background = false) => {
+    const request = ++historyRequest.current;
     if (!background) setHistoryLoading(true);
     try {
       const result = await getDeliveryHistoryPage({ page: targetPage, pageSize: 10 });
+      if (request !== historyRequest.current) return;
       setHistoryRows(result.rows);
       setHistoryTotal(result.total);
 
       const maxPage = Math.max(1, Math.ceil(result.total / result.pageSize));
       if (targetPage > maxPage) setHistoryPage(maxPage);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo cargar el historial de delivery.');
+      if (request === historyRequest.current) toast.error(error instanceof Error ? error.message : 'No se pudo cargar el historial de delivery.');
     } finally {
-      setHistoryLoading(false);
+      if (request === historyRequest.current) setHistoryLoading(false);
     }
   }, []);
 
@@ -399,7 +417,7 @@ export function DeliveryAdminPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(true);
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = subscribeToDeliveryOrders(() => {
       if (refreshTimer) clearTimeout(refreshTimer);
@@ -408,6 +426,7 @@ export function DeliveryAdminPage() {
 
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
+      dashboardRequest.current += 1;
       unsubscribe();
     };
   }, [load]);
@@ -415,6 +434,16 @@ export function DeliveryAdminPage() {
   useEffect(() => {
     if (tab !== 'history') return;
     void loadHistory(historyPage);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeToDeliveryOrders(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void loadHistory(historyPage, true), 200);
+    });
+    return () => {
+      historyRequest.current += 1;
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
   }, [historyPage, loadHistory, tab]);
 
   function handleOrderDriverChange(orderId: string, driverId: string) {
@@ -608,7 +637,7 @@ export function DeliveryAdminPage() {
 
   async function handleCreateSettlement() {
     if (!settlementDriver) return toast.info('Seleccioná un repartidor.');
-    if (!settlementFrom || !settlementTo || settlementFrom > settlementTo) return toast.warning('Revisá el período seleccionado.');
+    if (!settlementFrom || !settlementTo || settlementFrom > settlementTo || settlementTo > todayKey) return toast.warning('Revisá el período seleccionado.');
     setBusyId('settlement-create');
     try {
       await createDeliverySettlement(settlementDriver, settlementFrom, settlementTo);
@@ -988,13 +1017,14 @@ export function DeliveryAdminPage() {
               <section className="min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
                 <div className="mb-4"><h2 className="font-semibold text-central-carbon">Historial de liquidaciones</h2><p className="text-xs text-neutral-500">Borradores, cierres pagados y conciliación de efectivo.</p></div>
                 <div className="custom-scrollbar max-h-[70vh] space-y-3 overflow-y-auto pr-1">
-                  {data.settlements.map((item) => (
+                  {settlementsReady && !settlementsError ? data.settlements.map((item) => (
                     <article key={item.id} className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
-                      <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-central-carbon">{item.driverName}</p><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${item.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : item.status === 'cancelled' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{item.status === 'paid' ? 'Pagada' : item.status === 'cancelled' ? 'Cancelada' : 'Borrador'}</span></div><p className="mt-1 text-xs text-neutral-500">{new Date(item.periodFrom).toLocaleDateString('es-AR')} — {new Date(item.periodTo).toLocaleDateString('es-AR')} · {item.deliveries} entregas</p></div><div className="text-right"><p className="font-semibold">{formatCurrency(item.commissionTotal)} comisión</p><p className="text-xs text-neutral-500">Efectivo {formatCurrency(item.cashCollected)}</p></div></div>
+                      <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-central-carbon">{item.driverName}</p><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${item.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : item.status === 'cancelled' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{item.status === 'paid' ? 'Pagada' : item.status === 'cancelled' ? 'Cancelada' : 'Borrador'}</span></div><p className="mt-1 text-xs text-neutral-500">{new Date(item.periodFrom).toLocaleDateString('es-AR', { timeZone: businessTimeZone })} — {new Date(new Date(item.periodTo).getTime() - 1).toLocaleDateString('es-AR', { timeZone: businessTimeZone })} · {item.deliveries} entregas</p></div><div className="text-right"><p className="font-semibold">{formatCurrency(item.commissionTotal)} comisión</p><p className="text-xs text-neutral-500">Efectivo {formatCurrency(item.cashCollected)}</p></div></div>
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[11px] bg-[#f7f7f8] px-3 py-2"><p className="text-sm font-semibold">Saldo neto: <span className={item.netBalance < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(item.netBalance)}</span></p>{item.status === 'draft' ? <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setPendingConfirmation({ type: 'cancel-settlement', id: item.id })} disabled={busyId === item.id}>Cancelar</Button><Button size="sm" onClick={() => setPendingConfirmation({ type: 'pay-settlement', id: item.id })} disabled={busyId === item.id}><CheckCircle2 size={14} /> Confirmar pago</Button></div> : <span className="text-xs text-neutral-500">{item.paidAt ? `Cerrada ${formatDateTime(item.paidAt)}` : 'Sin movimiento pendiente'}</span>}</div>
                     </article>
-                  ))}
-                  {data.settlements.length === 0 ? <div className="rounded-sm border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">Todavía no se generaron liquidaciones.</div> : null}
+                  )) : null}
+                  {settlementsError ? <p role="alert" className="py-8 text-center text-sm text-red-600">{settlementsError}</p> : !settlementsReady ? <p role="status" className="py-8 text-center text-sm text-neutral-500">Cargando liquidaciones…</p> : null}
+                  {settlementsReady && !settlementsError && data.settlements.length === 0 ? <div className="rounded-sm border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">Todavía no se generaron liquidaciones.</div> : null}
                 </div>
               </section>
             </div>

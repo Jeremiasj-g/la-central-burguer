@@ -20,8 +20,8 @@ async function deliveryRpc<T>(name: string, args?: Record<string, unknown>) {
   return data;
 }
 
-export async function getDeliveryAdminDashboard(): Promise<DeliveryAdminDashboard> {
-  const delivery = await deliveryRpc<DeliveryAdminDashboard>('get_delivery_admin_dashboard');
+export async function getDeliveryAdminDashboard(includeSettlements = true): Promise<DeliveryAdminDashboard> {
+  const delivery = await deliveryRpc<DeliveryAdminDashboard>('get_delivery_admin_dashboard_scoped', { include_settlements: includeSettlements });
   if (!delivery) throw new Error('El panel de delivery no devolvió información.');
   return delivery;
 }
@@ -88,13 +88,10 @@ export async function cancelDeliveryAssignment(assignmentId: string, reason?: st
 }
 
 export async function createDeliverySettlement(driverId: string, from: string, to: string, notes?: string) {
-  const fromTs = new Date(`${from}T00:00:00`).toISOString();
-  const toDate = new Date(`${to}T00:00:00`);
-  toDate.setDate(toDate.getDate() + 1);
-  await deliveryRpc<string>('admin_create_delivery_settlement', {
+  await deliveryRpc<string>('admin_create_delivery_settlement_for_dates', {
     driver_uuid: driverId,
-    from_ts: fromTs,
-    to_ts: toDate.toISOString(),
+    from_date: from,
+    to_date: to,
     settlement_notes: notes?.trim() || null,
   });
 }

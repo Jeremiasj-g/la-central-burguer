@@ -308,8 +308,8 @@ const subscribeDriverDeliveryRealtime = createSharedRealtimeSubscription(
       ),
 );
 
-export function subscribeToDriverDeliveries(onChange: () => void): () => undefined {
-  const unsubscribe = subscribeDriverDeliveryRealtime(onChange);
+export function subscribeToDriverDeliveries(onChange: () => void, onStatus?: (connected: boolean) => void): () => undefined {
+  const unsubscribe = subscribeDriverDeliveryRealtime(onChange, onStatus);
   return () => {
     unsubscribe();
     return undefined;

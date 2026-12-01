@@ -473,10 +473,15 @@ export function DeliveryDriverPage() {
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let unsubscribe = () => undefined;
+    let connected = false;
+    let lastSync = Date.now();
 
     const scheduleRealtimeRefresh = () => {
       if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => void load(true, true, true), 180);
+      refreshTimer = setTimeout(() => {
+        lastSync = Date.now();
+        void load(true, true, true);
+      }, 180);
     };
 
     const syncOnResume = () => {
@@ -503,10 +508,17 @@ export function DeliveryDriverPage() {
         await load();
         if (!active) return;
 
-        unsubscribe = subscribeToDriverDeliveries(scheduleRealtimeRefresh);
+        unsubscribe = subscribeToDriverDeliveries(scheduleRealtimeRefresh, (ready) => {
+          connected = ready;
+          if (ready) scheduleRealtimeRefresh();
+        });
 
+        // Realtime is the primary signal. A slower watchdog also covers tables
+        // not published to Realtime and changes missed during reconnect.
         pollTimer = setInterval(() => {
-          if (document.visibilityState === 'visible') {
+          const interval = connected ? 60_000 : 5_000;
+          if (document.visibilityState === 'visible' && Date.now() - lastSync >= interval) {
+            lastSync = Date.now();
             void load(true, true, true);
           }
         }, 5000);
@@ -700,7 +712,7 @@ export function DeliveryDriverPage() {
               {data.settlements.slice(0, 6).map((item) => (
                 <div key={item.id} className="border-b border-[#E5E5EA] px-5 py-3.5 last:border-b-0">
                   <div className="flex items-start justify-between gap-3">
-                    <div><p className="text-[14px] font-medium">{item.deliveries} entregas</p><p className="mt-0.5 text-[11px] text-[#8E8E93]">{new Date(item.periodFrom).toLocaleDateString('es-AR')} — {new Date(item.periodTo).toLocaleDateString('es-AR')}</p></div>
+                    <div><p className="text-[14px] font-medium">{item.deliveries} entregas</p><p className="mt-0.5 text-[11px] text-[#8E8E93]">{new Date(item.periodFrom).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })} — {new Date(new Date(item.periodTo).getTime() - 1).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })}</p></div>
                     <span className="rounded-full px-2.5 py-1 text-[10px] font-medium" style={{ color: item.status === 'paid' ? '#248A3D' : item.status === 'cancelled' ? '#D70015' : '#9A6700', backgroundColor: item.status === 'paid' ? '#EAF8EE' : item.status === 'cancelled' ? '#FFF0EF' : '#FFF7E8' }}>{item.status === 'paid' ? 'Pagada' : item.status === 'cancelled' ? 'Cancelada' : 'Pendiente'}</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between text-[12px]"><span className="text-[#8E8E93]">Comisión</span><span className="font-medium">{formatCurrency(item.commissionTotal)}</span></div>
