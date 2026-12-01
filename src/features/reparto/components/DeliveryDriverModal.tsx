@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 import { MailCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Modal } from '@/shared/components/ui/Modal';
@@ -20,39 +21,48 @@ const VEHICLE_OPTIONS = [
 ] as const;
 
 export function DeliveryDriverModal({ driver, onClose, onSaved }: { driver?: DeliveryDriver; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState<DriverFormPayload>({
+  const [initialForm] = useState<DriverFormPayload>(() => ({
     driverId: driver?.id,
     fullName: driver?.fullName ?? '',
     email: driver?.email ?? '',
     phone: driver?.phone ?? '',
     vehicleType: driver?.vehicleType ?? 'moto',
     commissionPercent: driver?.commissionPercent ?? 30,
-  });
+  }));
+  const [form, setForm] = useState(initialForm);
+  const [commission, setCommission] = useState<number | undefined>(initialForm.commissionPercent);
+  const savingRef = useRef(false);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm) || commission !== initialForm.commissionPercent;
+  const requestNavigation = useAdminUnsavedChanges(dirty);
+  const close = () => { if (!savingRef.current) requestNavigation(onClose); };
   const [saving, setSaving] = useState(false);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (saving) return;
-    if (form.commissionPercent < 0 || form.commissionPercent > 100) {
+    if (savingRef.current) return;
+    if (commission === undefined || !Number.isFinite(commission) || commission < 0 || commission > 100) {
       toast.warning('La comisión debe estar entre 0% y 100%.');
       return;
     }
 
+    if (!form.fullName.trim() || !form.email.trim()) { toast.warning('Completá el nombre y el email.'); return; }
+    savingRef.current = true;
     setSaving(true);
     try {
-      await saveDeliveryDriver(form);
+      await saveDeliveryDriver({ ...form, fullName: form.fullName.trim(), email: form.email.trim(), phone: form.phone.trim(), commissionPercent: commission });
       toast.success(driver ? 'Repartidor actualizado.' : 'Invitación enviada. El repartidor deberá verificar su email y crear su contraseña.');
       onSaved();
       onClose();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar el repartidor.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <Modal open onClose={() => { if (!saving) onClose(); }} title={driver ? 'Editar repartidor' : 'Invitar repartidor'} size="md" theme="light">
+    <Modal open onClose={close} title={driver ? 'Editar repartidor' : 'Invitar repartidor'} size="md" theme="light">
       <form onSubmit={submit}>
         <div className="mb-5 rounded-sm border border-central-orange/15 bg-central-orange/[.05] p-3 text-xs leading-5 text-neutral-600">
           {driver
@@ -90,14 +100,15 @@ export function DeliveryDriverModal({ driver, onClose, onSaved }: { driver?: Del
             <NumericInput
               kind="decimal" maxDecimals={2} min={0} max={100}
               className={fieldClass}
-              value={form.commissionPercent}
-              onValueChange={(value) => setForm({ ...form, commissionPercent: value ?? 0 })}
+              value={commission}
+              onValueChange={setCommission}
+              placeholder="Ej.: 30"
               required
             />
           </label>
         </div>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button>
+          <Button type="button" variant="secondary" onClick={close} disabled={saving}>Cancelar</Button>
           <Button type="submit" disabled={saving}>{saving ? (driver ? 'Guardando…' : 'Enviando…') : driver ? 'Guardar cambios' : 'Enviar invitación'}</Button>
         </div>
       </form>

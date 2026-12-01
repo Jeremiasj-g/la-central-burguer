@@ -40,11 +40,11 @@ export function DeliveryHistoryTable({ rows, total, page, loading, error, filter
         </label>
         <div className="w-full sm:w-48">
           <span className="mb-1.5 block text-[11px] font-medium text-neutral-500">Estado</span>
-          <Select variant="light" value={filters.status || 'all'} options={statusOptions} aria-label="Filtrar estado del reparto" onValueChange={(value) => onFilters({ ...filters, status: (value === 'all' ? '' : value) as DeliveryHistoryFilters['status'] })} />
+          <Select variant="light" value={filters.status || 'all'} options={statusOptions} className="!h-9 !rounded-[11px] !text-xs" aria-label="Filtrar estado del reparto" onValueChange={(value) => onFilters({ ...filters, status: (value === 'all' ? '' : value) as DeliveryHistoryFilters['status'] })} />
         </div>
-        <span className="text-xs tabular-nums text-neutral-500" aria-live="polite">{total} asignaciones</span>
+        <span className="text-xs tabular-nums text-neutral-500" aria-live="polite">{loading ? 'Consultando…' : `${total} asignaciones`}</span>
       </div>
-      <div className="min-h-[360px] max-w-full overflow-x-auto" aria-busy={loading}>
+      <div className="min-h-[360px] max-w-full overflow-x-auto" style={{ minHeight: 'min(680px, 65vh)' }} aria-busy={loading}>
         <table className="w-full min-w-[780px] text-left text-[12px]">
           <thead className="border-b border-b-[#D1D5DB] bg-[#f8f8f9] text-[10px] font-medium uppercase tracking-[.06em] text-neutral-500">
             <tr>
@@ -104,7 +104,7 @@ export function DeliveryHistoryTable({ rows, total, page, loading, error, filter
           </tbody>
         </table>
       </div>
-      <TablePagination page={page} pageSize={10} totalItems={total} onPageChange={onPage}/>
+      <TablePagination page={page} pageSize={10} totalItems={total} onPageChange={(next) => { if (!loading && !error) onPage(next); }}/>
     </section>
   );
 }

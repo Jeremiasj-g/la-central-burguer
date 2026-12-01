@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bike,
   CheckCircle2,
@@ -21,41 +21,36 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
-import { formatRouteDuration } from '@/features/delivery/utils/delivery.utils';
 import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { DatePickerField } from '@/shared/components/ui/DatePickerField';
 import { Modal } from '@/shared/components/ui/Modal';
-import { PasswordInput } from '@/shared/components/ui/PasswordInput';
 import { SearchableSelect } from '@/shared/components/ui/SearchableSelect';
 import { Select } from '@/shared/components/ui/Select';
-import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
 import { DeliveryAdminSkeleton } from '../components/DeliveryAdminSkeleton';
 import { DeliveryMetricCard } from '../components/DeliveryMetricCard';
 import { DeliveryDriverModal } from '../components/DeliveryDriverModal';
+import { DeliveryResetPasswordModal } from '../components/DeliveryResetPasswordModal';
 import { DeliveryWalletOverview } from '../components/DeliveryWalletOverview';
 import { DeliveryHistoryDetailModal } from '../components/DeliveryHistoryDetailModal';
 import { DeliveryHistoryTable } from '../components/DeliveryHistoryTable';
 import { useDeliveryHistory } from '../hooks/useDeliveryHistory';
+import { useDeliveryAdminDashboard } from '../hooks/useDeliveryAdminDashboard';
+import Skeleton from 'react-loading-skeleton';
 import { STATUS_LABELS, dateKey, normalizeDeliverySearch, statusClass } from '../utils/delivery-admin-presentation';
 import {
   assignDelivery,
   cancelDeliveryAssignment,
   cancelDeliverySettlement,
   createDeliverySettlement,
-  getDeliveryAdminDashboard,
   getDeliveryCashPendingDetails,
   markDeliverySettlementPaid,
-  resetDeliveryDriverPassword,
-  subscribeToDeliveryOrders,
   toggleDeliveryDriver,
 } from '../services/delivery-admin.service';
 import type {
-  DeliveryAdminDashboard,
   DeliveryAssignment,
-  DeliveryAssignmentStatus,
   DeliveryDriver,
   DeliveryCashPendingItem,
   DeliveryHistoryItem,
@@ -70,15 +65,6 @@ type PendingConfirmation =
   | { type: 'pay-settlement'; id: string }
   | { type: 'cancel-settlement'; id: string };
 
-const EMPTY: DeliveryAdminDashboard = {
-  summary: { unassignedOrders: 0, activeAssignments: 0, activeDrivers: 0, pendingCommission: 0, cashPending: 0 },
-  drivers: [],
-  unassignedOrders: [],
-  assignments: [],
-  settlements: [],
-};
-
-const fieldClass = 'h-10 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[13px] font-normal text-neutral-900 outline-none transition duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10';
 const labelClass = 'mb-1.5 block text-[11px] font-medium text-neutral-500';
 
 const UNASSIGNED_SCOPE_OPTIONS = [
@@ -88,14 +74,10 @@ const UNASSIGNED_SCOPE_OPTIONS = [
 
 export function DeliveryAdminPage() {
   const { config } = useBusinessConfig();
-  const [data, setData] = useState<DeliveryAdminDashboard>(EMPTY);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>('operation');
   const includeSettlements = tab === 'settlements';
-  const dashboardRequest = useRef(0);
-  const [settlementsReady, setSettlementsReady] = useState(false);
-  const [settlementsError, setSettlementsError] = useState<string | null>(null);
+  const { data, setData, loading, refreshing, settlementsReady, settlementsError, error, hasLoaded, load } = useDeliveryAdminDashboard(includeSettlements);
+  const mutationInFlight = useRef(false);
   const [operationQuery, setOperationQuery] = useState('');
   const [driverQuery, setDriverQuery] = useState('');
   const query = tab === 'drivers' ? driverQuery : operationQuery;
@@ -103,7 +85,6 @@ export function DeliveryAdminPage() {
   const [unassignedScope, setUnassignedScope] = useState<UnassignedScope>('today');
   const [driverModal, setDriverModal] = useState<DeliveryDriver | 'new' | null>(null);
   const [resetDriver, setResetDriver] = useState<DeliveryDriver | null>(null);
-  const [newPassword, setNewPassword] = useState('');
   const [driverByOrder, setDriverByOrder] = useState<Record<string, string>>({});
   const [commissionByOrder, setCommissionByOrder] = useState<Record<string, number>>({});
   const [driverByAssignment, setDriverByAssignment] = useState<Record<string, string>>({});
@@ -172,49 +153,10 @@ export function DeliveryAdminPage() {
     return data.drivers.filter((driver) => [driver.fullName, driver.email ?? '', driver.phone ?? ''].some((value) => normalizeDeliverySearch(value).includes(normalizedQuery)));
   }, [data.drivers, normalizedQuery]);
 
-  const load = useCallback(async (background = false) => {
-    const request = ++dashboardRequest.current;
-    background ? setRefreshing(true) : setLoading(true);
-    if (includeSettlements) setSettlementsError(null);
-    else setSettlementsReady(false);
-    try {
-      const next = await getDeliveryAdminDashboard(includeSettlements);
-      if (request !== dashboardRequest.current) return;
-      setData(next);
-      setSettlementsReady(includeSettlements);
-    } catch (error) {
-      if (request !== dashboardRequest.current) return;
-      const message = error instanceof Error ? error.message : 'No se pudo cargar el módulo de delivery.';
-      if (includeSettlements) setSettlementsError(message);
-      toast.error(message);
-    } finally {
-      if (request === dashboardRequest.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [includeSettlements]);
-
-
   useEffect(() => {
     document.body.classList.add('delivery-wallet-active');
     return () => document.body.classList.remove('delivery-wallet-active');
   }, []);
-
-  useEffect(() => {
-    void load(true);
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = subscribeToDeliveryOrders(() => {
-      if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => void load(true), 150);
-    });
-
-    return () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
-      dashboardRequest.current += 1;
-      unsubscribe();
-    };
-  }, [load]);
 
   function handleOrderDriverChange(orderId: string, driverId: string) {
     setDriverByOrder((current) => ({ ...current, [orderId]: driverId }));
@@ -225,6 +167,7 @@ export function DeliveryAdminPage() {
   }
 
   async function handleAssign(orderId: string, driverId: string, commissionPercent?: number, assignmentId?: string) {
+    if (mutationInFlight.current) return;
     const createdAt = assignmentId
       ? data.assignments.find((assignment) => assignment.id === assignmentId)?.orderCreatedAt
       : data.unassignedOrders.find((order) => order.id === orderId)?.createdAt;
@@ -244,6 +187,7 @@ export function DeliveryAdminPage() {
       ? null
       : effectiveCommission;
 
+    mutationInFlight.current = true;
     const snapshot = data;
     const optimisticId = assignmentId ?? `optimistic:${orderId}`;
 
@@ -351,18 +295,20 @@ export function DeliveryAdminPage() {
         return next;
       });
 
-      void load(true);
+      await load(true);
     } catch (error) {
       setData(snapshot);
       toast.error(error instanceof Error ? error.message : 'No se pudo asignar el pedido.');
-      void load(true);
+      await load(true);
     } finally {
+      mutationInFlight.current = false;
       setBusyId(null);
     }
   }
 
   async function executeConfirmation() {
-    if (!pendingConfirmation) return;
+    if (!pendingConfirmation || mutationInFlight.current) return;
+    mutationInFlight.current = true;
     const action = pendingConfirmation;
     const actionId = action.type === 'cancel-assignment' ? action.assignment.id : action.type === 'toggle-driver' ? action.driver.id : action.id;
     setBusyId(actionId);
@@ -385,29 +331,16 @@ export function DeliveryAdminPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo completar la operación.');
     } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleResetPassword() {
-    if (!resetDriver) return;
-    if (newPassword.length < 8) return toast.warning('La contraseña debe tener al menos 8 caracteres.');
-    setBusyId(resetDriver.id);
-    try {
-      await resetDeliveryDriverPassword(resetDriver.id, newPassword);
-      toast.success('Contraseña actualizada.');
-      setResetDriver(null);
-      setNewPassword('');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo cambiar la contraseña.');
-    } finally {
+      mutationInFlight.current = false;
       setBusyId(null);
     }
   }
 
   async function handleCreateSettlement() {
+    if (mutationInFlight.current) return;
     if (!settlementDriver) return toast.info('Seleccioná un repartidor.');
-    if (!settlementFrom || !settlementTo || settlementFrom > settlementTo || settlementTo > todayKey) return toast.warning('Revisá el período seleccionado.');
+    if (!settlementFrom || !settlementTo || settlementFrom > settlementTo || settlementTo > todayKey) return toast.warning('Revisá el período: la fecha desde debe ser anterior o igual a la fecha hasta, y no puede superar hoy.');
+    mutationInFlight.current = true;
     setBusyId('settlement-create');
     try {
       await createDeliverySettlement(settlementDriver, settlementFrom, settlementTo);
@@ -416,6 +349,7 @@ export function DeliveryAdminPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo generar la liquidación.');
     } finally {
+      mutationInFlight.current = false;
       setBusyId(null);
     }
   }
@@ -469,13 +403,15 @@ export function DeliveryAdminPage() {
             <RefreshCw size={14} className={refreshing || (tab === 'history' && history.loading) ? 'animate-spin' : ''} />
             Actualizar
           </Button>
-          <Button variant="dark" size="sm" className="!h-9 !rounded-[11px] !px-3 !text-[12px] !font-semibold !shadow-none" onClick={() => setDriverModal('new')}>
+          <Button variant="dark" size="sm" className="!h-9 !rounded-[11px] !px-3 !text-[12px] !font-semibold !shadow-none" disabled={Boolean(busyId)} onClick={() => setDriverModal('new')}>
             <UserPlus size={14} /> Nuevo repartidor
           </Button>
         </div>
       </div>
 
-      {loading ? <DeliveryAdminSkeleton /> : (
+      {loading ? <DeliveryAdminSkeleton /> : !hasLoaded && error ? (
+        <section role="alert" className="rounded-[20px] border border-neutral-200 bg-white p-8 text-center"><p className="font-medium text-neutral-900">No se pudo cargar el módulo de delivery.</p><p className="mt-2 text-sm text-neutral-600">{error}</p><Button size="sm" variant="secondary" className="mt-4" onClick={() => void load()}>Reintentar</Button></section>
+      ) : (
         <>
           <DeliveryWalletOverview
             cashPending={data.summary.cashPending}
@@ -604,7 +540,7 @@ export function DeliveryAdminPage() {
                             />
                             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-neutral-400">%</span>
                           </label>
-                          <Button size="sm" onClick={() => void handleAssign(order.id, selectedDriverId, commissionPercent)} disabled={busyId === order.id || !selectedDriver}>Asignar</Button>
+                          <Button size="sm" onClick={() => void handleAssign(order.id, selectedDriverId, commissionPercent)} disabled={Boolean(busyId) || !selectedDriver}>Asignar</Button>
                         </div>
 
                         {selectedDriver ? (
@@ -652,8 +588,8 @@ export function DeliveryAdminPage() {
                           aria-label={`Reasignar ${item.orderCode}`}
                           className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px] !shadow-none"
                         />
-                        <Button size="sm" variant="secondary" onClick={() => void handleAssign(item.orderId, driverByAssignment[item.id] ?? item.driverId, undefined, item.id)} disabled={busyId === item.id}><RotateCcw size={14} /> Reasignar</Button>
-                        <Button size="sm" variant="danger" onClick={() => setPendingConfirmation({ type: 'cancel-assignment', assignment: item })} disabled={busyId === item.id}>Quitar</Button>
+                        <Button size="sm" variant="secondary" onClick={() => void handleAssign(item.orderId, driverByAssignment[item.id] ?? item.driverId, undefined, item.id)} disabled={Boolean(busyId)}><RotateCcw size={14} /> Reasignar</Button>
+                        <Button size="sm" variant="danger" onClick={() => setPendingConfirmation({ type: 'cancel-assignment', assignment: item })} disabled={Boolean(busyId)}>Quitar</Button>
                       </div>
                       ) : (
                         <p className="mt-3 flex items-center gap-2 border-t border-neutral-100 pt-3 text-[11px] leading-5 text-neutral-500">
@@ -685,7 +621,7 @@ export function DeliveryAdminPage() {
                       <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${driver.active ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-200 text-neutral-600'}`}>{driver.active ? 'Activo' : 'Inactivo / pendiente'}</span>
                     </div>
                     <div className="mt-4 grid grid-cols-3 gap-2 rounded-[12px] bg-white p-3 text-center"><div><p className="text-[11px] text-neutral-500">Comisión</p><p className="mt-1 text-sm font-semibold">{driver.commissionPercent ?? 0}%</p></div><div><p className="text-[11px] text-neutral-500">Activos</p><p className="mt-1 text-sm font-semibold">{driver.activeAssignments}</p></div><div><p className="text-[11px] text-neutral-500">Pendiente</p><p className="mt-1 text-sm font-semibold">{formatCurrency(driver.pendingCommission)}</p></div></div>
-                    <div className="mt-4 flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setDriverModal(driver)}><Edit3 size={14} /> Editar</Button>{driver.active ? <Button size="sm" variant="secondary" onClick={() => { setResetDriver(driver); setNewPassword(''); }} disabled={busyId === driver.id}><ShieldCheck size={14} /> Clave</Button> : null}<Button size="sm" variant={driver.active ? 'danger' : 'dark'} onClick={() => setPendingConfirmation({ type: 'toggle-driver', driver })} disabled={busyId === driver.id}>{driver.active ? 'Desactivar' : 'Activar'}</Button></div>
+                    <div className="mt-4 flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={Boolean(busyId)} onClick={() => setDriverModal(driver)}><Edit3 size={14} /> Editar</Button>{driver.active ? <Button size="sm" variant="secondary" onClick={() => { setResetDriver(driver); }} disabled={Boolean(busyId)}><ShieldCheck size={14} /> Clave</Button> : null}<Button size="sm" variant={driver.active ? 'danger' : 'dark'} onClick={() => setPendingConfirmation({ type: 'toggle-driver', driver })} disabled={Boolean(busyId)}>{driver.active ? 'Desactivar' : 'Activar'}</Button></div>
                   </article>
                 ))}
                 {filteredDrivers.length === 0 ? <div className="md:col-span-2 2xl:col-span-3 rounded-sm border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">No hay repartidores que coincidan con la búsqueda.</div> : null}
@@ -701,13 +637,13 @@ export function DeliveryAdminPage() {
                   <div><span className={labelClass}>Repartidor</span><SearchableSelect value={settlementDriver} options={allDriverOptions} onValueChange={setSettlementDriver} placeholder="Seleccionar repartidor" searchPlaceholder="Buscar repartidor…" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px] !shadow-none" /></div>
                   <div>
                     <span className={labelClass}>Desde</span>
-                    <DatePickerField value={settlementFrom} onChange={setSettlementFrom} ariaLabel="Fecha desde de la liquidación" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px]" />
+                    <DatePickerField value={settlementFrom} onChange={setSettlementFrom} maxDate={settlementTo && settlementTo < todayKey ? settlementTo : todayKey} allowClear={false} ariaLabel="Fecha desde de la liquidación" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px]" />
                   </div>
                   <div>
                     <span className={labelClass}>Hasta</span>
-                    <DatePickerField value={settlementTo} onChange={setSettlementTo} ariaLabel="Fecha hasta de la liquidación" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px]" />
+                    <DatePickerField value={settlementTo} onChange={setSettlementTo} minDate={settlementFrom || undefined} maxDate={todayKey} allowClear={false} ariaLabel="Fecha hasta de la liquidación" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px]" />
                   </div>
-                  <Button className="w-full" onClick={() => void handleCreateSettlement()} disabled={busyId === 'settlement-create'}><WalletCards size={16} /> Generar borrador</Button>
+                  <Button className="w-full" onClick={() => void handleCreateSettlement()} disabled={Boolean(busyId)}><WalletCards size={16} /> Generar borrador</Button>
                 </div>
                 <div className="mt-5 rounded-sm border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-700"><strong>Saldo neto:</strong> comisión ganada menos efectivo cobrado. Un saldo negativo indica efectivo a rendir al negocio; uno positivo, importe a favor del repartidor.</div>
               </section>
@@ -718,10 +654,10 @@ export function DeliveryAdminPage() {
                   {settlementsReady && !settlementsError ? data.settlements.map((item) => (
                     <article key={item.id} className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
                       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-central-carbon">{item.driverName}</p><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${item.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : item.status === 'cancelled' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{item.status === 'paid' ? 'Pagada' : item.status === 'cancelled' ? 'Cancelada' : 'Borrador'}</span></div><p className="mt-1 text-xs text-neutral-500">{new Date(item.periodFrom).toLocaleDateString('es-AR', { timeZone: businessTimeZone })} — {new Date(new Date(item.periodTo).getTime() - 1).toLocaleDateString('es-AR', { timeZone: businessTimeZone })} · {item.deliveries} entregas</p></div><div className="text-right"><p className="font-semibold">{formatCurrency(item.commissionTotal)} comisión</p><p className="text-xs text-neutral-500">Efectivo {formatCurrency(item.cashCollected)}</p></div></div>
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[11px] bg-[#f7f7f8] px-3 py-2"><p className="text-sm font-semibold">Saldo neto: <span className={item.netBalance < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(item.netBalance)}</span></p>{item.status === 'draft' ? <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setPendingConfirmation({ type: 'cancel-settlement', id: item.id })} disabled={busyId === item.id}>Cancelar</Button><Button size="sm" onClick={() => setPendingConfirmation({ type: 'pay-settlement', id: item.id })} disabled={busyId === item.id}><CheckCircle2 size={14} /> Confirmar pago</Button></div> : <span className="text-xs text-neutral-500">{item.paidAt ? `Cerrada ${formatDateTime(item.paidAt)}` : 'Sin movimiento pendiente'}</span>}</div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[11px] bg-[#f7f7f8] px-3 py-2"><p className="text-sm font-semibold">Saldo neto: <span className={item.netBalance < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(item.netBalance)}</span></p>{item.status === 'draft' ? <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setPendingConfirmation({ type: 'cancel-settlement', id: item.id })} disabled={Boolean(busyId)}>Cancelar</Button><Button size="sm" onClick={() => setPendingConfirmation({ type: 'pay-settlement', id: item.id })} disabled={Boolean(busyId)}><CheckCircle2 size={14} /> Confirmar pago</Button></div> : <span className="text-xs text-neutral-500">{item.paidAt ? `Cerrada ${formatDateTime(item.paidAt)}` : 'Sin movimiento pendiente'}</span>}</div>
                     </article>
                   )) : null}
-                  {settlementsError ? <p role="alert" className="py-8 text-center text-sm text-red-600">{settlementsError}</p> : !settlementsReady ? <p role="status" className="py-8 text-center text-sm text-neutral-500">Cargando liquidaciones…</p> : null}
+                  {settlementsError ? <p role="alert" className="py-8 text-center text-sm text-red-600">{settlementsError}</p> : !settlementsReady ? <div role="status" aria-label="Cargando liquidaciones" className="space-y-3">{Array.from({ length: 3 }, (_, index) => <div key={index} className="border-b border-neutral-100 px-2 py-4"><Skeleton width="55%" height={18}/><Skeleton width="70%" height={13}/><Skeleton className="mt-3" height={40}/></div>)}</div> : null}
                   {settlementsReady && !settlementsError && data.settlements.length === 0 ? <div className="rounded-sm border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">Todavía no se generaron liquidaciones.</div> : null}
                 </div>
               </section>
@@ -757,7 +693,7 @@ export function DeliveryAdminPage() {
             <div>
               <h3 className="mb-1 text-[13px] font-semibold text-neutral-900">Pedidos que forman este saldo</h3>
               {cashDetailsLoading ? (
-                <p role="status" className="py-4 text-[12px] text-neutral-500">Consultando entregas pendientes...</p>
+                <div role="status" aria-label="Consultando entregas pendientes" className="space-y-2">{Array.from({ length: 3 }, (_, index) => <div key={index} className="flex justify-between gap-3 py-2"><div className="flex-1"><Skeleton width="50%" height={13}/><Skeleton width="80%" height={11}/></div><Skeleton width={76} height={16}/></div>)}</div>
               ) : cashDetailsError ? (
                 <p role="alert" className="py-3 text-[12px] text-red-600">No se pudo consultar el detalle: {cashDetailsError}</p>
               ) : cashDetails?.length ? (
@@ -813,13 +749,7 @@ export function DeliveryAdminPage() {
 
       {driverModal ? <DeliveryDriverModal driver={driverModal === 'new' ? undefined : driverModal} onClose={() => setDriverModal(null)} onSaved={() => void load(true)} /> : null}
 
-      <Modal open={Boolean(resetDriver)} onClose={() => { setResetDriver(null); setNewPassword(''); }} title="Cambiar contraseña" size="sm" theme="light">
-        <div>
-          <p className="mb-4 text-sm leading-6 text-neutral-600">Definí una nueva contraseña para <strong>{resetDriver?.fullName}</strong>. El cambio se aplica inmediatamente al acceso del repartidor.</p>
-          <label><span className={labelClass}>Nueva contraseña</span><PasswordInput variant="light" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoFocus autoComplete="new-password" /></label>
-          <div className="mt-5 flex justify-end gap-2"><Button variant="secondary" onClick={() => { setResetDriver(null); setNewPassword(''); }}>Cancelar</Button><Button onClick={() => void handleResetPassword()} disabled={!resetDriver || busyId === resetDriver.id}>Guardar contraseña</Button></div>
-        </div>
-      </Modal>
+      {resetDriver ? <DeliveryResetPasswordModal driver={resetDriver} onClose={() => setResetDriver(null)} /> : null}
 
       <ConfirmDialog
         open={Boolean(pendingConfirmation)}
@@ -830,7 +760,7 @@ export function DeliveryAdminPage() {
         theme="light"
         isLoading={Boolean(pendingConfirmation && busyId)}
         onConfirm={executeConfirmation}
-        onCancel={() => setPendingConfirmation(null)}
+        onCancel={() => { if (!mutationInFlight.current) setPendingConfirmation(null); }}
       />
     </div>
   );

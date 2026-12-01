@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Banknote,
@@ -22,6 +22,7 @@ import { DeliveryPwaControls } from '../components/DeliveryPwaControls';
 import { AssignmentCard, SummaryCard } from '../components/DeliveryDriverCards';
 import { DeliveryDriverDetailModal } from '../components/DeliveryDriverDetailModal';
 import { DeliveryDriverSkeleton } from '../components/DeliveryDriverSkeleton';
+import { useDeliveryDriverDashboard } from '../hooks/useDeliveryDriverDashboard';
 import { NEXT_STATUS, STATUS_LABELS } from '../utils/delivery-driver-presentation';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { Modal } from '@/shared/components/ui/Modal';
@@ -29,17 +30,12 @@ import { ROUTES } from '@/shared/constants/routes';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
 import {
   advanceDeliveryAssignment,
-  getDeliveryDriverDashboard,
   getDeliveryDriverDeliveryDetail,
-  isDeliveryDriverLoggedIn,
   logoutDeliveryDriver,
   rejectDeliveryAssignment,
-  showLocalDeliveryAssignmentNotification,
-  subscribeToDriverDeliveries,
 } from '../services/delivery-driver.service';
 import type {
   DeliveryDriverAssignment,
-  DeliveryDriverDashboard,
   DeliveryDriverDeliveryDetail,
 } from '../types/delivery-management.types';
 
@@ -55,13 +51,9 @@ const REJECTION_REASONS = [
 
 export function DeliveryDriverPage() {
   const router = useRouter();
-  const [data, setData] = useState<DeliveryDriverDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const { data, loading, refreshing, loadError, realtimeConnected, load } = useDeliveryDriverDashboard();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDelivery, setConfirmDelivery] = useState<DeliveryDriverAssignment | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const detailRequest = useRef(0);
   const mutationInFlight = useRef(false);
   const [rejectingItem, setRejectingItem] = useState<DeliveryDriverAssignment | null>(null);
@@ -70,136 +62,6 @@ export function DeliveryDriverPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [deliveryDetail, setDeliveryDetail] = useState<DeliveryDriverDeliveryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const knownAssignmentIds = useRef<Set<string>>(new Set());
-  const assignmentsInitialized = useRef(false);
-  const quietSyncInFlight = useRef(false);
-
-  const load = useCallback(async (
-    background = false,
-    detectNewAssignments = false,
-    quiet = false,
-  ) => {
-    if (quiet && quietSyncInFlight.current) return;
-    if (quiet) quietSyncInFlight.current = true;
-
-    if (background && !quiet) setRefreshing(true);
-    if (!background) setLoading(true);
-
-    try {
-      const next = await getDeliveryDriverDashboard();
-      const nextIds = new Set(next.activeAssignments.map((item) => item.id));
-      const newAssignments = assignmentsInitialized.current
-        ? next.activeAssignments.filter((item) => !knownAssignmentIds.current.has(item.id))
-        : [];
-
-      if (detectNewAssignments && newAssignments.length > 0) {
-        toast.success(`Nuevo pedido asignado: ${newAssignments[0].orderCode}`);
-
-        void Promise.allSettled(
-          newAssignments.map((item) =>
-            showLocalDeliveryAssignmentNotification({
-              assignmentId: item.id,
-              orderCode: item.orderCode,
-              customerName: item.customerName,
-            }),
-          ),
-        );
-      }
-
-      knownAssignmentIds.current = nextIds;
-      assignmentsInitialized.current = true;
-      setData(next);
-      setLoadError(null);
-    } catch (error) {
-      if (!quiet) {
-        const message = error instanceof Error ? error.message : 'No se pudo cargar el panel.';
-        setLoadError(message);
-        toast.error(message);
-      }
-    } finally {
-      if (quiet) quietSyncInFlight.current = false;
-      setLoading(false);
-      if (!quiet) setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
-    let unsubscribe = () => undefined;
-    let connected = false;
-    let lastSync = Date.now();
-
-    const scheduleRealtimeRefresh = () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => {
-        lastSync = Date.now();
-        void load(true, true, true);
-      }, 180);
-    };
-
-    const syncOnResume = () => {
-      if (document.visibilityState === 'visible') {
-        void load(true, true, true);
-      }
-    };
-
-    const syncFromServiceWorker = (event: MessageEvent) => {
-      if (event.data?.type === 'DELIVERY_PUSH_RECEIVED') {
-        void load(true, true, true);
-      }
-    };
-
-    async function initialize() {
-      try {
-        const logged = await isDeliveryDriverLoggedIn();
-        if (!active) return;
-        if (!logged) {
-          router.replace(ROUTES.deliveryLogin);
-          return;
-        }
-
-        await load();
-        if (!active) return;
-
-        unsubscribe = subscribeToDriverDeliveries(scheduleRealtimeRefresh, (ready) => {
-          connected = ready;
-          if (active) setRealtimeConnected(ready);
-          if (ready) scheduleRealtimeRefresh();
-        });
-
-        // Realtime is the primary signal. A slower watchdog also covers tables
-        // not published to Realtime and changes missed during reconnect.
-        pollTimer = setInterval(() => {
-          const interval = connected ? 60_000 : 5_000;
-          if (document.visibilityState === 'visible' && Date.now() - lastSync >= interval) {
-            lastSync = Date.now();
-            void load(true, true, true);
-          }
-        }, 5000);
-
-        window.addEventListener('focus', syncOnResume);
-        document.addEventListener('visibilitychange', syncOnResume);
-        navigator.serviceWorker?.addEventListener('message', syncFromServiceWorker);
-      } catch {
-        if (active) router.replace(ROUTES.deliveryLogin);
-      }
-    }
-
-    void initialize();
-
-    return () => {
-      active = false;
-      if (refreshTimer) clearTimeout(refreshTimer);
-      if (pollTimer) clearInterval(pollTimer);
-      window.removeEventListener('focus', syncOnResume);
-      document.removeEventListener('visibilitychange', syncOnResume);
-      navigator.serviceWorker?.removeEventListener('message', syncFromServiceWorker);
-      unsubscribe();
-    };
-  }, [load, router]);
-
   async function handleAdvance(item: DeliveryDriverAssignment, confirmed = false) {
     if (mutationInFlight.current) return;
     const current = data?.activeAssignments.find((assignment) => assignment.id === item.id);
