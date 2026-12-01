@@ -29,6 +29,7 @@
   --brand-orange-dark: #a65f08;
   --brand-carbon: #11100f;
   --brand-cream: #ead8ba;
+  --lcb-admin-font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 * {
@@ -679,23 +680,23 @@ main[style*="SF Pro Display"] section.grid.grid-cols-3 > article:not([class*="or
 }
 
 
-/* Los modales y popovers de Delivery se renderizan en un portal fuera de .delivery-wallet. */
-body.delivery-wallet-active [role="dialog"] h2,
-body.delivery-wallet-active [role="dialog"] h3,
-body.delivery-wallet-active [role="dialog"] button,
-body.delivery-wallet-active [role="dialog"] strong,
-body.delivery-wallet-active .lcb-dropdown-content [cmdk-item],
-body.delivery-wallet-active .lcb-dropdown-content [role="option"] {
-  font-weight: 600;
+/* Los portales de Delivery se montan en body, fuera del layout administrativo.
+   La presencia del módulo también cubre el primer render, antes de useEffect. */
+body:is(.delivery-wallet-active, :has(.delivery-wallet))
+  :is(.lcb-modal-overlay, .lcb-modal-panel, .lcb-dropdown-content, .lcb-calendar-popover) {
+  font-family: var(--lcb-admin-font-family);
 }
 
-body.delivery-wallet-active [role="dialog"] input,
-body.delivery-wallet-active [role="dialog"] textarea {
-  font-weight: 400;
+/* Los controles y textos de los portales deben seguir la familia del panel,
+   incluso si tienen una utilidad tipográfica propia. No alterar sus pesos. */
+body:is(.delivery-wallet-active, :has(.delivery-wallet))
+  :is(.lcb-modal-panel, .lcb-dropdown-content, .lcb-calendar-popover) :where(*) {
+  font-family: inherit;
 }
 
-body.delivery-wallet-active [role="dialog"] {
+body:is(.delivery-wallet-active, :has(.delivery-wallet)) .lcb-modal-panel {
   border-radius: 20px;
+  box-shadow: 0 16px 48px rgba(17, 16, 15, .16);
 }
 
 

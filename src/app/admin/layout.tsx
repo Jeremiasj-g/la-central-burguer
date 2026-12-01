@@ -18,5 +18,5 @@ export const viewport: Viewport = {
 };
 
 export default function AdminRootLayout({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen" style={{ fontFamily: "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" }}><AdminPwaProvider>{children}</AdminPwaProvider></div>;
+  return <div className="min-h-screen" style={{ fontFamily: 'var(--lcb-admin-font-family)' }}><AdminPwaProvider>{children}</AdminPwaProvider></div>;
 }
