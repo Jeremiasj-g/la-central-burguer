@@ -2,17 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bike,
   CheckCircle2,
   CircleHelp,
-  Edit3,
   ExternalLink,
   History,
   PackageCheck,
+  Package,
+  Route,
   RefreshCw,
   RotateCcw,
   Search,
-  ShieldCheck,
   Truck,
   UserPlus,
   Users,
@@ -31,6 +30,9 @@ import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
 import { DeliveryAdminSkeleton } from '../components/DeliveryAdminSkeleton';
 import { DeliveryMetricCard } from '../components/DeliveryMetricCard';
+import { DeliveryEmptyState } from '../components/DeliveryEmptyState';
+import { DeliveryTeam } from '../components/DeliveryTeam';
+import { DeliverySettlementList } from '../components/DeliverySettlementList';
 import { DeliveryDriverModal } from '../components/DeliveryDriverModal';
 import { DeliveryResetPasswordModal } from '../components/DeliveryResetPasswordModal';
 import { DeliveryWalletOverview } from '../components/DeliveryWalletOverview';
@@ -65,7 +67,8 @@ type PendingConfirmation =
   | { type: 'pay-settlement'; id: string }
   | { type: 'cancel-settlement'; id: string };
 
-const labelClass = 'mb-1.5 block text-[11px] font-medium text-neutral-500';
+const labelClass = 'mb-1.5 block text-[12px] font-medium text-neutral-700';
+const compactAction = '!h-9 !rounded-[11px] !px-3 !text-[12px] !font-medium !shadow-none motion-reduce:transition-none';
 
 const UNASSIGNED_SCOPE_OPTIONS = [
   { value: 'today', label: 'Pendientes de hoy' },
@@ -420,7 +423,7 @@ export function DeliveryAdminPage() {
             onExplainCommissions={() => setHelpTopic('commissions')}
           />
 
-          <section aria-label="Estado operativo" className="mt-4 grid min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft sm:grid-cols-3">
+          <section aria-label="Estado operativo" className="mt-4 grid min-w-0 overflow-hidden rounded-2xl border border-neutral-200/80 bg-white sm:grid-cols-3">
             <DeliveryMetricCard
               icon={PackageCheck}
               label="Pendientes hoy"
@@ -478,21 +481,11 @@ export function DeliveryAdminPage() {
           ) : null}
 
           {tab === 'operation' ? (
-            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.06fr)]">
-              <section className="min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
+            <div className="grid min-w-0 items-stretch gap-4 xl:grid-cols-2">
+              <section className="min-w-0 rounded-2xl border border-neutral-200/80 bg-white p-4 sm:p-5">
                 <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="font-semibold text-central-carbon">Pedidos sin asignar</h2>
-                    <p className="mt-1 text-xs text-neutral-500">Solo los pedidos creados hoy pueden asignarse.</p>
-                    {olderUnassignedCount > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setHelpTopic('orders')}
-                        className="mt-2 inline-flex min-h-8 items-center gap-1.5 text-left text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-central-orange hover:underline"
-                      >
-                        <CircleHelp size={14} /> {olderUnassignedCount} de días anteriores (solo consulta)
-                      </button>
-                    ) : null}
+                    <h2 className="flex items-center gap-2 text-[15px] font-semibold text-neutral-900"><Package size={17} className="text-neutral-500" /> Pedidos sin asignar <span className="text-[12px] font-medium tabular-nums text-neutral-500">{filteredOrders.length}</span></h2>
                   </div>
                   <div className="flex min-w-0 items-center gap-2">
                     <div className="w-40 sm:w-44">
@@ -505,11 +498,16 @@ export function DeliveryAdminPage() {
                         className="!h-9 !rounded-[10px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px] !shadow-none"
                       />
                     </div>
-                    <span className="rounded-full bg-central-orange/10 px-2.5 py-1 text-[11px] font-medium text-central-orange">{filteredOrders.length}</span>
                   </div>
                 </div>
-                <div className="custom-scrollbar max-h-[68vh] space-y-0 overflow-y-auto pr-1">
-                  {filteredOrders.length === 0 ? <div className="rounded-sm border border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-500">{emptyOrdersMessage}</div> : filteredOrders.map((order) => {
+                {olderUnassignedCount > 0 ? (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-y border-neutral-100 py-3 text-[12px]">
+                    <button type="button" onClick={() => setHelpTopic('orders')} className="inline-flex items-center gap-2 text-left text-neutral-600 hover:text-central-orange focus-visible:outline-2 focus-visible:outline-central-orange"><CircleHelp size={15} className="shrink-0"/> {olderUnassignedCount} pedidos de días anteriores · solo consulta</button>
+                    <button type="button" onClick={() => setUnassignedScope(unassignedScope === 'today' ? 'all' : 'today')} className="min-h-8 font-medium text-central-ember hover:underline focus-visible:outline-2 focus-visible:outline-central-orange">{unassignedScope === 'today' ? 'Ver anteriores' : 'Volver a hoy'}</button>
+                  </div>
+                ) : null}
+                <div className="min-h-[220px] divide-y divide-neutral-100">
+                  {filteredOrders.length === 0 ? <DeliveryEmptyState icon={Package} title={emptyOrdersMessage} description={normalizedQuery ? 'Probá con otro término de búsqueda.' : unassignedScope === 'today' ? 'Los nuevos pedidos para envío aparecerán acá.' : undefined}/> : filteredOrders.map((order) => {
                     const selectedDriverId = driverByOrder[order.id] ?? '';
                     const selectedDriver = activeDrivers.find((driver) => driver.id === selectedDriverId);
                     const commissionPercent = commissionByOrder[order.id] ?? selectedDriver?.commissionPercent ?? 0;
@@ -518,7 +516,7 @@ export function DeliveryAdminPage() {
                     const canAssign = dateKey(order.createdAt, businessTimeZone) === todayKey;
 
                     return (
-                      <article key={order.id} className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
+                      <article key={order.id} className="py-4">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="break-words font-semibold text-central-carbon">{order.orderCode} · {order.customerName}</p>
@@ -553,11 +551,11 @@ export function DeliveryAdminPage() {
                             />
                             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-neutral-400">%</span>
                           </label>
-                          <Button size="sm" onClick={() => void handleAssign(order.id, selectedDriverId, commissionPercent)} disabled={Boolean(busyId) || !selectedDriver}>Asignar</Button>
+                          <Button size="sm" className={compactAction} onClick={() => void handleAssign(order.id, selectedDriverId, commissionPercent)} disabled={Boolean(busyId) || !selectedDriver}>Asignar</Button>
                         </div>
 
                         {selectedDriver ? (
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[11px] bg-[#f7f7f8] px-3 py-2 text-[11px]">
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
                             <span className="text-neutral-500">
                               Base {selectedDriver.commissionPercent}% {isCustomCommission ? '· comisión personalizada' : '· comisión base'}
                             </span>
@@ -577,13 +575,13 @@ export function DeliveryAdminPage() {
                 </div>
               </section>
 
-              <section className="min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
-                <div className="mb-4"><h2 className="font-semibold text-central-carbon">Repartos en curso</h2><p className="text-xs text-neutral-500">Los estados logísticos se registran sin mezclar el historial comercial del pedido.</p></div>
-                <div className="custom-scrollbar max-h-[68vh] space-y-0 overflow-y-auto pr-1">
-                  {filteredAssignments.length === 0 ? <div className="rounded-sm border border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-500">No hay repartos activos que coincidan con la búsqueda.</div> : filteredAssignments.map((item) => {
+              <section className="min-w-0 rounded-2xl border border-neutral-200/80 bg-white p-4 sm:p-5">
+                <div className="mb-4 flex min-h-9 items-center"><h2 className="flex items-center gap-2 text-[15px] font-semibold text-neutral-900"><Route size={17} className="text-neutral-500"/> Repartos en curso <span className="text-[12px] font-medium tabular-nums text-neutral-500">{filteredAssignments.length}</span></h2></div>
+                <div className="min-h-[220px] divide-y divide-neutral-100">
+                  {filteredAssignments.length === 0 ? <DeliveryEmptyState icon={Route} title={normalizedQuery ? 'No hay repartos que coincidan' : 'No hay repartos en curso'} description={normalizedQuery ? 'Probá con otro término de búsqueda.' : 'Cuando asignes un pedido, podrás seguir su estado desde acá.'}/> : filteredAssignments.map((item) => {
                     const canReassign = Boolean(item.orderCreatedAt && dateKey(item.orderCreatedAt, businessTimeZone) === todayKey);
                     return (
-                    <article key={item.id} className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
+                    <article key={item.id} className="py-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2"><p className="break-words font-semibold text-central-carbon">{item.orderCode} · {item.customerName}</p><span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusClass(item.status)}`}>{STATUS_LABELS[item.status]}</span></div>
@@ -601,8 +599,8 @@ export function DeliveryAdminPage() {
                           aria-label={`Reasignar ${item.orderCode}`}
                           className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px] !shadow-none"
                         />
-                        <Button size="sm" variant="secondary" onClick={() => void handleAssign(item.orderId, driverByAssignment[item.id] ?? item.driverId, undefined, item.id)} disabled={Boolean(busyId)}><RotateCcw size={14} /> Reasignar</Button>
-                        <Button size="sm" variant="danger" onClick={() => setPendingConfirmation({ type: 'cancel-assignment', assignment: item })} disabled={Boolean(busyId)}>Quitar</Button>
+                        <Button size="sm" className={compactAction} variant="secondary" onClick={() => void handleAssign(item.orderId, driverByAssignment[item.id] ?? item.driverId, undefined, item.id)} disabled={Boolean(busyId)}><RotateCcw size={14} /> Reasignar</Button>
+                        <Button size="sm" className={compactAction} variant="danger" onClick={() => setPendingConfirmation({ type: 'cancel-assignment', assignment: item })} disabled={Boolean(busyId)}>Quitar</Button>
                       </div>
                       ) : (
                         <p className="mt-3 flex items-center gap-2 border-t border-neutral-100 pt-3 text-[11px] leading-5 text-neutral-500">
@@ -624,30 +622,15 @@ export function DeliveryAdminPage() {
           ) : null}
 
           {tab === 'drivers' ? (
-            <section className="rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold text-central-carbon">Equipo de reparto</h2><p className="text-xs text-neutral-500">La tarifa vigente se versiona; cada asignación referencia la tarifa histórica que le corresponde.</p></div><Button onClick={() => setDriverModal('new')}><UserPlus size={16} /> Alta</Button></div>
-              <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-                {filteredDrivers.map((driver) => (
-                  <article key={driver.id} className={`rounded-[15px] border p-4 transition-colors duration-200 ${driver.active ? 'border-neutral-200/70 bg-[#fafafa]' : 'border-neutral-200/70 bg-neutral-50 opacity-75'}`}>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0"><div className="flex items-center gap-2"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-central-orange/10 text-central-orange"><Bike size={17} /></span><div className="min-w-0"><p className="truncate font-semibold text-central-carbon">{driver.fullName}</p><p className="truncate text-xs text-neutral-500">{driver.email || 'Sin email'}</p></div></div></div>
-                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${driver.active ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-200 text-neutral-600'}`}>{driver.active ? 'Activo' : 'Inactivo / pendiente'}</span>
-                    </div>
-                    <div className="mt-4 grid grid-cols-3 gap-2 rounded-[12px] bg-white p-3 text-center"><div><p className="text-[11px] text-neutral-500">Comisión</p><p className="mt-1 text-sm font-semibold">{driver.commissionPercent ?? 0}%</p></div><div><p className="text-[11px] text-neutral-500">Activos</p><p className="mt-1 text-sm font-semibold">{driver.activeAssignments}</p></div><div><p className="text-[11px] text-neutral-500">Pendiente</p><p className="mt-1 text-sm font-semibold">{formatCurrency(driver.pendingCommission)}</p></div></div>
-                    <div className="mt-4 flex flex-wrap gap-2"><Button size="sm" variant="secondary" disabled={Boolean(busyId)} onClick={() => setDriverModal(driver)}><Edit3 size={14} /> Editar</Button>{driver.active ? <Button size="sm" variant="secondary" onClick={() => { setResetDriver(driver); }} disabled={Boolean(busyId)}><ShieldCheck size={14} /> Clave</Button> : null}<Button size="sm" variant={driver.active ? 'danger' : 'dark'} onClick={() => setPendingConfirmation({ type: 'toggle-driver', driver })} disabled={Boolean(busyId)}>{driver.active ? 'Desactivar' : 'Activar'}</Button></div>
-                  </article>
-                ))}
-                {filteredDrivers.length === 0 ? <div className="md:col-span-2 2xl:col-span-3 rounded-sm border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">No hay repartidores que coincidan con la búsqueda.</div> : null}
-              </div>
-            </section>
+            <DeliveryTeam drivers={filteredDrivers} total={data.drivers.length} busy={Boolean(busyId)} onEdit={setDriverModal} onPassword={setResetDriver} onToggle={(driver) => setPendingConfirmation({ type: 'toggle-driver', driver })}/>
           ) : null}
 
           {tab === 'settlements' ? (
             <div className="grid items-start gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
-              <section className="rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
-                <div className="mb-5"><h2 className="font-semibold text-central-carbon">Nueva liquidación</h2><p className="text-xs text-neutral-500">Consolida únicamente entregas finalizadas todavía no incluidas en otra liquidación.</p></div>
+              <section className="rounded-2xl border border-neutral-200/80 bg-white p-4 sm:p-5">
+                <h2 className="mb-5 text-[15px] font-semibold text-neutral-900">Nueva liquidación</h2>
                 <div className="space-y-4">
-                  <div><span className={labelClass}>Repartidor</span><SearchableSelect value={settlementDriver} options={allDriverOptions} onValueChange={setSettlementDriver} placeholder="Seleccionar repartidor" searchPlaceholder="Buscar repartidor…" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px] !shadow-none" /></div>
+                  <div><span className={labelClass}>Repartidor</span><SearchableSelect aria-label="Repartidor de la liquidación" value={settlementDriver} options={allDriverOptions} onValueChange={setSettlementDriver} placeholder="Seleccionar repartidor" searchPlaceholder="Buscar repartidor…" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px] !shadow-none" /></div>
                   <div>
                     <span className={labelClass}>Desde</span>
                     <DatePickerField value={settlementFrom} onChange={setSettlementFrom} maxDate={settlementTo && settlementTo < todayKey ? settlementTo : todayKey} allowClear={false} ariaLabel="Fecha desde de la liquidación" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px]" />
@@ -656,24 +639,13 @@ export function DeliveryAdminPage() {
                     <span className={labelClass}>Hasta</span>
                     <DatePickerField value={settlementTo} onChange={setSettlementTo} minDate={settlementFrom || undefined} maxDate={todayKey} allowClear={false} ariaLabel="Fecha hasta de la liquidación" className="!rounded-[11px] !border-neutral-200/70 !bg-[#f7f7f9] !text-[12px]" />
                   </div>
-                  <Button className="w-full" onClick={() => void handleCreateSettlement()} disabled={Boolean(busyId)}><WalletCards size={16} /> Generar borrador</Button>
+                  <p className="text-[12px] leading-5 text-neutral-500">Se incluyen las entregas finalizadas del período que aún no estén en otra liquidación.</p>
+                  <Button className={compactAction + ' w-full'} onClick={() => void handleCreateSettlement()} disabled={Boolean(busyId)}><WalletCards size={15} /> Generar borrador</Button>
                 </div>
-                <div className="mt-5 rounded-sm border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-700"><strong>Saldo neto:</strong> comisión ganada menos efectivo cobrado. Un saldo negativo indica efectivo a rendir al negocio; uno positivo, importe a favor del repartidor.</div>
+                <div className="mt-4 border-t border-neutral-100 pt-4 text-[12px] leading-5 text-neutral-600"><p className="font-medium text-neutral-900">Cómo se calcula el saldo</p><p className="mt-1">Comisión menos efectivo cobrado. Un saldo negativo indica efectivo a rendir al negocio; uno positivo, importe a favor del repartidor.</p></div>
               </section>
 
-              <section className="min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
-                <div className="mb-4"><h2 className="font-semibold text-central-carbon">Historial de liquidaciones</h2><p className="text-xs text-neutral-500">Borradores, cierres pagados y conciliación de efectivo.</p></div>
-                <div className="custom-scrollbar max-h-[70vh] space-y-3 overflow-y-auto pr-1">
-                  {settlementsReady && !settlementsError ? data.settlements.map((item) => (
-                    <article key={item.id} className="border-b border-neutral-100 px-1 py-4 last:border-b-0 sm:px-2">
-                      <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-central-carbon">{item.driverName}</p><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${item.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : item.status === 'cancelled' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>{item.status === 'paid' ? 'Pagada' : item.status === 'cancelled' ? 'Cancelada' : 'Borrador'}</span></div><p className="mt-1 text-xs text-neutral-500">{new Date(item.periodFrom).toLocaleDateString('es-AR', { timeZone: businessTimeZone })} — {new Date(new Date(item.periodTo).getTime() - 1).toLocaleDateString('es-AR', { timeZone: businessTimeZone })} · {item.deliveries} entregas</p></div><div className="text-right"><p className="font-semibold">{formatCurrency(item.commissionTotal)} comisión</p><p className="text-xs text-neutral-500">Efectivo {formatCurrency(item.cashCollected)}</p></div></div>
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[11px] bg-[#f7f7f8] px-3 py-2"><p className="text-sm font-semibold">Saldo neto: <span className={item.netBalance < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(item.netBalance)}</span></p>{item.status === 'draft' ? <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => setPendingConfirmation({ type: 'cancel-settlement', id: item.id })} disabled={Boolean(busyId)}>Cancelar</Button><Button size="sm" onClick={() => setPendingConfirmation({ type: 'pay-settlement', id: item.id })} disabled={Boolean(busyId)}><CheckCircle2 size={14} /> Confirmar pago</Button></div> : <span className="text-xs text-neutral-500">{item.paidAt ? `Cerrada ${formatDateTime(item.paidAt)}` : 'Sin movimiento pendiente'}</span>}</div>
-                    </article>
-                  )) : null}
-                  {settlementsError ? <p role="alert" className="py-8 text-center text-sm text-red-600">{settlementsError}</p> : !settlementsReady ? <div role="status" aria-label="Cargando liquidaciones" className="space-y-3">{Array.from({ length: 3 }, (_, index) => <div key={index} className="border-b border-neutral-100 px-2 py-4"><Skeleton width="55%" height={18}/><Skeleton width="70%" height={13}/><Skeleton className="mt-3" height={40}/></div>)}</div> : null}
-                  {settlementsReady && !settlementsError && data.settlements.length === 0 ? <div className="rounded-sm border border-dashed border-neutral-200 p-10 text-center text-sm text-neutral-500">Todavía no se generaron liquidaciones.</div> : null}
-                </div>
-              </section>
+              <DeliverySettlementList items={data.settlements} ready={settlementsReady} error={settlementsError} busy={Boolean(busyId)} timeZone={businessTimeZone} onRetry={() => void load(true)} onCancel={(id) => setPendingConfirmation({ type: 'cancel-settlement', id })} onPay={(id) => setPendingConfirmation({ type: 'pay-settlement', id })}/>
             </div>
           ) : null}
           </div>

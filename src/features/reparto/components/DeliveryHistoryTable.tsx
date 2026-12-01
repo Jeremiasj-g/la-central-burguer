@@ -28,7 +28,7 @@ export function DeliveryHistoryTable({ rows, total, page, loading, error, filter
     onFilters({ ...filters, sort: key, direction: filters.sort === key && filters.direction === 'asc' ? 'desc' : 'asc' });
   }
   return (
-    <section className="overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft">
+    <section className="overflow-hidden rounded-2xl border border-neutral-200/80 bg-white">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-100 p-4 sm:p-5">
         <h2 className="w-full font-semibold text-central-carbon">Historial de repartos</h2>
         <label className="min-w-[170px] flex-1 sm:max-w-sm">
