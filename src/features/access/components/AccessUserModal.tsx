@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Bike, Check, KeyRound, MailCheck, ShieldCheck, UserPlus } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 import { Button } from '@/shared/components/ui/Button';
 import { Modal } from '@/shared/components/ui/Modal';
 import { PasswordInput } from '@/shared/components/ui/PasswordInput';
@@ -26,7 +27,7 @@ interface AccessUserModalProps {
 
 const fieldClass = 'h-10 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[13px] font-normal text-neutral-900 outline-none transition-colors duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10';
 const textareaClass = 'min-h-24 w-full resize-y rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 py-2.5 text-[13px] font-normal text-neutral-900 outline-none transition-colors duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10';
-const labelClass = 'mb-1.5 block text-[11px] font-medium text-neutral-500';
+const labelClass = 'mb-1.5 block text-[12px] font-medium text-neutral-700';
 const vehicleOptions = [
   { value: 'moto', label: 'Moto' },
   { value: 'auto', label: 'Auto' },
@@ -38,7 +39,7 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
   const initialRoleIds = user?.roles.map((role) => role.id)
     ?? roles.filter((role) => role.code === defaultRoleCode).map((role) => role.id);
 
-  const [form, setForm] = useState<AccessUserFormPayload>({
+  const [initialForm] = useState<AccessUserFormPayload>({
     userId: user?.id,
     fullName: user?.fullName ?? '',
     email: user?.email ?? '',
@@ -50,7 +51,12 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
     sendInvitation: user ? undefined : true,
     password: '',
   });
+  const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const requestNavigation = useAdminUnsavedChanges(JSON.stringify(form) !== JSON.stringify(initialForm));
+  const close = () => { if (!savingRef.current) requestNavigation(onClose); };
+
 
   const deliveryRole = useMemo(() => roles.find((role) => role.code === 'delivery'), [roles]);
   const hasDeliveryRole = Boolean(deliveryRole && form.roleIds.includes(deliveryRole.id));
@@ -68,6 +74,7 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (savingRef.current) return;
     if (form.roleIds.length === 0) return toast.warning('Seleccioná al menos un rol.');
     if (!user && !sendInvitation && (!form.password || form.password.length < 8)) {
       return toast.warning('Definí una contraseña inicial de al menos 8 caracteres.');
@@ -76,6 +83,7 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
       return toast.warning('La comisión del repartidor debe estar entre 0% y 100%.');
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await saveAccessUser(form);
@@ -91,14 +99,15 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar el usuario.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   return (
-    <Modal open onClose={onClose} title={user ? 'Editar usuario' : 'Nuevo usuario'} size="lg" theme="light">
+    <Modal open onClose={close} title={user ? 'Editar usuario' : 'Nuevo usuario'} size="lg" theme="light">
       <form onSubmit={submit}>
-        <div className="mb-5 grid gap-3 rounded-[15px] border border-neutral-200/70 bg-[#f8f8f9] p-4 sm:grid-cols-[auto_1fr]">
+        <div className="mb-5 grid gap-3 rounded-xl bg-neutral-50 p-3.5 sm:grid-cols-[auto_1fr]">
           <span className="grid h-10 w-10 place-items-center rounded-sm bg-central-orange/10 text-central-orange"><ShieldCheck size={18} /></span>
           <div><p className="text-sm font-semibold text-central-carbon">Cuenta y autorización separadas</p><p className="mt-1 text-xs leading-5 text-neutral-500">La identidad pertenece al usuario; los permisos se heredan de uno o más roles. Así un mismo usuario puede evolucionar sin duplicar información.</p></div>
         </div>
@@ -168,7 +177,7 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
             {roles.map((role) => {
               const selected = form.roleIds.includes(role.id);
               return (
-                <button key={role.id} type="button" onClick={() => toggleRole(role)} disabled={!role.active && !selected} className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-sm border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${selected ? 'border-central-orange bg-central-orange/[.06]' : 'border-neutral-200 bg-white hover:border-central-orange/40'}`}>
+                <button key={role.id} type="button" aria-pressed={selected} onClick={() => toggleRole(role)} disabled={!role.active && !selected} className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-sm border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${selected ? 'border-central-orange bg-central-orange/[.06]' : 'border-neutral-200 bg-white hover:border-central-orange/40'}`}>
                   <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded border ${selected ? 'border-central-orange bg-central-orange text-white' : 'border-neutral-300 bg-white'}`}>{selected ? <Check size={13} /> : null}</span>
                   <span className="min-w-0"><span className="block truncate text-sm font-semibold text-central-carbon">{role.name}</span><span className="mt-1 block text-[11px] font-medium uppercase tracking-wide text-neutral-400">{role.code}</span></span>
                 </button>
@@ -187,9 +196,9 @@ export function AccessUserModal({ user, roles, onClose, onSaved, defaultRoleCode
           </div>
         ) : null}
 
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-          <Button type="submit" disabled={saving}>{saving ? (user ? 'Guardando…' : sendInvitation ? 'Enviando…' : 'Creando…') : user ? 'Guardar cambios' : sendInvitation ? 'Enviar invitación' : 'Crear usuario'}</Button>
+        <div className="mt-6 flex flex-col-reverse gap-2 border-t border-neutral-100 pt-4 sm:flex-row sm:justify-end">
+          <Button type="button" variant="secondary" className="!h-9 !rounded-[11px] !px-3.5 !text-[12px] !font-medium !shadow-none" onClick={close} disabled={saving}>Cancelar</Button>
+          <Button type="submit" className="!h-9 !rounded-[11px] !px-3.5 !text-[12px] !font-medium !shadow-none" disabled={saving}>{saving ? (user ? 'Guardando…' : sendInvitation ? 'Enviando…' : 'Creando…') : user ? 'Guardar cambios' : sendInvitation ? 'Enviar invitación' : 'Crear usuario'}</Button>
         </div>
       </form>
     </Modal>

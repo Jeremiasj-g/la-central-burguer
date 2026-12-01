@@ -148,12 +148,12 @@ async function assertNoActiveDeliveries(admin: any, userId: string) {
 }
 
 async function syncRoles(admin: any, userId: string, actorId: string, roles: Array<{ id: string; code: string }>) {
-  const { error: deleteError } = await admin.from('user_roles').delete().eq('user_id', userId);
-  if (deleteError) throw deleteError;
-  const { error: insertError } = await admin.from('user_roles').insert(
-    roles.map((role) => ({ user_id: userId, role_id: role.id, assigned_by: actorId })),
-  );
-  if (insertError) throw insertError;
+  const { error } = await admin.rpc('access_replace_user_roles', {
+    actor_uuid: actorId,
+    target_uuid: userId,
+    role_uuids: roles.map((role) => role.id),
+  });
+  if (error) throw new Error(error.message);
 }
 
 async function syncDelivery(admin: any, userId: string, actorId: string, roleCodes: string[], body: any, accountActive: boolean) {
@@ -235,6 +235,7 @@ Deno.serve(async (req: Request) => {
   const { data: userData, error: userError } = await admin.auth.getUser(token);
   if (userError || !userData.user) return json({ error: 'Sesión inválida o vencida.' }, 401);
 
+  if (userData.user.invited_at && !userData.user.email_confirmed_at) return json({ error: 'No autorizado.' }, 403);
   const actorId = userData.user.id;
 
   try {
@@ -341,48 +342,19 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, userId });
     }
 
-    if (action === 'setActive') {
+    if (action === 'setActive' || action === 'archive' || action === 'restore') {
       const userId = required(body.userId, 'Usuario');
-      const active = Boolean(body.active);
-      if (!active) {
-        await ensureNotLastAdmin(admin, userId, adminRoleId);
-        await assertNoActiveDeliveries(admin, userId);
+      if (action === 'setActive' && typeof body.active !== 'boolean') {
+        throw new Error('Estado de usuario inválido.');
       }
-      const { error: profileError } = await admin.from('profiles').update({ active }).eq('id', userId).is('archived_at', null);
-      if (profileError) throw profileError;
-      const { error: driverError } = await admin.from('delivery_drivers').update({ active }).eq('profile_id', userId);
-      if (driverError) throw driverError;
-      return json({ ok: true, userId, active });
-    }
-
-    if (action === 'archive') {
-      const userId = required(body.userId, 'Usuario');
-      if (userId === actorId) throw new Error('No podés archivar tu propia cuenta.');
-      await ensureNotLastAdmin(admin, userId, adminRoleId);
-      await assertNoActiveDeliveries(admin, userId);
-      const stamp = new Date().toISOString();
-      const { error: profileError } = await admin.from('profiles').update({ active: false, archived_at: stamp }).eq('id', userId);
-      if (profileError) throw profileError;
-      const { error: driverError } = await admin.from('delivery_drivers').update({ active: false }).eq('profile_id', userId);
-      if (driverError) throw driverError;
-      return json({ ok: true, userId, archivedAt: stamp });
-    }
-
-    if (action === 'restore') {
-      const userId = required(body.userId, 'Usuario');
-      const { error: profileError } = await admin.from('profiles').update({ active: true, archived_at: null }).eq('id', userId);
-      if (profileError) throw profileError;
-      const { data: deliveryRole, error: roleError } = await admin.from('roles').select('id').eq('code', 'delivery').maybeSingle();
-      if (roleError) throw roleError;
-      if (deliveryRole) {
-        const { data: hasDelivery, error: roleAssignmentError } = await admin.from('user_roles').select('user_id').eq('user_id', userId).eq('role_id', deliveryRole.id).maybeSingle();
-        if (roleAssignmentError) throw roleAssignmentError;
-        if (hasDelivery) {
-          const { error: driverError } = await admin.from('delivery_drivers').update({ active: true }).eq('profile_id', userId);
-          if (driverError) throw driverError;
-        }
-      }
-      return json({ ok: true, userId });
+      const { data, error } = await admin.rpc('access_update_user_lifecycle', {
+        actor_uuid: actorId,
+        target_uuid: userId,
+        operation: action,
+        desired_active: action === 'setActive' ? body.active : null,
+      });
+      if (error) throw new Error(error.message);
+      return json(data);
     }
 
     if (action === 'activatePendingDelivery') {
@@ -425,7 +397,8 @@ Deno.serve(async (req: Request) => {
 
     return json({ error: 'Acción no soportada.' }, 400);
   } catch (error) {
-    console.error('manage-access-user:', error);
+    // Never log request bodies, passwords, or authentication data.
+    console.error('manage-access-user: operation failed');
     return json({ error: friendlyError(error) }, 400);
   }
 });
