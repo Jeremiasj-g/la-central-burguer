@@ -16,7 +16,7 @@ export function staffRpcErrorMessage(error: NonNullable<RpcError>): string {
   if (['40001','40P01','55P03'].includes(error.code ?? '')) return 'La información está siendo actualizada. Reintentá la operación.';
   return 'No se pudo confirmar la operación. Actualizá la información antes de volver a intentarlo.';
 }
-type RpcInvoker = <T>(name: string, args?: Record<string, unknown>) => Promise<{ data: T | null; error: RpcError }>;
+type RpcInvoker = <T>(name: string, args?: Record<string, unknown>) => PromiseLike<{ data: T | null; error: RpcError }>;
 
 async function staffRpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
   requireSupabaseConfigured('gestionar pagos a empleados');
@@ -26,7 +26,13 @@ async function staffRpc<T>(name: string, args?: Record<string, unknown>): Promis
   }
   const client = getSupabaseBrowserClient();
   const invoke = client.rpc.bind(client) as unknown as RpcInvoker;
-  const { data, error } = await invoke<T>(name, args).catch(() => { throw new Error('No se pudo confirmar la operación. Verificá tu conexión y actualizá la información antes de reintentar.'); });
+  let response: { data: T | null; error: RpcError };
+  try {
+    response = await invoke<T>(name, args);
+  } catch {
+    throw new Error('No se pudo confirmar la operación. Verificá tu conexión y actualizá la información antes de reintentar.');
+  }
+  const { data, error } = response;
   if (error) throw new Error(staffRpcErrorMessage(error));
   return data as T;
 }

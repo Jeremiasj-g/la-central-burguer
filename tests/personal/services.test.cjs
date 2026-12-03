@@ -93,3 +93,40 @@ test('oculta errores técnicos y advierte resultado incierto',()=>{
   assert.match(services.staffRpcErrorMessage({code:'22P02',message:'invalid input syntax'}),/datos inválidos/);
   assert.match(services.staffRpcErrorMessage({message:'Failed to fetch'}),/No se pudo confirmar/);
 });
+
+// Exercise the installed SDK's actual PostgREST builder, not an async RPC mock.
+test('RPC real de Supabase: admite await sin depender de catch del builder',async()=>{
+  const {createClient}=require('@supabase/supabase-js');
+  const calls=[];
+  const sdk=createClient(config.env.supabaseUrl,'test-key',{
+    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+    global:{fetch:async(url,options)=>{
+      calls.push({url:String(url),method:options.method,body:options.body});
+      return new Response(JSON.stringify({employees:[],rates:[]}),{status:200,headers:{'Content-Type':'application/json'}});
+    }}
+  });
+  const actual=loadSource('src/features/personal/services/staff-payroll.service.ts',{
+    '@/lib/config/env':config,
+    '@/lib/supabase/client':{getSupabaseBrowserClient:()=>sdk},
+  });
+  assert.equal(typeof sdk.rpc('admin_staff_dashboard',{}).then,'function');
+  assert.deepEqual(await actual.readStaffDashboard('2026-11-01','2026-11-19'),{employees:[],rates:[]});
+  assert.equal(calls.length,1);
+  assert.match(calls[0].url,/\/rest\/v1\/rpc\/admin_staff_dashboard$/);
+  assert.deepEqual(JSON.parse(calls[0].body),{from_day:'2026-11-01',to_day:'2026-11-19'});
+});
+test('rechazo de thenable y error de negocio conservan mensajes separados',async()=>{
+  const make=rpc=>loadSource('src/features/personal/services/staff-payroll.service.ts',{
+    '@/lib/config/env':config,
+    '@/lib/supabase/client':{getSupabaseBrowserClient:()=>({rpc})},
+  });
+  await assert.rejects(()=>make(()=>({then:(_resolve,reject)=>reject(new Error('network'))})).approveStaffWeek(['a1']),/No se pudo confirmar/);
+  await assert.rejects(()=>make(()=>({then:resolve=>resolve({data:null,error:{code:'P0001',message:'Ya existe una excepción'}})})).approveStaffWeek(['a1']),/Ya existe una excepción/);
+});
+test('un fallo de carga permite actualizar pero bloquea operaciones con datos obsoletos',()=>{
+  const page=require('node:fs').readFileSync('src/features/personal/pages/PersonalAdminPage.tsx','utf8');
+  assert.ok(page.includes('setFailedKey(requestKey)'));
+  assert.ok(page.includes('const dataUnavailable = refreshing || loadFailed'));
+  assert.ok(page.includes('onClick={discardAndRefresh} disabled={refreshing || busy}'));
+  assert.ok(page.includes('actionInFlight.current || dataUnavailable'));
+});
