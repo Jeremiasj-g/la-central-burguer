@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - feat/staff-payroll-v1-dev-20261116
+      - main
+      - 'release/staff-*'
     paths:
       - 'src/features/personal/**'
       - 'src/features/reportes/utils/xlsx-export.utils.ts'

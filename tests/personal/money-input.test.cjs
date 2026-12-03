@@ -22,6 +22,6 @@ test('money: pegado y vacío',()=>{
   assert.equal(editMoneyInput('',raw,raw.length,'insertFromPaste').text,'$50.000,20');
  }
  assert.equal(editMoneyInput('$50.000,00','',0,'deleteContentBackward').value,undefined);
- assert.equal(displayLocalizedNumber(50000,'money'),'$50.000,00');
+ assert.equal(displayLocalizedNumber(50000,'money',true,true),'$50.000,00');
  assert.equal(displayLocalizedNumber(.064,'decimal'),'0,064');
 });

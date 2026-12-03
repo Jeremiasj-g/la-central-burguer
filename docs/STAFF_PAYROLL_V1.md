@@ -1,6 +1,6 @@
-# Pago a empleados · V1 de desarrollo
+# Pago a empleados · V1
 
-Implementación inicial **solo en Supabase central-burguer-dev** (ref: vsfcjmyiiviyydvbdlrn). No desplegar migraciones de este módulo en producción sin revisión posterior.
+Módulo V1 autorizado para DEV (vsfcjmyiiviyydvbdlrn) y PROD (nryrcodrtmsrsqstozjj), con clientes y datos independientes. Las pruebas SQL se ejecutan únicamente en DEV; la publicación inicial instala las 13 migraciones staff y sincroniza los usuarios del rol Personal, sin copiar datos operativos de DEV.
 
 ## Alcance
 

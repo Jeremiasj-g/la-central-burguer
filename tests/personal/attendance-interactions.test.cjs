@@ -14,6 +14,8 @@ const code=loadSource('src/features/personal/components/WeeklyAttendanceGrid.tsx
   'react':react,'react/jsx-runtime':runtime,'lucide-react':icons,
   '@/shared/components/ui/Button':{Button:'Button'},
   '@/shared/components/ui/TablePagination':{TablePagination:'Pagination'},
+  './StaffEmployeeName':{StaffEmployeeName:'StaffEmployeeName'},
+  './StaffRateExplanation':{StaffRateExplanation:'StaffRateExplanation'},
   './StaffCheckbox':{StaffCheckbox:'StaffCheckbox'},
   './staff-button.styles':{staffButtonAccent:'',staffButtonSecondary:'',staffButtonTable:'',staffButtonIcon:''},
 });

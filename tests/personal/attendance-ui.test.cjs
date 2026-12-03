@@ -10,6 +10,8 @@ const { employee, attendance, payroll } = require('./helpers/fixtures.cjs');
 const layout = loadSource('src/features/personal/components/WeeklyAttendanceGrid.tsx', {
   '@/shared/components/ui/Button': { Button: ({children,disabled}) => React.createElement('button',{disabled},children) },
   '@/shared/components/ui/TablePagination': { TablePagination: ()=>null },
+  './StaffEmployeeName': { StaffEmployeeName: ({name}) => React.createElement('span',null,name) },
+  './StaffRateExplanation': { StaffRateExplanation: ()=>null },
   './StaffCheckbox': { StaffCheckbox: ({label,checked,disabled})=>
     React.createElement('input', {type:'checkbox','aria-label':label,checked,disabled,readOnly:true}) },
   './staff-button.styles': {

@@ -121,7 +121,7 @@ test('las recargas no desmontan tablas y la consulta histórica es independiente
 test('los filtros de pagos reutilizan la identidad visual de las pestañas principales',()=>{
   assert.match(page,/className=\{staffTabClass\(tab === id\)\}/);
   assert.match(page,/className=\{staffTabClass\(paymentView === value\)\}/);
-  assert.equal((page.match(/className=\{staffTabListClass\}/g)||[]).length,2);
+  assert.equal((page.match(/className=\{staffTabListClass\}/g)||[]).length,3);
   assert.match(page,/aria-pressed=\{paymentView===value\}/);
   assert.match(page,/onClick=\{\(\)=>setPaymentView\(value\)\}/);
 });

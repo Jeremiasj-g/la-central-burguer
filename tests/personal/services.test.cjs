@@ -13,12 +13,12 @@ const services=loadSource('src/features/personal/services/staff-payroll.service.
   '@/lib/supabase/client':{getSupabaseBrowserClient:()=>client},
 });
 
-describe('Seguridad / cliente de Supabase exclusivo de DEV',()=>{
-  test('bloquea producción antes de intentar llamar RPC',async()=>{
+describe('Seguridad / cliente de Supabase DEV y PROD autorizados',()=>{
+  test('permite producción usando exclusivamente el cliente configurado',async()=>{
     requests.length=0;
     config.env.supabaseUrl='https://nryrcodrtmsrsqstozjj.supabase.co';
-    await assert.rejects(()=>services.readStaffDashboard('2026-11-01','2026-11-19'),/únicamente para Supabase/);
-    assert.equal(requests.length,0);
+    await services.readStaffDashboard('2026-11-01','2026-11-19');
+    assert.equal(requests.length,1);
     config.env.supabaseUrl='https://vsfcjmyiiviyydvbdlrn.supabase.co';
   });
   test('bloquea dominios que intenten imitar DEV',async()=>{
