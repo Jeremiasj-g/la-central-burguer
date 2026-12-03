@@ -52,16 +52,15 @@ export function CustomerAccountPage(){
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
   const [signingOut,setSigningOut]=useState(false);
-  const lastSessionUserRef=useRef<typeof user>(null);
+  const [logoutUser,setLogoutUser]=useState<typeof user>(null);
   const logoutFallbackRef=useRef<number|null>(null);
-  const displayUser=user ?? (signingOut ? lastSessionUserRef.current : null);
+  const displayUser=user ?? (signingOut ? logoutUser : null);
   const userId=user?.id;
   const profileMatchesSession=Boolean(userId && account?.id===userId);
   const onboardingRequired=Boolean(account && !isCustomerAccountComplete(account));
   const dirty=Boolean(account && draft &&
     (account.name!==draft.name || account.phone!==draft.phone || account.address!==draft.address));
 
-  useEffect(()=>{if(user)lastSessionUserRef.current=user;},[user]);
   useEffect(()=>()=>{if(logoutFallbackRef.current)window.clearTimeout(logoutFallbackRef.current);},[]);
 
   useEffect(()=>{
@@ -128,6 +127,7 @@ export function CustomerAccountPage(){
 
   async function logout(){
     if(signingOut)return;
+    if(user)setLogoutUser(user);
     setSigningOut(true);
     try{
       await signOutCustomer();
@@ -139,6 +139,7 @@ export function CustomerAccountPage(){
       if(logoutFallbackRef.current)window.clearTimeout(logoutFallbackRef.current);
       logoutFallbackRef.current=null;
       setSigningOut(false);
+      setLogoutUser(null);
       toast.error(cause instanceof Error?cause.message:'No se pudo cerrar la sesión.');
     }
   }
@@ -152,7 +153,7 @@ export function CustomerAccountPage(){
     setSection(next);
   }
   function requestLogout(){
-    if(user)lastSessionUserRef.current=user;
+    if(user)setLogoutUser(user);
     setMobileOpen(false);
     setLogoutOpen(true);
   }

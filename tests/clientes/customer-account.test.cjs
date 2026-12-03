@@ -283,7 +283,8 @@ describe('Clientes / cierre de sesión sin pantalla intermedia',()=>{
    assert.match(logout,/router\.replace\('\/'\)/);
    assert.match(logout,/logoutFallbackRef\.current=window\.setTimeout/);
    assert.doesNotMatch(logout,/setLogoutOpen\(false\)|setAccount\(null\)|setDraft\(null\)|setOrders\(\[\]\)/);
-   assert.match(page,/displayUser=user \?\? \(signingOut \? lastSessionUserRef\.current : null\)/);
+   assert.match(page,/displayUser=user \?\? \(signingOut \? logoutUser : null\)/);
+   assert.match(logout,/if\(user\)setLogoutUser\(user\)/);
    assert.match(page,/!user&&!signingOut/);
    assert.match(page,/isLoading=\{signingOut\}/);
  });
