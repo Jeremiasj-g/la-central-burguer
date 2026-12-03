@@ -443,7 +443,7 @@ export function PersonalAdminPage() {
     total + (pay.payment_kind === 'advance' ? getUnallocatedAdvance(pay.id, dashboard) : 0), 0);
 
   return (
-    <div className="min-w-0 space-y-5 pb-8">
+    <div className="staff-wallet min-w-0 space-y-5 pb-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="text-[28px] font-semibold tracking-[-.045em] text-neutral-950 sm:text-[34px]">Pago a empleados</h1></div>
         <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary}
@@ -508,7 +508,7 @@ export function PersonalAdminPage() {
       </div>
 
       {error ? <div role="alert" className="rounded-[12px] border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
-        {error}. Revisá que estés conectado a Supabase <strong className="font-semibold">central-burguer-dev</strong> y que la migración del módulo esté aplicada.
+        {error}. Revisá tu conexión y permisos; si el problema persiste, contactá al administrador.
       </div> : null}
 
       {initialLoading ? <TableLoading/> : null}
@@ -591,7 +591,7 @@ export function PersonalAdminPage() {
           initialSort="period" emptyMessage="No hay anticipos aplicados."/>
       </div>
 
-      <p className="text-[11px] text-neutral-500">Versión de desarrollo: las tarifas aplican por jornada completa y día de semana. Feriados especiales, horarios parciales y automatizaciones no están habilitados.</p>
+      <p className="text-[11px] text-neutral-500">Las tarifas aplican por jornada completa, día de semana y fechas especiales configuradas.</p>
 
       <ConfirmDialog open={Boolean(rateToFix)} theme="light" title="Fijar tarifa" confirmLabel="Confirmar tarifa" isLoading={busy}
         description={rateToFix ? `Vas a fijar la tarifa de ${rateToFix.label} (${rateToFix.special?'fecha':'vigente desde'} ${dayLabel(rateToFix.date)}). Una vez confirmada, no podrá editarse ni eliminarse, aunque todavía no se haya utilizado. Esta acción es irreversible. Para cambiar los importes de una tarifa habitual, deberás crear una nueva con otra fecha de vigencia. ¿Estás seguro de continuar?` : ''}

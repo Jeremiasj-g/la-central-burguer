@@ -54,11 +54,11 @@ function AmountField({ label, limit, draft, onChange, busy }: {
       </div>
       <div className="grid grid-cols-2 gap-2">
         {mode==='percent' ? <Field label="Porcentaje (%)">
-          <NumericInput kind="decimal" min={0.01} max={100} maxDecimals={2} value={draft.percent}
+          <NumericInput liveMoneyFormat kind="decimal" min={0.01} max={100} maxDecimals={2} value={draft.percent}
             disabled={busy} onValueChange={percent=>onChange({amountMode:mode,amount:draft.amount,percent})} className={controlClass} placeholder="Ej.: 50"/>
         </Field>:null}
         <div className={mode==='percent'?'':'col-span-2'}>
-          {mode==='manual' ? <NumericInput aria-label={label} kind="money" min={0.01} max={limit} value={draft.amount}
+          {mode==='manual' ? <NumericInput liveMoneyFormat aria-label={label} kind="money" min={0.01} max={limit} value={draft.amount}
             disabled={busy} onValueChange={amount=>onChange({amountMode:mode,amount,percent:draft.percent})} className={controlClass} placeholder="Ej.: $2.500,00"/>
             : <Field label="Importe calculado"><output className="flex h-10 items-center rounded-[11px] border border-neutral-200 bg-[#f7f7f9] px-3 text-[13px] tabular-nums text-neutral-900" aria-live="polite">{resolved===undefined?'—':formatCurrency(resolved)}</output></Field>}
         </div>
@@ -130,7 +130,7 @@ export function StaffEditorModal({
             {!draft.inherit ? <>
               <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy||draft.days[0]===undefined} onClick={()=>onChange({...draft,days:Array(7).fill(draft.days[0])})}>Igualar todos los días al lunes</Button>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {STAFF_DAYS.map((label,index)=><Field key={label} label={label}><NumericInput kind="money" min={0} max={STAFF_MAX_AMOUNT} zeroAsEmpty={false} value={draft.days[index]} disabled={busy} onValueChange={value=>onChange({...draft,days:draft.days.map((v,i)=>i===index?value:v)})} className={controlClass} placeholder="Ej.: $10.000,00"/></Field>)}
+                {STAFF_DAYS.map((label,index)=><Field key={label} label={label}><NumericInput liveMoneyFormat kind="money" min={0} max={STAFF_MAX_AMOUNT} zeroAsEmpty={false} value={draft.days[index]} disabled={busy} onValueChange={value=>onChange({...draft,days:draft.days.map((v,i)=>i===index?value:v)})} className={controlClass} placeholder="Ej.: $10.000,00"/></Field>)}
               </div>
             </>:null}
             <p className="text-[12px] text-neutral-500">Cada cambio crea una nueva versión. No modifica jornadas ya aprobadas.</p>
@@ -141,7 +141,7 @@ export function StaffEditorModal({
           <Field label="Fecha"><DatePickerField ariaLabel="Fecha especial" value={draft.day} onChange={day=>onChange({...draft,day})}/></Field>
           <Field label="Motivo"><Input value={draft.reason} maxLength={200} onChange={e=>onChange({...draft,reason:e.target.value})} placeholder="Ej.: Navidad" className={controlClass}/></Field>
           <Field label="Modalidad"><Select variant="light" value={draft.mode} options={[{value:'multiplier',label:'Multiplicador'},{value:'percent',label:'Adicional porcentual'},{value:'fixed',label:'Importe fijo'}]} onValueChange={value=>onChange({...draft,mode:value as StaffSpecialRate['mode'],value:undefined})}/></Field>
-          <Field label={draft.mode==='fixed'?'Importe fijo':draft.mode==='percent'?'Adicional (%)':'Multiplicador'}><NumericInput kind={draft.mode==='fixed'?'money':'decimal'} maxDecimals={2} min={draft.mode==='multiplier'?0.01:0} max={staffSpecialLimit(draft.mode)} value={draft.value} onValueChange={value=>onChange({...draft,value})} className={controlClass} placeholder={draft.mode==='multiplier'?'Ej.: 2':draft.mode==='percent'?'Ej.: 50':'Ej.: $25.000,00'}/></Field>
+          <Field label={draft.mode==='fixed'?'Importe fijo':draft.mode==='percent'?'Adicional (%)':'Multiplicador'}><NumericInput liveMoneyFormat kind={draft.mode==='fixed'?'money':'decimal'} maxDecimals={2} min={draft.mode==='multiplier'?0.01:0} max={staffSpecialLimit(draft.mode)} value={draft.value} onValueChange={value=>onChange({...draft,value})} className={controlClass} placeholder={draft.mode==='multiplier'?'Ej.: 2':draft.mode==='percent'?'Ej.: 50':'Ej.: $25.000,00'}/></Field>
           <p className="text-[12px] text-neutral-500">La excepción individual tiene prioridad sobre la general. No se acumulan ni modifican jornadas aprobadas.</p>
         </>:null}
 
@@ -197,7 +197,7 @@ export function StaffEditorModal({
             {draft.payrollId ? <AmountField label="Importe entregado" limit={amountLimit??0} draft={draft} busy={busy}
               onChange={choice=>onChange({...draft,...choice,requestKey:crypto.randomUUID()})}/>
               : <Field label="Importe entregado">
-                <NumericInput kind="money" value={draft.amount} min={0.01} max={STAFF_MAX_AMOUNT} onValueChange={(value) => onChange({ ...draft, amount: value })}
+                <NumericInput liveMoneyFormat kind="money" value={draft.amount} min={0.01} max={STAFF_MAX_AMOUNT} onValueChange={(value) => onChange({ ...draft, amount: value })}
                   className={controlClass} placeholder="Ej.: $2.500,00"/>
               </Field>}
             <Field label="Fecha de pago">

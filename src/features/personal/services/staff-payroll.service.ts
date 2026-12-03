@@ -18,12 +18,18 @@ export function staffRpcErrorMessage(error: NonNullable<RpcError>): string {
 }
 type RpcInvoker = <T>(name: string, args?: Record<string, unknown>) => Promise<{ data: T | null; error: RpcError }>;
 
+// Keep DEV and PROD independent; use only the configured client, never a fallback.
+const staffHosts = new Set(['vsfcjmyiiviyydvbdlrn.supabase.co','nryrcodrtmsrsqstozjj.supabase.co']);
+function requireStaffEnvironment() {
+  const url = new URL(env.supabaseUrl);
+  if (url.protocol !== 'https:' || url.port || !staffHosts.has(url.hostname)) {
+    throw new Error('Pago a empleados está habilitado únicamente para Supabase central-burguer-dev y central-burguer. Revisá la configuración.');
+  }
+}
+
 async function staffRpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
   requireSupabaseConfigured('gestionar pagos a empleados');
-  // Primera versión de prueba: no permitir lecturas ni operaciones contra producción.
-  if (new URL(env.supabaseUrl).hostname !== 'vsfcjmyiiviyydvbdlrn.supabase.co') {
-    throw new Error('Pago a empleados V1 está habilitado únicamente para Supabase central-burguer-dev. Revisá .env.local.');
-  }
+  requireStaffEnvironment();
   const client = getSupabaseBrowserClient();
   const invoke = client.rpc.bind(client) as unknown as RpcInvoker;
   const { data, error } = await invoke<T>(name, args).catch(() => { throw new Error('No se pudo confirmar la operación. Verificá tu conexión y actualizá la información antes de reintentar.'); });
@@ -37,9 +43,7 @@ export const readStaffDashboard = (fromDay: string, toDay: string) =>
 // Consultar sólo pendientes de todo el historial mediante la política RLS de lectura administrativa existente.
 export async function readPendingStaffAttendance(today: string): Promise<import('../types/staff-payroll.types').StaffAttendance[]> {
   requireSupabaseConfigured('consultar asistencias pendientes');
-  if (new URL(env.supabaseUrl).hostname !== 'vsfcjmyiiviyydvbdlrn.supabase.co') {
-    throw new Error('Pago a empleados V1 está habilitado únicamente en DEV.');
-  }
+  requireStaffEnvironment();
   const client = getSupabaseBrowserClient();
   const result: import('../types/staff-payroll.types').StaffAttendance[] = [];
   // Cursor estable por PK; no depender del límite de filas de PostgREST.

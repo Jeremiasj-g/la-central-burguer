@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ComponentPropsWithoutRef, FocusEvent, ChangeEvent } from 'react';
 import { Input } from './Input';
-import { displayLocalizedNumber, parseLocalizedNumber, type LocalizedNumberKind } from '@/shared/utils/localized-number.utils';
+import { displayLocalizedNumber, editMoneyInput, parseLocalizedNumber, type LocalizedNumberKind } from '@/shared/utils/localized-number.utils';
 
 type NumericInputProps = Omit<ComponentPropsWithoutRef<'input'>,
   'type' | 'value' | 'defaultValue' | 'onChange' | 'min' | 'max' | 'step' | 'inputMode'> & {
@@ -14,6 +14,7 @@ type NumericInputProps = Omit<ComponentPropsWithoutRef<'input'>,
   max?: number;
   maxDecimals?: number;
   zeroAsEmpty?: boolean;
+  liveMoneyFormat?: boolean;
 };
 
 /**
@@ -29,6 +30,7 @@ export function NumericInput({
   max,
   maxDecimals = kind === 'money' ? 2 : kind === 'integer' ? 0 : 4,
   zeroAsEmpty = true,
+  liveMoneyFormat = false,
   onFocus,
   onBlur,
   ...props
@@ -36,12 +38,12 @@ export function NumericInput({
   // El texto que se está editando (p. ej. "0.", "0,0") no equivale
   // todavía al valor numérico que el formulario debe guardar.
   const editingRef = useRef(false);
-  const [draft, setDraft] = useState(() => displayLocalizedNumber(value, kind, zeroAsEmpty));
+  const [draft, setDraft] = useState(() => displayLocalizedNumber(value, kind, zeroAsEmpty, liveMoneyFormat));
 
   useEffect(() => {
     // No sobrescribir el separador decimal al re-renderizar el formulario.
-    if (!editingRef.current) setDraft(displayLocalizedNumber(value, kind, zeroAsEmpty));
-  }, [value, kind, zeroAsEmpty]);
+    if (!editingRef.current) setDraft(displayLocalizedNumber(value, kind, zeroAsEmpty, liveMoneyFormat));
+  }, [value, kind, zeroAsEmpty, liveMoneyFormat]);
 
   function errorMessage(text: string) {
     const parsed = parseLocalizedNumber(text, kind, maxDecimals);
@@ -54,6 +56,17 @@ export function NumericInput({
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const text = event.target.value;
+    if (kind === 'money' && liveMoneyFormat) {
+      const input = event.currentTarget;
+      const next = editMoneyInput(draft, text, input.selectionStart ?? text.length, (event.nativeEvent as InputEvent).inputType);
+      if (!next) return;
+      setDraft(next.text);
+      input.value = next.text;
+      input.setSelectionRange(next.caret, next.caret);
+      input.setCustomValidity(errorMessage(next.text));
+      if (next.value !== value) onValueChange(next.value);
+      return;
+    }
     // Letras, signos extraños y decimales mal formados nunca llegan al dominio.
     // Un importe también puede pegarse como "$ 26.000,50".
     const characters = kind === 'money'
@@ -78,7 +91,7 @@ export function NumericInput({
     const parsed = parseLocalizedNumber(draft, kind, maxDecimals);
     if (parsed !== null && parsed !== undefined) {
       if (parsed !== value) onValueChange(parsed);
-      setDraft(displayLocalizedNumber(parsed, kind, false));
+      setDraft(displayLocalizedNumber(parsed, kind, false, liveMoneyFormat));
     } else if (parsed === undefined) {
       setDraft('');
     }

@@ -682,19 +682,19 @@ main[style*="SF Pro Display"] section.grid.grid-cols-3 > article:not([class*="or
 
 /* Los portales de Delivery se montan en body, fuera del layout administrativo.
    La presencia del módulo también cubre el primer render, antes de useEffect. */
-body:is(.delivery-wallet-active, .access-wallet-active, :has(.delivery-wallet), :has(.access-wallet))
+body:is(.delivery-wallet-active, .access-wallet-active, :has(.delivery-wallet), :has(.access-wallet), :has(.staff-wallet))
   :is(.lcb-modal-overlay, .lcb-modal-panel, .lcb-dropdown-content, .lcb-calendar-popover) {
   font-family: var(--lcb-admin-font-family);
 }
 
 /* Los controles y textos de los portales deben seguir la familia del panel,
    incluso si tienen una utilidad tipográfica propia. No alterar sus pesos. */
-body:is(.delivery-wallet-active, .access-wallet-active, :has(.delivery-wallet), :has(.access-wallet))
+body:is(.delivery-wallet-active, .access-wallet-active, :has(.delivery-wallet), :has(.access-wallet), :has(.staff-wallet))
   :is(.lcb-modal-panel, .lcb-dropdown-content, .lcb-calendar-popover) :where(*) {
   font-family: inherit;
 }
 
-body:is(.delivery-wallet-active, .access-wallet-active, :has(.delivery-wallet), :has(.access-wallet)) .lcb-modal-panel {
+body:is(.delivery-wallet-active, .access-wallet-active, :has(.delivery-wallet), :has(.access-wallet), :has(.staff-wallet)) .lcb-modal-panel {
   border-radius: 20px;
   box-shadow: 0 16px 48px rgba(17, 16, 15, .16);
 }
