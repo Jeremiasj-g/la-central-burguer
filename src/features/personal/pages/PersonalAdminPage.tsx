@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CreditCard, Download, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Wallet } from 'lucide-react';
+import { CreditCard, Download, Lock, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/shared/components/ui/Button';
 import { adminTabListClass as staffTabListClass, adminTabClass as staffTabClass } from '@/shared/components/ui/admin-tab.styles';
@@ -12,7 +12,7 @@ import { formatCurrency } from '@/shared/utils/format.utils';
 import { ROUTES } from '@/shared/constants/routes';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 import {
-  addStaffDailyRate, addStaffSpecialRate, changeStaffDailyRate, changeStaffSpecialRate, deleteStaffRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
+  addStaffDailyRate, addStaffSpecialRate, changeStaffDailyRate, changeStaffSpecialRate, deleteStaffRate, fixStaffRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
   readStaffDashboard, readPendingStaffAttendance, recordStaffPayment, reverseStaffAllocation, reverseStaffPayment,
   saveStaffAttendance, saveStaffWeek, createStaffPayrollBatch, approveStaffWeek,
 } from '../services/staff-payroll.service';
@@ -71,6 +71,7 @@ export function PersonalAdminPage() {
   const [from, setFrom] = useState(today.slice(0, 7) + '-01');
   const [to, setTo] = useState(today);
   const [tab, setTab] = useState<Tab>('employees');
+  const [rateToFix,setRateToFix]=useState<{id:string;special:boolean;label:string;date:string}|null>(null);
   const [rateToDelete,setRateToDelete]=useState<{id:string;special:boolean;label:string}|null>(null);
   const [rateView,setRateView]=useState<'general'|'individual'|'special'|'history'>('general');
   const [weeklyDraft, setWeeklyDraft] = useState<AttendanceDraft>({});
@@ -221,20 +222,22 @@ export function PersonalAdminPage() {
     openEditor({ type: 'rate', employeeId, from: today, days: Array(7).fill(undefined), inherit:false });
   }
   function editRate(rate: StaffRate) {
-    if (rate.history_locked !== false) return;
+    if (rate.fixed_at || rate.history_locked !== false) return;
     openEditor({type:'rate',rateId:rate.id,employeeId:rate.employee_id??'',from:rate.effective_from,days:STAFF_DAYS.map((_,i)=>rate.inherit_general?undefined:staffRateDay(rate,i+1,dashboard)),inherit:Boolean(rate.inherit_general)});
   }
   function editSpecialRate(rate: StaffSpecialRate) {
-    if (rate.history_locked !== false) return;
+    if (rate.fixed_at || rate.history_locked !== false) return;
     openEditor({type:'special',rateId:rate.id,employeeId:rate.employee_id??'',day:rate.work_date,reason:rate.reason,mode:rate.mode,value:Number(rate.value)});
   }
   function rateActions(rate: StaffRate | StaffSpecialRate, special: boolean) {
-    const locked = rate.history_locked !== false;
-    const reason = locked ? 'Historial protegido. No se puede modificar ni eliminar.' : undefined;
-    return <div className="flex items-center justify-end gap-1.5">
+    const fixed = Boolean(rate.fixed_at);
+    const locked = fixed || rate.history_locked !== false;
+    const reason = fixed ? 'Tarifa fijada. No se puede modificar ni eliminar.' : locked ? 'Historial protegido. No se puede modificar ni eliminar.' : undefined;
+    return <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <button type="button" className={actionClass} disabled={busy||refreshing||fixed} title={fixed?'Tarifa fijada':'Fijar tarifa'} aria-label={fixed?'Tarifa fijada':'Fijar tarifa'} onClick={()=>requestNavigation(()=>setRateToFix({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General',date:'work_date' in rate?rate.work_date:rate.effective_from}))}><Lock size={14}/>{fixed?'Fijada':'Fijar'}</button>
       <button type="button" className={actionClass} disabled={busy||refreshing||locked} title={reason??'Editar tarifa'} aria-label="Editar tarifa" onClick={()=>requestNavigation(()=>special?editSpecialRate(rate as StaffSpecialRate):editRate(rate as StaffRate))}><Pencil size={14}/></button>
       <button type="button" className={actionClass+' !text-red-700'} disabled={busy||refreshing||locked} title={reason??'Eliminar tarifa'} aria-label="Eliminar tarifa" onClick={()=>requestNavigation(()=>setRateToDelete({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General'}))}><Trash2 size={14}/></button>
-      {locked ? <span className="text-[10px] text-neutral-500">Protegida</span>:null}
+      {!fixed && locked ? <span className="text-[10px] text-neutral-500">Protegida</span>:null}
     </div>;
   }
   function newPayroll(employeeId = '') {
@@ -585,6 +588,9 @@ export function PersonalAdminPage() {
 
       <p className="text-[11px] text-neutral-500">Versión de desarrollo: las tarifas aplican por jornada completa y día de semana. Feriados especiales, horarios parciales y automatizaciones no están habilitados.</p>
 
+      <ConfirmDialog open={Boolean(rateToFix)} theme="light" title="Fijar tarifa" confirmLabel="Confirmar tarifa" isLoading={busy}
+        description={rateToFix ? `Vas a fijar la tarifa de ${rateToFix.label} (${rateToFix.special?'fecha':'vigente desde'} ${dayLabel(rateToFix.date)}). Una vez confirmada, no podrá editarse ni eliminarse, aunque todavía no se haya utilizado. Esta acción es irreversible. Para cambiar los importes de una tarifa habitual, deberás crear una nueva con otra fecha de vigencia. ¿Estás seguro de continuar?` : ''}
+        onCancel={()=>{if(!busy)setRateToFix(null);}} onConfirm={async()=>{const item=rateToFix;if(!item)return;await runAction(async()=>{await fixStaffRate(item.id,item.special);setRateToFix(null);},'Tarifa fijada correctamente.');}}/>
       <ConfirmDialog open={Boolean(rateToDelete)} theme="light" tone="danger" title="Eliminar tarifa" confirmLabel="Eliminar" isLoading={busy}
         description={rateToDelete ? `Se eliminará la tarifa de ${rateToDelete.label}. Solo se permite si no tiene historial protegido. Esta acción no se puede deshacer.` : ''}
         onCancel={()=>{if(!busy)setRateToDelete(null);}} onConfirm={async()=>{const item=rateToDelete;if(!item)return;await runAction(async()=>{await deleteStaffRate(item.id,item.special);setRateToDelete(null);},'Tarifa eliminada correctamente.');}}/>

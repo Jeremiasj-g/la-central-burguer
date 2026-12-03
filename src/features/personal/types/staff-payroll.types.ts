@@ -11,6 +11,8 @@ export interface StaffEmployee {
   created_at: string;
 }
 export interface StaffRate {
+  fixed_at?: string | null;
+  fixed_by?: string | null;
   history_locked?: boolean;
   id: string;
   employee_id: string | null;
@@ -119,7 +121,7 @@ export function resolveStaffAmount(mode: StaffAmountMode, limit: number, manual?
   return manual;
 }
 
-export interface StaffSpecialRate {history_locked?:boolean;id:string;employee_id:string|null;work_date:string;reason:string;mode:'multiplier'|'percent'|'fixed';value:number}
+export interface StaffSpecialRate {fixed_at?:string|null;fixed_by?:string|null;history_locked?:boolean;id:string;employee_id:string|null;work_date:string;reason:string;mode:'multiplier'|'percent'|'fixed';value:number}
 export const STAFF_DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'] as const;
 export function effectiveStaffRate(rates:StaffRate[],employeeId:string,day:string):StaffRate|undefined {
  const latest=(id:string|null)=>rates.filter(r=>r.employee_id===id && r.effective_from<=day).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0];

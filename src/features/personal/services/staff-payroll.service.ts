@@ -112,3 +112,6 @@ export const changeStaffSpecialRate = (id: string, day: string, reason: string, 
   staffRpc<string>('admin_staff_change_special_rate', {rate_uuid:id,remove_rate:false,special_day:day,special_reason:reason,special_mode:mode,special_value:value});
 export const deleteStaffRate = (id: string, special: boolean) =>
   staffRpc<string>(special?'admin_staff_change_special_rate':'admin_staff_change_daily_rate',{rate_uuid:id,remove_rate:true});
+
+export const fixStaffRate = (id: string, special: boolean) =>
+  staffRpc<string>('admin_staff_fix_rate', {rate_uuid:id,is_special:special});
