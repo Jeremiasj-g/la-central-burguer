@@ -90,6 +90,8 @@ const { calculatePayrollPreview } = loadSource('src/features/personal/components
   '@/shared/components/ui/Button':{},
   '@/shared/components/ui/DatePickerField':{},
   '@/shared/utils/format.utils':{},
+  './StaffEmployeeName':{},
+  '@/shared/components/ui/TablePagination':{},
   './StaffCheckbox':{},
   './staff-button.styles':{},
 });

@@ -40,9 +40,14 @@ jobs:
         run: npm ci
       - name: Ejecutar pruebas de Pago a empleados
         run: npm run test:personal
+      - name: Verificar regresiones de Clientes
+        if: always() && !cancelled()
+        run: npm run test:clientes
       - name: Verificar TypeScript
+        if: always() && !cancelled()
         run: npm run typecheck
       - name: Verificar ESLint de Pago a empleados
+        if: always() && !cancelled()
         run: npm run lint:personal
       - name: Publicar estado visible de QA del commit
         if: always() && github.event_name != 'pull_request'
