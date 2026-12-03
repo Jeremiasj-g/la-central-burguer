@@ -83,3 +83,13 @@ describe('Contratos / parámetros de RPC',()=>{
     ()=>services.reverseStaffAllocation('x1','Error de aplicación'),
     'admin_staff_reverse_allocation',{allocation_uuid:'x1',reverse_reason:'Error de aplicación'}));
 });
+
+
+test('preserva los mensajes de validación de negocio',()=>{
+  assert.equal(services.staffRpcErrorMessage({code:'P0001',message:'Ya existe una excepción para esa fecha y alcance'}),'Ya existe una excepción para esa fecha y alcance');
+});
+test('oculta errores técnicos y advierte resultado incierto',()=>{
+  assert.equal(services.staffRpcErrorMessage({code:'22003',message:'numeric field overflow'}),'El importe supera el máximo permitido.');
+  assert.match(services.staffRpcErrorMessage({code:'22P02',message:'invalid input syntax'}),/datos inválidos/);
+  assert.match(services.staffRpcErrorMessage({message:'Failed to fetch'}),/No se pudo confirmar/);
+});

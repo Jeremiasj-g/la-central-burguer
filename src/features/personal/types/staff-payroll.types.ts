@@ -170,3 +170,13 @@ export function explainStaffRate(attendance: StaffAttendance | undefined, contex
   }
   return null;
 }
+
+export const STAFF_MAX_AMOUNT = 999999999999.99;
+export const STAFF_MAX_MULTIPLIER = 100;
+export const STAFF_MAX_PERCENT = 9900;
+export function staffSpecialLimit(mode: StaffSpecialRate['mode']): number {
+  return mode === 'multiplier' ? STAFF_MAX_MULTIPLIER : mode === 'percent' ? STAFF_MAX_PERCENT : STAFF_MAX_AMOUNT;
+}
+export function validStaffMoney(value: number | undefined, allowZero = true): value is number {
+  return value !== undefined && Number.isFinite(value) && (allowZero ? value >= 0 : value > 0) && value <= STAFF_MAX_AMOUNT && Number(value.toFixed(2)) === value;
+}

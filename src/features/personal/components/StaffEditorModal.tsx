@@ -7,7 +7,7 @@ import { Modal } from '@/shared/components/ui/Modal';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { Select } from '@/shared/components/ui/Select';
 import { Input } from '@/shared/components/ui/Input';
-import { STAFF_DAYS, type StaffSpecialRate } from '../types/staff-payroll.types';
+import { STAFF_DAYS, STAFF_MAX_AMOUNT, staffSpecialLimit, type StaffSpecialRate } from '../types/staff-payroll.types';
 import { Textarea } from '@/shared/components/ui/Textarea';
 import type { StaffDashboard, StaffAttendanceKind } from '../types/staff-payroll.types';
 import { getUnallocatedAdvance, getPayrollBalance, staffAmountLimit, resolveStaffAmount, type StaffAmountMode } from '../types/staff-payroll.types';
@@ -130,7 +130,7 @@ export function StaffEditorModal({
             {!draft.inherit ? <>
               <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy||draft.days[0]===undefined} onClick={()=>onChange({...draft,days:Array(7).fill(draft.days[0])})}>Igualar todos los días al lunes</Button>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {STAFF_DAYS.map((label,index)=><Field key={label} label={label}><NumericInput kind="money" min={0} zeroAsEmpty={false} value={draft.days[index]} disabled={busy} onValueChange={value=>onChange({...draft,days:draft.days.map((v,i)=>i===index?value:v)})} className={controlClass} placeholder="Ej.: $10.000,00"/></Field>)}
+                {STAFF_DAYS.map((label,index)=><Field key={label} label={label}><NumericInput kind="money" min={0} max={STAFF_MAX_AMOUNT} zeroAsEmpty={false} value={draft.days[index]} disabled={busy} onValueChange={value=>onChange({...draft,days:draft.days.map((v,i)=>i===index?value:v)})} className={controlClass} placeholder="Ej.: $10.000,00"/></Field>)}
               </div>
             </>:null}
             <p className="text-[12px] text-neutral-500">Cada cambio crea una nueva versión. No modifica jornadas ya aprobadas.</p>
@@ -141,7 +141,7 @@ export function StaffEditorModal({
           <Field label="Fecha"><DatePickerField ariaLabel="Fecha especial" value={draft.day} onChange={day=>onChange({...draft,day})}/></Field>
           <Field label="Motivo"><Input value={draft.reason} maxLength={200} onChange={e=>onChange({...draft,reason:e.target.value})} placeholder="Ej.: Navidad" className={controlClass}/></Field>
           <Field label="Modalidad"><Select variant="light" value={draft.mode} options={[{value:'multiplier',label:'Multiplicador'},{value:'percent',label:'Adicional porcentual'},{value:'fixed',label:'Importe fijo'}]} onValueChange={value=>onChange({...draft,mode:value as StaffSpecialRate['mode'],value:undefined})}/></Field>
-          <Field label={draft.mode==='fixed'?'Importe fijo':draft.mode==='percent'?'Adicional (%)':'Multiplicador'}><NumericInput kind={draft.mode==='fixed'?'money':'decimal'} maxDecimals={2} min={draft.mode==='multiplier'?0.01:0} value={draft.value} onValueChange={value=>onChange({...draft,value})} className={controlClass} placeholder={draft.mode==='multiplier'?'Ej.: 2':draft.mode==='percent'?'Ej.: 50':'Ej.: $25.000,00'}/></Field>
+          <Field label={draft.mode==='fixed'?'Importe fijo':draft.mode==='percent'?'Adicional (%)':'Multiplicador'}><NumericInput kind={draft.mode==='fixed'?'money':'decimal'} maxDecimals={2} min={draft.mode==='multiplier'?0.01:0} max={staffSpecialLimit(draft.mode)} value={draft.value} onValueChange={value=>onChange({...draft,value})} className={controlClass} placeholder={draft.mode==='multiplier'?'Ej.: 2':draft.mode==='percent'?'Ej.: 50':'Ej.: $25.000,00'}/></Field>
           <p className="text-[12px] text-neutral-500">La excepción individual tiene prioridad sobre la general. No se acumulan ni modifican jornadas aprobadas.</p>
         </>:null}
 
@@ -197,7 +197,7 @@ export function StaffEditorModal({
             {draft.payrollId ? <AmountField label="Importe entregado" limit={amountLimit??0} draft={draft} busy={busy}
               onChange={choice=>onChange({...draft,...choice,requestKey:crypto.randomUUID()})}/>
               : <Field label="Importe entregado">
-                <NumericInput kind="money" value={draft.amount} min={0.01} onValueChange={(value) => onChange({ ...draft, amount: value })}
+                <NumericInput kind="money" value={draft.amount} min={0.01} max={STAFF_MAX_AMOUNT} onValueChange={(value) => onChange({ ...draft, amount: value })}
                   className={controlClass} placeholder="Ej.: $2.500,00"/>
               </Field>}
             <Field label="Fecha de pago">

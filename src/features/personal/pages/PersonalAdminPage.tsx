@@ -28,7 +28,7 @@ import {
   staffButtonPrimary, staffButtonSecondary, staffButtonExport, staffButtonTable,
 } from '../components/staff-button.styles';
 import {
-  getPayrollBalance, getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, effectiveStaffRate, staffRateDay, STAFF_DAYS, type StaffRate, type StaffSpecialRate, type StaffAttendance,
+  getPayrollBalance, getUnallocatedAdvance, staffAmountLimit, resolveStaffAmount, effectiveStaffRate, staffRateDay, STAFF_DAYS, validStaffMoney, staffSpecialLimit, type StaffRate, type StaffSpecialRate, type StaffAttendance,
   type StaffDashboard, type StaffEmployee, type StaffPayment, type StaffPayroll,
   type StaffAdvanceAllocation,
 } from '../types/staff-payroll.types';
@@ -174,7 +174,7 @@ export function PersonalAdminPage() {
   const refresh = () => setRevision((value) => value + 1);
   const discardAndRefresh = () => requestNavigation(() => { setWeeklyDraft({}); setEditor(null); refresh(); });
   async function runAction(task: () => Promise<unknown>, success: string) {
-    if (actionInFlight.current || refreshing) return;
+    if (actionInFlight.current || refreshing) return false;
     actionInFlight.current = true;
     setBusy(true);
     try {
@@ -182,8 +182,10 @@ export function PersonalAdminPage() {
       setEditor(null);
       toast.success(success);
       refresh();
+      return true;
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'No se pudo completar la operación.');
+      toast.error(caught instanceof Error ? caught.message : 'No se pudo confirmar la operación. Actualizá la información antes de reintentar.');
+      return false;
     } finally {
       actionInFlight.current = false;
       setBusy(false);
@@ -270,14 +272,14 @@ export function PersonalAdminPage() {
   });
   async function confirmChanges() {
     const operation = confirmOperation;
-    setConfirmOperation(null);
+    if (actionInFlight.current || refreshing) return;
     if (operation === 'week') {
       const changes = weeklyEntries();
       if (!changes.length) return;
-      await runAction(async () => {
+      if (await runAction(async () => {
         await saveStaffWeek(changes);
         setWeeklyDraft({});
-      }, `${changes.length} asistencias guardadas. Quedan pendientes de aprobación.`);
+      }, `${changes.length} asistencias guardadas. Quedan pendientes de aprobación.`)) setConfirmOperation(null);
     } else if (operation === 'approve') {
       const ids = [...approvalIds];
       if (!ids.length) return;
@@ -286,14 +288,12 @@ export function PersonalAdminPage() {
         toast.error(`${nameFor(missing.employee_id)}: configurá una tarifa vigente para el ${dayLabel(missing.work_date)}.`);
         return;
       }
-      await runAction(() => approveStaffWeek(ids), `${ids.length} asistencias aprobadas.`);
-      setApprovalIds([]);
+      if (await runAction(() => approveStaffWeek(ids), `${ids.length} asistencias aprobadas.`)) { setApprovalIds([]); setConfirmOperation(null); }
     } else if (operation === 'batch') {
       const ids = [...batchIds];
       if (!ids.length) return;
-      await runAction(() => createStaffPayrollBatch(ids,from,to),
-        `${ids.length} liquidaciones generadas correctamente.`);
-      setBatchIds([]);
+      if (await runAction(() => createStaffPayrollBatch(ids,from,to),
+        `${ids.length} liquidaciones generadas correctamente.`)) { setBatchIds([]); setConfirmOperation(null); }
     }
   }
 
@@ -309,10 +309,11 @@ export function PersonalAdminPage() {
     await runAction(async () => {
       switch (draft.type) {
         case 'rate':
-          if (!draft.from || (!draft.inherit && (draft.days.length!==7 || draft.days.some(v=>v===undefined||!Number.isFinite(v)||v<0)))) throw Error('Completá la vigencia y las siete tarifas.');
+          if (!draft.from || (!draft.inherit && (draft.days.length!==7 || draft.days.some(v=>!validStaffMoney(v))))) throw Error('Completá la vigencia y las siete tarifas.');
           return draft.rateId ? changeStaffDailyRate(draft.rateId,draft.from,draft.days,draft.inherit) : addStaffDailyRate(draft.employeeId||null,draft.from,draft.days,draft.inherit);
         case 'special':
-          if(!draft.day||draft.reason.trim().length<2||draft.value===undefined||!Number.isFinite(draft.value)||draft.value<0||(draft.mode==='multiplier'&&draft.value<=0)) throw Error('Completá fecha, motivo e importe válido.');
+          if(!draft.day||draft.reason.trim().length<2||draft.reason.trim().length>200||!validStaffMoney(draft.value,draft.mode!=='multiplier')) throw Error('Completá fecha, motivo e importe válido (hasta dos decimales).');
+          if(draft.value>staffSpecialLimit(draft.mode)) throw Error('La tarifa especial supera el rango permitido.');
           return draft.rateId ? changeStaffSpecialRate(draft.rateId,draft.day,draft.reason,draft.mode,draft.value) : addStaffSpecialRate(draft.employeeId||null,draft.day,draft.reason,draft.mode,draft.value);
         case 'attendance':
           if (!draft.employeeId || !draft.day) throw Error('Seleccioná empleado y fecha.');
@@ -325,7 +326,7 @@ export function PersonalAdminPage() {
           return createStaffPayroll(draft.employeeId, draft.from, draft.to, draft.notes);
         case 'payment': {
           const amount = draft.payrollId ? resolveStaffAmount(draft.amountMode??'manual',staffAmountLimit(draft.payrollId,dashboard),draft.amount,draft.percent) : draft.amount;
-          if (!draft.employeeId || !draft.day || !(amount && amount > 0)) throw Error('Completá empleado, fecha e importe válido dentro del saldo.');
+          if (!draft.employeeId || !draft.day || !validStaffMoney(amount,false)) throw Error('Completá empleado, fecha e importe válido dentro del saldo.');
           if (draft.day > argentinaDay()) throw Error('No se puede registrar un pago con fecha futura.');
           return recordStaffPayment(draft.employeeId, draft.payrollId, amount, draft.day,
             draft.payrollId ? 'payroll' : 'advance', draft.notes, draft.requestKey);

@@ -10,7 +10,7 @@ select set_config('request.jwt.claim.role','authenticated',true);
 do $smoke$
 declare v_employee uuid; v_attendance uuid; v_payroll uuid; v_payment uuid;
  v_advance uuid; v_allocation uuid; v_idempotency uuid:=gen_random_uuid();
- v_amount numeric; v_rejected boolean;
+ v_amount numeric; v_rejected boolean; v_history_count bigint;
 begin
  if not private.is_admin() then raise exception 'Se necesita un administrador de prueba'; end if;
  select id into v_employee from public.staff_employees where active and profile_id is not null order by created_at limit 1;
@@ -66,13 +66,14 @@ begin
  perform public.admin_staff_reverse_allocation(v_allocation,'motivo prueba');
  perform public.admin_staff_reverse_payment(v_advance,'motivo prueba');
  perform public.admin_staff_reverse_payment(v_payment,'motivo prueba');
+ select count(*) into v_history_count from public.staff_payrolls where employee_id=v_employee;
  -- Verificar que quitar el rol retira permisos de jornadas y conserva el historial.
  delete from public.user_roles ur using public.roles r
  where ur.role_id=r.id and r.code='staff'
  and ur.user_id=(select profile_id from public.staff_employees where id=v_employee);
  if (select active from public.staff_employees where id=v_employee)
  then raise exception 'La baja del rol Personal no desactivó al empleado'; end if;
- if (select count(*) from public.staff_payrolls where employee_id=v_employee)<>1
+ if (select count(*) from public.staff_payrolls where employee_id=v_employee)<>v_history_count
  then raise exception 'La baja de rol alteró liquidaciones históricas'; end if;
  v_rejected:=false;
  begin perform public.admin_staff_save_attendance(v_employee,'2026-11-17','present','rol retirado');

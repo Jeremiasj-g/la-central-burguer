@@ -2,7 +2,20 @@ import { env, requireSupabaseConfigured } from '@/lib/config/env';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { StaffDashboard, StaffAttendanceKind, StaffPaymentKind } from '../types/staff-payroll.types';
 
-type RpcError = { message: string } | null;
+type RpcError = { message: string; code?: string } | null;
+
+// Business errors are deliberately raised by the staff RPCs. Database internals
+// and transport failures must not leak through to the user or imply a rollback
+// when the result of a request is unknown.
+export function staffRpcErrorMessage(error: NonNullable<RpcError>): string {
+  if (error.message === 'No autorizado' || error.code === '42501' || error.code === 'PGRST301') return 'No autorizado. Verificá tu sesión y permisos.';
+  if (error.code === 'P0001' || error.code === '55000') return error.message;
+  if (error.code === '22003') return 'El importe supera el máximo permitido.';
+  if (['22023','22P02','22007','22008','23502','23514','23503'].includes(error.code ?? '')) return 'Hay datos inválidos o incompletos. Revisá los campos e intentá nuevamente.';
+  if (error.code === '23505') return 'Ya existe un registro con esos datos. Actualizá la información antes de continuar.';
+  if (['40001','40P01','55P03'].includes(error.code ?? '')) return 'La información está siendo actualizada. Reintentá la operación.';
+  return 'No se pudo confirmar la operación. Actualizá la información antes de volver a intentarlo.';
+}
 type RpcInvoker = <T>(name: string, args?: Record<string, unknown>) => Promise<{ data: T | null; error: RpcError }>;
 
 async function staffRpc<T>(name: string, args?: Record<string, unknown>): Promise<T> {
@@ -13,8 +26,8 @@ async function staffRpc<T>(name: string, args?: Record<string, unknown>): Promis
   }
   const client = getSupabaseBrowserClient();
   const invoke = client.rpc.bind(client) as unknown as RpcInvoker;
-  const { data, error } = await invoke<T>(name, args);
-  if (error) throw new Error(error.message);
+  const { data, error } = await invoke<T>(name, args).catch(() => { throw new Error('No se pudo confirmar la operación. Verificá tu conexión y actualizá la información antes de reintentar.'); });
+  if (error) throw new Error(staffRpcErrorMessage(error));
   return data as T;
 }
 
@@ -36,7 +49,7 @@ export async function readPendingStaffAttendance(today: string): Promise<import(
       .lte('work_date',today).order('id',{ascending:true}).limit(200);
     if(cursor) query=query.gt('id',cursor);
     const {data,error}=await query;
-    if(error) throw new Error(error.message);
+    if(error) throw new Error(staffRpcErrorMessage(error));
     const rows=(data ?? []) as unknown as import('../types/staff-payroll.types').StaffAttendance[];
     result.push(...rows);
     if(!rows.length) return result;

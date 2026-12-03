@@ -31,6 +31,7 @@ const scripts=[
   'supabase/tests/20261116_staff_payroll_v1.sql',
   'supabase/tests/20261116_staff_factual_dates.sql',
   'supabase/tests/20261119_staff_payroll_v2.sql',
+  'supabase/tests/20261203_staff_v1_validation_hardening.sql',
 ];
 for(const script of scripts){
   const result=spawnSync('psql',['--no-psqlrc','--set','ON_ERROR_STOP=1','--dbname',connection,'--file',path.resolve(script)],{
