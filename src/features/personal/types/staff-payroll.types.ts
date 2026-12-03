@@ -30,6 +30,7 @@ export interface StaffAttendance {
   approval_status: StaffApprovalStatus;
   notes: string | null;
   rate_id: string | null;
+  special_rate_id?: string | null;
   amount_snapshot: number | null;
 }
 export interface StaffPayroll {
@@ -128,6 +129,44 @@ export function effectiveStaffRate(rates:StaffRate[],employeeId:string,day:strin
  const individual=latest(employeeId);
  return individual&&!individual.inherit_general?individual:latest(null);
 }
-export function staffRateDay(rate:StaffRate,day:number,dashboard:StaffDashboard):number {
+export function staffRateDay(rate:StaffRate,day:number,dashboard:Pick<StaffDashboard,'rate_days'>):number {
  return Number(dashboard.rate_days?.find(r=>r.rate_id===rate.id&&r.iso_day===day)?.amount ?? (day===6?rate.saturday_rate:day===7?rate.sunday_rate:rate.weekday_rate));
+}
+
+export type StaffRateContext = Pick<StaffDashboard, 'rates' | 'rate_days' | 'special_rates'>;
+export interface StaffRateExplanation {
+  reason: string;
+  rule: string;
+  base: number | null;
+  adjustment: number | null;
+}
+
+/** Explain only the references captured when the attendance was approved.
+ * Never infer a historical exception from a date or today's effective tariff.
+ * The approved/liquidated amount remains the authoritative snapshot.
+ */
+export function explainStaffRate(attendance: StaffAttendance | undefined, context: StaffRateContext, snapshot?: number): StaffRateExplanation | null {
+  if (!attendance || attendance.approval_status !== 'approved' || attendance.attendance_kind !== 'present'
+      || attendance.amount_snapshot == null) return null;
+  const total = snapshot ?? Number(attendance.amount_snapshot);
+  if (!Number.isFinite(total)) return null;
+  const rate = context.rates.find(row => row.id === attendance.rate_id);
+  const date = new Date(attendance.work_date + 'T12:00:00Z');
+  const day = ((date.getUTCDay() + 6) % 7) + 1;
+  const base = rate && Number.isFinite(day) ? staffRateDay(rate, day, context) : null;
+  const special = attendance.special_rate_id ? context.special_rates?.find(row => row.id === attendance.special_rate_id) : undefined;
+  if (attendance.special_rate_id) {
+    if (!special) return { reason: 'Tarifa especial aplicada', rule: 'Motivo no disponible', base: null, adjustment: null };
+    const value = Number(special.value);
+    const rule = special.mode === 'multiplier' ? '×' + value.toLocaleString('es-AR') : special.mode === 'percent' ? '+' + value.toLocaleString('es-AR') + '%' : 'Importe fijo';
+    const expected = base === null ? null : special.mode === 'fixed' ? value : special.mode === 'multiplier' ? base * value : base * (1 + value / 100);
+    const matches = base !== null && Number.isFinite(base) && expected !== null && Math.abs(Math.round(expected * 100) - Math.round(total * 100)) <= 1;
+    return { reason: special.reason, rule, base: matches ? base : null, adjustment: matches && base !== null ? Math.round((total - base) * 100) / 100 : null };
+  }
+  if (!rate || base === null || !Number.isFinite(base)) return null;
+  const monday = Number(context.rate_days?.find(row => row.rate_id === rate.id && row.iso_day === 1)?.amount ?? rate.weekday_rate);
+  if (day !== 1 && Number.isFinite(monday) && base !== monday && Math.round(base * 100) === Math.round(total * 100)) {
+    return { reason: 'Tarifa de ' + STAFF_DAYS[day - 1].toLocaleLowerCase('es'), rule: rate.employee_id ? 'Particular' : 'General', base: null, adjustment: null };
+  }
+  return null;
 }

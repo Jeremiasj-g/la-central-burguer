@@ -527,7 +527,7 @@ export function PersonalAdminPage() {
       </div>
       <div className={tab === 'attendance' && !initialLoading ? '' : 'hidden'}>
         <WeeklyAttendanceGrid employees={displayedEmployees}
-          attendance={dashboard.attendance} lines={dashboard.lines} payrolls={dashboard.payrolls}
+          rateContext={dashboard} attendance={dashboard.attendance} lines={dashboard.lines} payrolls={dashboard.payrolls}
           today={today} weekAnchor={weekAnchor}
           onWeekChange={date=>setWeekAnchor(date)}
           draft={weeklyDraft} onDraft={setWeeklyDraft} busy={busy || refreshing} loading={refreshing}

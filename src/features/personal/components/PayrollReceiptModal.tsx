@@ -1,6 +1,7 @@
 'use client';
 
 import { Printer } from 'lucide-react';
+import { StaffRateExplanation } from './StaffRateExplanation';
 import { Modal } from '@/shared/components/ui/Modal';
 import { Button } from '@/shared/components/ui/Button';
 import { staffButtonAccent, staffButtonSecondary } from './staff-button.styles';
@@ -53,8 +54,8 @@ export function PayrollReceiptModal({
           </tr></thead>
           <tbody>{lines.map(({line,attendance})=><tr key={line.id} className="border-b border-neutral-100 odd:bg-white even:bg-[#F3F4F6]">
             <td className="py-2">{attendance ? dateLabel(attendance.work_date) : 'Registro histórico'}</td>
-            <td className="py-2">{attendance?.attendance_kind==='absent' ? 'Ausente' : 'Presente'}</td>
-            <td className="py-2 text-right tabular-nums">{formatCurrency(Number(line.rate_amount_snapshot))}</td>
+            <td className="py-2 pr-3">{!attendance ? 'Registro histórico' : attendance.attendance_kind==='absent' ? 'Ausente' : 'Presente'}<StaffRateExplanation attendance={attendance} context={dashboard} snapshot={Number(line.rate_amount_snapshot)}/></td>
+            <td className="py-2 text-right align-top tabular-nums">{formatCurrency(Number(line.rate_amount_snapshot))}</td>
           </tr>)}</tbody>
         </table>
       </div>

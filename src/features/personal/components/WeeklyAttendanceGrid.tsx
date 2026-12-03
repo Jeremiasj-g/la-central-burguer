@@ -3,13 +3,14 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, RotateCcw } from 'lucide-react';
 import { StaffEmployeeName } from './StaffEmployeeName';
+import { StaffRateExplanation } from './StaffRateExplanation';
 import { Button } from '@/shared/components/ui/Button';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { StaffCheckbox } from './StaffCheckbox';
 import {
   staffButtonAccent, staffButtonSecondary, staffButtonTable, staffButtonIcon,
 } from './staff-button.styles';
-import type { StaffAttendance, StaffEmployee, StaffPayroll, StaffPayrollLine } from '../types/staff-payroll.types';
+import type { StaffAttendance, StaffEmployee, StaffPayroll, StaffPayrollLine, StaffRateContext } from '../types/staff-payroll.types';
 
 export type AttendanceDraft = Record<string, 'present' | 'absent'>;
 
@@ -29,6 +30,7 @@ export const attendanceKey = (id: string, day: string) => id + ':' + day;
 interface Props {
   employees: StaffEmployee[];
   attendance: StaffAttendance[];
+  rateContext?: StaffRateContext;
   lines: StaffPayrollLine[];
   payrolls: StaffPayroll[];
   today: string;
@@ -46,7 +48,7 @@ interface Props {
   pendingUnavailable?: boolean;
 }
 export function WeeklyAttendanceGrid({
-  employees, attendance, lines, payrolls, today, weekAnchor, onWeekChange, draft, onDraft, onSave, onApprove, onApproveAll, onCorrect, busy, loading=false, historicalPending=[], pendingUnavailable=false,
+  employees, attendance, rateContext, lines, payrolls, today, weekAnchor, onWeekChange, draft, onDraft, onSave, onApprove, onApproveAll, onCorrect, busy, loading=false, historicalPending=[], pendingUnavailable=false,
 }: Props) {
   const week = useMemo(() => attendanceWeek(weekAnchor), [weekAnchor]);
   const moveWeek = (offset: number) => {
@@ -222,7 +224,7 @@ export function WeeklyAttendanceGrid({
                         <span className={row.approval_status==='approved'?'text-emerald-700':'text-amber-700'}>
                           {settled.has(row.id)?'Liquidada':row.approval_status==='approved'?'Aprobada':'Pendiente'}
                         </span>
-                        <span className="tabular-nums">{row.amount_snapshot==null?'Sin importe aprobado':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(row.amount_snapshot))}</span>
+                        <div className="min-w-0 flex-1 tabular-nums"><span>{row.amount_snapshot==null?'Sin importe aprobado':new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS'}).format(Number(row.amount_snapshot))}</span>{rateContext ? <StaffRateExplanation attendance={row} context={rateContext}/> : null}</div>
                         {!settled.has(row.id) && <span className="ml-auto flex gap-2">
                           {row.approval_status==='pending' && row.work_date<=today &&
                             <button type="button" disabled={busy} onClick={()=>onApprove(row.id)} className={staffButtonTable}>Aprobar</button>}
