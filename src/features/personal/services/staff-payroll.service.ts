@@ -105,3 +105,10 @@ export const addStaffDailyRate=(employeeId:string|null,from:string,days:(number|
  staffRpc<string>('admin_staff_add_daily_rate',{employee_uuid:employeeId,valid_from:from,day_values:inherit?null:days,use_general:inherit});
 export const addStaffSpecialRate=(employeeId:string|null,day:string,reason:string,mode:string,value:number)=>
  staffRpc<string>('admin_staff_add_special_rate',{employee_uuid:employeeId,special_day:day,special_reason:reason,special_mode:mode,special_value:value});
+
+export const changeStaffDailyRate = (id: string, from: string, days: (number|undefined)[], inherit: boolean) =>
+  staffRpc<string>('admin_staff_change_daily_rate', {rate_uuid:id,remove_rate:false,valid_from:from,day_values:inherit?null:days,use_general:inherit});
+export const changeStaffSpecialRate = (id: string, day: string, reason: string, mode: string, value: number) =>
+  staffRpc<string>('admin_staff_change_special_rate', {rate_uuid:id,remove_rate:false,special_day:day,special_reason:reason,special_mode:mode,special_value:value});
+export const deleteStaffRate = (id: string, special: boolean) =>
+  staffRpc<string>(special?'admin_staff_change_special_rate':'admin_staff_change_daily_rate',{rate_uuid:id,remove_rate:true});

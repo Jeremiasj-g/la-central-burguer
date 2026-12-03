@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CreditCard, Download, Plus, RefreshCw, RotateCcw, Wallet } from 'lucide-react';
+import { CreditCard, Download, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Button } from '@/shared/components/ui/Button';
 import { adminTabListClass as staffTabListClass, adminTabClass as staffTabClass } from '@/shared/components/ui/admin-tab.styles';
@@ -12,7 +12,7 @@ import { formatCurrency } from '@/shared/utils/format.utils';
 import { ROUTES } from '@/shared/constants/routes';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 import {
-  addStaffDailyRate, addStaffSpecialRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
+  addStaffDailyRate, addStaffSpecialRate, changeStaffDailyRate, changeStaffSpecialRate, deleteStaffRate, applyStaffAdvance, approveStaffAttendance, createStaffPayroll,
   readStaffDashboard, readPendingStaffAttendance, recordStaffPayment, reverseStaffAllocation, reverseStaffPayment,
   saveStaffAttendance, saveStaffWeek, createStaffPayrollBatch, approveStaffWeek,
 } from '../services/staff-payroll.service';
@@ -71,6 +71,7 @@ export function PersonalAdminPage() {
   const [from, setFrom] = useState(today.slice(0, 7) + '-01');
   const [to, setTo] = useState(today);
   const [tab, setTab] = useState<Tab>('employees');
+  const [rateToDelete,setRateToDelete]=useState<{id:string;special:boolean;label:string}|null>(null);
   const [rateView,setRateView]=useState<'general'|'individual'|'special'|'history'>('general');
   const [weeklyDraft, setWeeklyDraft] = useState<AttendanceDraft>({});
   const [weekAnchor, setWeekAnchor] = useState(today);
@@ -219,6 +220,23 @@ export function PersonalAdminPage() {
   function newRate(employeeId = '') {
     openEditor({ type: 'rate', employeeId, from: today, days: Array(7).fill(undefined), inherit:false });
   }
+  function editRate(rate: StaffRate) {
+    if (rate.history_locked !== false) return;
+    openEditor({type:'rate',rateId:rate.id,employeeId:rate.employee_id??'',from:rate.effective_from,days:STAFF_DAYS.map((_,i)=>rate.inherit_general?undefined:staffRateDay(rate,i+1,dashboard)),inherit:Boolean(rate.inherit_general)});
+  }
+  function editSpecialRate(rate: StaffSpecialRate) {
+    if (rate.history_locked !== false) return;
+    openEditor({type:'special',rateId:rate.id,employeeId:rate.employee_id??'',day:rate.work_date,reason:rate.reason,mode:rate.mode,value:Number(rate.value)});
+  }
+  function rateActions(rate: StaffRate | StaffSpecialRate, special: boolean) {
+    const locked = rate.history_locked !== false;
+    const reason = locked ? 'Historial protegido. No se puede modificar ni eliminar.' : undefined;
+    return <div className="flex items-center justify-end gap-1.5">
+      <button type="button" className={actionClass} disabled={busy||refreshing||locked} title={reason??'Editar tarifa'} aria-label="Editar tarifa" onClick={()=>requestNavigation(()=>special?editSpecialRate(rate as StaffSpecialRate):editRate(rate as StaffRate))}><Pencil size={14}/></button>
+      <button type="button" className={actionClass+' !text-red-700'} disabled={busy||refreshing||locked} title={reason??'Eliminar tarifa'} aria-label="Eliminar tarifa" onClick={()=>requestNavigation(()=>setRateToDelete({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General'}))}><Trash2 size={14}/></button>
+      {locked ? <span className="text-[10px] text-neutral-500">Protegida</span>:null}
+    </div>;
+  }
   function newPayroll(employeeId = '') {
     openEditor({ type: 'payroll', employeeId, from, to, notes: '' });
   }
@@ -285,10 +303,10 @@ export function PersonalAdminPage() {
       switch (draft.type) {
         case 'rate':
           if (!draft.from || (!draft.inherit && (draft.days.length!==7 || draft.days.some(v=>v===undefined||!Number.isFinite(v)||v<0)))) throw Error('Completá la vigencia y las siete tarifas.');
-          return addStaffDailyRate(draft.employeeId||null,draft.from,draft.days,draft.inherit);
+          return draft.rateId ? changeStaffDailyRate(draft.rateId,draft.from,draft.days,draft.inherit) : addStaffDailyRate(draft.employeeId||null,draft.from,draft.days,draft.inherit);
         case 'special':
           if(!draft.day||draft.reason.trim().length<2||draft.value===undefined||!Number.isFinite(draft.value)||draft.value<0||(draft.mode==='multiplier'&&draft.value<=0)) throw Error('Completá fecha, motivo e importe válido.');
-          return addStaffSpecialRate(draft.employeeId||null,draft.day,draft.reason,draft.mode,draft.value);
+          return draft.rateId ? changeStaffSpecialRate(draft.rateId,draft.day,draft.reason,draft.mode,draft.value) : addStaffSpecialRate(draft.employeeId||null,draft.day,draft.reason,draft.mode,draft.value);
         case 'attendance':
           if (!draft.employeeId || !draft.day) throw Error('Seleccioná empleado y fecha.');
           if (draft.day > argentinaDay()) throw Error('No se puede registrar una asistencia posterior a hoy.');
@@ -324,12 +342,14 @@ export function PersonalAdminPage() {
     {id:'date',title:'Vigente desde',value:r=>r.effective_from,render:r=>dayLabel(r.effective_from)},
     ...STAFF_DAYS.map((day,index):StaffColumn<StaffRate>=>({id:'d'+index,title:day.slice(0,3),numeric:true,value:r=>r.inherit_general?null:staffRateDay(r,index+1,dashboard),render:r=>r.inherit_general?'—':money(staffRateDay(r,index+1,dashboard))})),
     {id:'status',title:'Estado',value:r=>r.effective_from>today?'Programada':dashboard.rates.some(x=>x.employee_id===r.employee_id&&x.effective_from>r.effective_from&&x.effective_from<=today)?'Histórica':'Vigente',render:r=>r.inherit_general?'Hereda general':r.effective_from>today?'Programada':dashboard.rates.some(x=>x.employee_id===r.employee_id&&x.effective_from>r.effective_from&&x.effective_from<=today)?'Histórica':'Vigente'},
+    {id:'action',title:'Acciones',render:r=>rateActions(r,false)},
   ];
   const specialColumns:StaffColumn<StaffSpecialRate>[]=[
     {id:'date',title:'Fecha',value:r=>r.work_date,render:r=>dayLabel(r.work_date)},
     {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?nameFor(r.employee_id):'General'},
     {id:'reason',title:'Motivo',value:r=>r.reason,render:r=>r.reason},
     {id:'value',title:'Excepción',value:r=>r.value,render:r=>r.mode==='fixed'?money(r.value):r.mode==='percent'?'+'+r.value+'%':'×'+r.value},
+    {id:'action',title:'Acciones',render:r=>rateActions(r,true)},
   ];
   const employeeColumns: StaffColumn<StaffEmployee>[] = [
     { id: 'name', title: 'Empleado', value: (row) => row.full_name,
@@ -565,6 +585,9 @@ export function PersonalAdminPage() {
 
       <p className="text-[11px] text-neutral-500">Versión de desarrollo: las tarifas aplican por jornada completa y día de semana. Feriados especiales, horarios parciales y automatizaciones no están habilitados.</p>
 
+      <ConfirmDialog open={Boolean(rateToDelete)} theme="light" tone="danger" title="Eliminar tarifa" confirmLabel="Eliminar" isLoading={busy}
+        description={rateToDelete ? `Se eliminará la tarifa de ${rateToDelete.label}. Solo se permite si no tiene historial protegido. Esta acción no se puede deshacer.` : ''}
+        onCancel={()=>{if(!busy)setRateToDelete(null);}} onConfirm={async()=>{const item=rateToDelete;if(!item)return;await runAction(async()=>{await deleteStaffRate(item.id,item.special);setRateToDelete(null);},'Tarifa eliminada correctamente.');}}/>
       <AttendanceSaveConfirmModal open={confirmOperation==='week'}
         changes={weeklyChangeList} nameFor={nameFor} busy={busy}
         onConfirm={()=>void confirmChanges()}

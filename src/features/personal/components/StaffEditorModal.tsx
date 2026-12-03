@@ -16,8 +16,8 @@ import { formatCurrency } from '@/shared/utils/format.utils';
 type AmountChoice = { amountMode?: StaffAmountMode; percent?: number };
 
 export type StaffEditor =
-  | { type: 'rate'; employeeId: string; from: string; days: (number|undefined)[]; inherit: boolean }
-  | { type:'special'; employeeId:string; day:string; reason:string; mode:StaffSpecialRate['mode']; value:number|undefined }
+  | { type: 'rate'; rateId?: string; employeeId: string; from: string; days: (number|undefined)[]; inherit: boolean }
+  | { type:'special'; rateId?: string; employeeId:string; day:string; reason:string; mode:StaffSpecialRate['mode']; value:number|undefined }
   | { type: 'attendance'; employeeId: string; day: string; kind: StaffAttendanceKind; notes: string; reason: string; previouslyApproved: boolean; locked: boolean }
   | { type: 'payroll'; employeeId: string; from: string; to: string; notes: string }
   | ({ type: 'payment'; employeeId: string; payrollId: string | null; amount: number | undefined; day: string; notes: string; requestKey: string } & AmountChoice)
@@ -95,8 +95,8 @@ export function StaffEditorModal({
   const applyAvailable = draft.type==='apply' ? getUnallocatedAdvance(draft.advanceId,dashboard) : 0;
   const applyAmount = draft.type==='apply' ? amountLimit??0 : 0;
   const title = {
-    rate: 'Nueva tarifa',
-    special: 'Nueva fecha especial',
+    rate: draft.type === 'rate' && draft.rateId ? 'Editar tarifa' : 'Nueva tarifa',
+    special: draft.type === 'special' && draft.rateId ? 'Editar fecha especial' : 'Nueva fecha especial',
     attendance: 'Registrar asistencia',
     payroll: 'Generar liquidación',
     payment: draft.type === 'payment' && draft.payrollId ? 'Registrar pago' : 'Registrar anticipo',
@@ -124,7 +124,7 @@ export function StaffEditorModal({
       <form id="staff-editor" onSubmit={(event) => { event.preventDefault(); onSave(); }} className="space-y-4">
         {draft.type === 'rate' ? (
           <>
-            <Field label="Aplicar a"><Select variant="light" value={draft.employeeId||'all'} options={[{value:'all',label:'Todo el personal'},...employees]} disabled={busy} onValueChange={value=>onChange({...draft,employeeId:value==='all'?'':value,inherit:false})}/></Field>
+            <Field label="Aplicar a"><Select variant="light" value={draft.employeeId||'all'} options={[{value:'all',label:'Todo el personal'},...employees]} disabled={busy || Boolean(draft.rateId)} onValueChange={value=>onChange({...draft,employeeId:value==='all'?'':value,inherit:false})}/></Field>
             <Field label="Vigente desde"><DatePickerField ariaLabel="Vigente desde" value={draft.from} onChange={from=>onChange({...draft,from})}/></Field>
             {draft.employeeId ? <Field label="Tipo de tarifa"><Select variant="light" value={draft.inherit?'general':'individual'} options={[{value:'individual',label:'Tarifa particular'},{value:'general',label:'Volver a tarifa general'}]} onValueChange={value=>onChange({...draft,inherit:value==='general'})}/></Field>:null}
             {!draft.inherit ? <>
@@ -137,7 +137,7 @@ export function StaffEditorModal({
           </>
         ):null}
         {draft.type==='special' ? <>
-          <Field label="Aplicar a"><Select variant="light" value={draft.employeeId||'all'} options={[{value:'all',label:'Todo el personal'},...employees]} onValueChange={value=>onChange({...draft,employeeId:value==='all'?'':value})}/></Field>
+          <Field label="Aplicar a"><Select variant="light" value={draft.employeeId||'all'} options={[{value:'all',label:'Todo el personal'},...employees]} disabled={busy || Boolean(draft.rateId)} onValueChange={value=>onChange({...draft,employeeId:value==='all'?'':value})}/></Field>
           <Field label="Fecha"><DatePickerField ariaLabel="Fecha especial" value={draft.day} onChange={day=>onChange({...draft,day})}/></Field>
           <Field label="Motivo"><Input value={draft.reason} maxLength={200} onChange={e=>onChange({...draft,reason:e.target.value})} placeholder="Ej.: Navidad" className={controlClass}/></Field>
           <Field label="Modalidad"><Select variant="light" value={draft.mode} options={[{value:'multiplier',label:'Multiplicador'},{value:'percent',label:'Adicional porcentual'},{value:'fixed',label:'Importe fijo'}]} onValueChange={value=>onChange({...draft,mode:value as StaffSpecialRate['mode'],value:undefined})}/></Field>
