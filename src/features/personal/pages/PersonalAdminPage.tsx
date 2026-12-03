@@ -91,8 +91,11 @@ export function PersonalAdminPage() {
   const [pendingError,setPendingError] = useState(false);
   const [pendingLoading,setPendingLoading] = useState(true);
   const requestKey = `${from}:${to}:${weekAnchor}:${revision}`;
-  const refreshing = loading || loadedKey !== requestKey;
+  const [failedKey,setFailedKey] = useState('');
+  const loadFailed = failedKey === requestKey;
+  const refreshing = loading || (!loadFailed && loadedKey !== requestKey);
   const initialLoading = !loadedKey && refreshing;
+  const dataUnavailable = refreshing || loadFailed;
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const [error, setError] = useState('');
@@ -133,9 +136,11 @@ export function PersonalAdminPage() {
       setDashboard(result);
       setEmployeeFilter(current => current === 'all' || result.employees.some(employee => employee.id === current && employee.active) ? current : 'all');
       setLoadedKey(requestKey);
+      setFailedKey('');
       setError('');
     }).catch((caught: unknown) => {
       if (!active) return;
+      setFailedKey(requestKey);
       setError(caught instanceof Error ? caught.message : 'No se pudieron cargar los datos del personal.');
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -174,7 +179,7 @@ export function PersonalAdminPage() {
   const refresh = () => setRevision((value) => value + 1);
   const discardAndRefresh = () => requestNavigation(() => { setWeeklyDraft({}); setEditor(null); refresh(); });
   async function runAction(task: () => Promise<unknown>, success: string) {
-    if (actionInFlight.current || refreshing) return false;
+    if (actionInFlight.current || dataUnavailable) return false;
     actionInFlight.current = true;
     setBusy(true);
     try {
@@ -240,9 +245,9 @@ export function PersonalAdminPage() {
     const locked = fixed || rate.history_locked !== false;
     const reason = fixed ? 'Tarifa fijada. No se puede modificar ni eliminar.' : locked ? 'Historial protegido. No se puede modificar ni eliminar.' : undefined;
     return <div className="flex flex-wrap items-center justify-end gap-1.5">
-      <button type="button" className={actionClass} disabled={busy||refreshing||fixed} title={fixed?'Tarifa fijada':'Fijar tarifa'} aria-label={fixed?'Tarifa fijada':'Fijar tarifa'} onClick={()=>requestNavigation(()=>setRateToFix({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General',date:'work_date' in rate?rate.work_date:rate.effective_from}))}><Lock size={14}/>{fixed?'Fijada':'Fijar'}</button>
-      <button type="button" className={actionClass} disabled={busy||refreshing||locked} title={reason??'Editar tarifa'} aria-label="Editar tarifa" onClick={()=>requestNavigation(()=>special?editSpecialRate(rate as StaffSpecialRate):editRate(rate as StaffRate))}><Pencil size={14}/></button>
-      <button type="button" className={actionClass+' !text-red-700'} disabled={busy||refreshing||locked} title={reason??'Eliminar tarifa'} aria-label="Eliminar tarifa" onClick={()=>requestNavigation(()=>setRateToDelete({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General'}))}><Trash2 size={14}/></button>
+      <button type="button" className={actionClass} disabled={busy||dataUnavailable||fixed} title={fixed?'Tarifa fijada':'Fijar tarifa'} aria-label={fixed?'Tarifa fijada':'Fijar tarifa'} onClick={()=>requestNavigation(()=>setRateToFix({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General',date:'work_date' in rate?rate.work_date:rate.effective_from}))}><Lock size={14}/>{fixed?'Fijada':'Fijar'}</button>
+      <button type="button" className={actionClass} disabled={busy||dataUnavailable||locked} title={reason??'Editar tarifa'} aria-label="Editar tarifa" onClick={()=>requestNavigation(()=>special?editSpecialRate(rate as StaffSpecialRate):editRate(rate as StaffRate))}><Pencil size={14}/></button>
+      <button type="button" className={actionClass+' !text-red-700'} disabled={busy||dataUnavailable||locked} title={reason??'Eliminar tarifa'} aria-label="Eliminar tarifa" onClick={()=>requestNavigation(()=>setRateToDelete({id:rate.id,special,label:rate.employee_id?nameFor(rate.employee_id):'General'}))}><Trash2 size={14}/></button>
       {!fixed && locked ? <span className="text-[10px] text-neutral-500">Protegida</span>:null}
     </div>;
   }
@@ -272,7 +277,7 @@ export function PersonalAdminPage() {
   });
   async function confirmChanges() {
     const operation = confirmOperation;
-    if (actionInFlight.current || refreshing) return;
+    if (actionInFlight.current || dataUnavailable) return;
     if (operation === 'week') {
       const changes = weeklyEntries();
       if (!changes.length) return;
@@ -411,7 +416,7 @@ export function PersonalAdminPage() {
       render: (row) => row.reversed_at ? 'Revertido' :
         row.payment_kind === 'advance' ? 'Disponible ' + money(getUnallocatedAdvance(row.id, dashboard)) : 'Registrado' },
     { id: 'action', title: 'Acción', render: (row) => row.reversed_at ? '—' :
-      <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || refreshing} onClick={() =>
+      <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || dataUnavailable} onClick={() =>
         openEditor({ type: 'reverse', kind: 'payment', id: row.id, reason: '' })}><RotateCcw size={13}/>Revertir</Button> },
   ];
 
@@ -429,7 +434,7 @@ export function PersonalAdminPage() {
     { id: 'status', title: 'Estado', value: (row) => row.reversed_at ? 'reversed' : 'active',
       render: (row) => row.reversed_at ? 'Revertido' : 'Aplicado' },
     { id: 'action', title: 'Acción', render: (row) => row.reversed_at ? '—' :
-      <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || refreshing} onClick={() =>
+      <Button type="button" variant="secondary" size="sm" className={staffButtonSecondary} disabled={busy || dataUnavailable} onClick={() =>
         openEditor({ type: 'reverse', kind: 'allocation', id: row.id, reason: '' })}><RotateCcw size={13}/>Revertir</Button> },
   ];
 
@@ -512,26 +517,26 @@ export function PersonalAdminPage() {
       </div> : null}
 
       {initialLoading ? <TableLoading/> : null}
-      <div className={tab === 'employees' && !initialLoading ? '' : 'hidden'}>
+      <div className={tab === 'employees' && !initialLoading && !loadFailed ? '' : 'hidden'}>
         <StaffTable loading={refreshing} rows={displayedEmployees} columns={employeeColumns} getId={rowId}
           initialSort="name" emptyMessage="No hay empleados activos que coincidan con los filtros."/>
       </div>
-      <div className={tab === 'rates' && !initialLoading ? 'space-y-4' : 'hidden'}>
+      <div className={tab === 'rates' && !initialLoading && !loadFailed ? 'space-y-4' : 'hidden'}>
         <div className="flex flex-wrap justify-between gap-3">
           <div role="group" aria-label="Tipos de tarifa" className={staffTabListClass}>
             {([['general','General'],['individual','Particulares'],['special','Fechas especiales'],['history','Historial']] as const).map(([id,label])=><button key={id} type="button" aria-pressed={rateView===id} className={staffTabClass(rateView===id)} onClick={()=>setRateView(id)}>{label}</button>)}
           </div>
-          <Button type="button" variant="dark" className={staffButtonPrimary} disabled={busy||refreshing} onClick={()=>rateView==='special'?openEditor({type:'special',employeeId:'',day:today,reason:'',mode:'multiplier',value:2}):newRate(rateView==='individual'?(employeeFilter==='all'?dashboard.employees.find(e=>e.active)?.id??'':employeeFilter):'')}><Plus size={14}/> {rateView==='special'?'Fecha especial':'Nueva tarifa'}</Button>
+          <Button type="button" variant="dark" className={staffButtonPrimary} disabled={busy||dataUnavailable} onClick={()=>rateView==='special'?openEditor({type:'special',employeeId:'',day:today,reason:'',mode:'multiplier',value:2}):newRate(rateView==='individual'?(employeeFilter==='all'?dashboard.employees.find(e=>e.active)?.id??'':employeeFilter):'')}><Plus size={14}/> {rateView==='special'?'Fecha especial':'Nueva tarifa'}</Button>
         </div>
         {rateView==='special'?<StaffTable rows={(dashboard.special_rates??[]).filter(r=>!r.employee_id||eligible(r.employee_id))} columns={specialColumns} getId={rowId} loading={refreshing} initialSort="date"/>:
           <StaffTable rows={dashboard.rates.filter(r=>(rateView==='history'||(rateView==='general'?!r.employee_id:!!r.employee_id))&&(!r.employee_id||eligible(r.employee_id)))} columns={rateColumns} getId={rowId} loading={refreshing} initialSort="date"/>}
       </div>
-      <div className={tab === 'attendance' && !initialLoading ? '' : 'hidden'}>
+      <div className={tab === 'attendance' && !initialLoading && !loadFailed ? '' : 'hidden'}>
         <WeeklyAttendanceGrid employees={displayedEmployees}
           rateContext={dashboard} attendance={dashboard.attendance} lines={dashboard.lines} payrolls={dashboard.payrolls}
           today={today} weekAnchor={weekAnchor}
           onWeekChange={date=>setWeekAnchor(date)}
-          draft={weeklyDraft} onDraft={setWeeklyDraft} busy={busy || refreshing} loading={refreshing}
+          draft={weeklyDraft} onDraft={setWeeklyDraft} busy={busy || dataUnavailable} loading={refreshing}
           historicalPending={historicalPending} pendingUnavailable={pendingLoading || pendingError}
           onSave={()=>setConfirmOperation('week')}
           onApproveAll={ids=>{setApprovalIds(ids);setConfirmOperation('approve');}}
@@ -549,15 +554,15 @@ export function PersonalAdminPage() {
           }}
           onCorrect={row=>requestNavigation(()=>{setWeeklyDraft({});editAttendance(row);})}/>
       </div>
-      <div className={tab === 'payrolls' && !initialLoading ? 'space-y-4' : 'hidden'}>
+      <div className={tab === 'payrolls' && !initialLoading && !loadFailed ? 'space-y-4' : 'hidden'}>
         <PayrollBatchReview data={dashboard} from={from} to={to}
-          onFrom={setFrom} onTo={setTo} today={today} busy={busy || refreshing} loading={refreshing}
+          onFrom={setFrom} onTo={setTo} today={today} busy={busy || dataUnavailable} loading={refreshing}
           employees={displayedEmployees.map(e=>e.id)}
           onBatch={ids=>{setBatchIds(ids);setConfirmOperation('batch');}}/>
         <StaffTable loading={refreshing} rows={displayedPayrolls} columns={payrollColumns} getId={rowId}
           initialSort="period" emptyMessage="Todavía no hay liquidaciones. Primero aprobá asistencias."/>
       </div>
-      <div className={tab === 'payments' && !initialLoading ? 'space-y-4' : 'hidden'}>
+      <div className={tab === 'payments' && !initialLoading && !loadFailed ? 'space-y-4' : 'hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label="Filtros de movimientos de pagos" className={staffTabListClass}>
             {([
