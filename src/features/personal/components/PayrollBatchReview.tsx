@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AlertCircle, Check } from 'lucide-react';
+import { StaffEmployeeName } from './StaffEmployeeName';
 import { Button } from '@/shared/components/ui/Button';
 import { DatePickerField } from '@/shared/components/ui/DatePickerField';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
@@ -108,7 +109,7 @@ export function PayrollBatchReview({
                   checked={row.ready && selected.includes(row.id)}
                   onChange={value=>setSelected(old=>value?[...old,row.id]:old.filter(id=>id!==row.id))}/>
               </td>
-              <td className="px-3 py-3 font-medium text-neutral-900">{row.name}</td>
+              <td className="px-3 py-3 font-medium text-neutral-900"><StaffEmployeeName name={row.name}/></td>
               <td className="px-3 py-3 text-right tabular-nums">{row.days}</td>
               <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(row.gross)}</td>
               <td className="px-4 py-3">

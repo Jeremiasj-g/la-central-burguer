@@ -2,6 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, RotateCcw } from 'lucide-react';
+import { StaffEmployeeName } from './StaffEmployeeName';
 import { Button } from '@/shared/components/ui/Button';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { StaffCheckbox } from './StaffCheckbox';
@@ -168,8 +169,7 @@ export function WeeklyAttendanceGrid({
               return <Fragment key={employee.id}>
                 <tr className={'border-b border-neutral-100 transition-colors duration-200 hover:bg-neutral-100 motion-reduce:transition-none ' + (index % 2 === 0 ? 'bg-white' : 'bg-[#F3F4F6]')}>
                   <th scope="row" className="px-4 py-3 text-left font-medium text-neutral-900 sm:px-5">
-                    {employee.full_name}
-                    {!employee.active ? <span className="block text-[10px] font-normal text-neutral-400">Inactivo</span> : null}
+                    <StaffEmployeeName name={employee.full_name}/>
                   </th>
                   {week.map(({day,name}) => {
                     const value = getState(employee,day);

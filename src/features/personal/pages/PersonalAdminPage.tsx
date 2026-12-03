@@ -18,6 +18,7 @@ import {
 } from '../services/staff-payroll.service';
 import { StaffEditorModal, type StaffEditor } from '../components/StaffEditorModal';
 import { StaffTable, type StaffColumn } from '../components/StaffTable';
+import { StaffEmployeeName } from '../components/StaffEmployeeName';
 import { WeeklyAttendanceGrid, attendanceWeek, type AttendanceDraft } from '../components/WeeklyAttendanceGrid';
 import { PayrollBatchReview } from '../components/PayrollBatchReview';
 import { PayrollReceiptModal } from '../components/PayrollReceiptModal';
@@ -130,6 +131,7 @@ export function PersonalAdminPage() {
     request.then((result) => {
       if (!active) return;
       setDashboard(result);
+      setEmployeeFilter(current => current === 'all' || result.employees.some(employee => employee.id === current && employee.active) ? current : 'all');
       setLoadedKey(requestKey);
       setError('');
     }).catch((caught: unknown) => {
@@ -151,11 +153,13 @@ export function PersonalAdminPage() {
   const employeesById = useMemo(() => new Map(dashboard.employees.map((employee) => [employee.id, employee])), [dashboard]);
   const latestRates = useMemo(()=>new Map(dashboard.employees.map(e=>[e.id,effectiveStaffRate(dashboard.rates,e.id,today)])),[dashboard,today]);
   const nameFor = (employeeId: string) => employeesById.get(employeeId)?.full_name ?? 'Empleado';
+  const activeEmployees = useMemo(() => dashboard.employees.filter(employee => employee.active), [dashboard.employees]);
   const eligible = (employeeId: string) =>
-    (employeeFilter === 'all' || employeeFilter === employeeId)
+    employeesById.get(employeeId)?.active === true
+    && (employeeFilter === 'all' || employeeFilter === employeeId)
     && nameFor(employeeId).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
       .includes(search.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim());
-  const displayedEmployees = dashboard.employees.filter((employee) => eligible(employee.id));
+  const displayedEmployees = activeEmployees.filter((employee) => eligible(employee.id));
   const displayedPayrolls = dashboard.payrolls.filter((item) => eligible(item.employee_id));
   const displayedPayments = dashboard.payments.filter((item) => eligible(item.employee_id)
     && (paymentView === 'all' || item.payment_kind === paymentView));
@@ -341,7 +345,7 @@ export function PersonalAdminPage() {
   }
 
   const rateColumns:StaffColumn<StaffRate>[]=[
-    {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?nameFor(r.employee_id):'General'},
+    {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?<StaffEmployeeName name={nameFor(r.employee_id)}/>: 'General'},
     {id:'date',title:'Vigente desde',value:r=>r.effective_from,render:r=>dayLabel(r.effective_from)},
     ...STAFF_DAYS.map((day,index):StaffColumn<StaffRate>=>({id:'d'+index,title:day.slice(0,3),numeric:true,value:r=>r.inherit_general?null:staffRateDay(r,index+1,dashboard),render:r=>r.inherit_general?'—':money(staffRateDay(r,index+1,dashboard))})),
     {id:'status',title:'Estado',value:r=>r.effective_from>today?'Programada':dashboard.rates.some(x=>x.employee_id===r.employee_id&&x.effective_from>r.effective_from&&x.effective_from<=today)?'Histórica':'Vigente',render:r=>r.inherit_general?'Hereda general':r.effective_from>today?'Programada':dashboard.rates.some(x=>x.employee_id===r.employee_id&&x.effective_from>r.effective_from&&x.effective_from<=today)?'Histórica':'Vigente'},
@@ -349,14 +353,14 @@ export function PersonalAdminPage() {
   ];
   const specialColumns:StaffColumn<StaffSpecialRate>[]=[
     {id:'date',title:'Fecha',value:r=>r.work_date,render:r=>dayLabel(r.work_date)},
-    {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?nameFor(r.employee_id):'General'},
+    {id:'scope',title:'Alcance',value:r=>r.employee_id?nameFor(r.employee_id):'General',render:r=>r.employee_id?<StaffEmployeeName name={nameFor(r.employee_id)}/>: 'General'},
     {id:'reason',title:'Motivo',value:r=>r.reason,render:r=>r.reason},
     {id:'value',title:'Excepción',value:r=>r.value,render:r=>r.mode==='fixed'?money(r.value):r.mode==='percent'?'+'+r.value+'%':'×'+r.value},
     {id:'action',title:'Acciones',render:r=>rateActions(r,true)},
   ];
   const employeeColumns: StaffColumn<StaffEmployee>[] = [
     { id: 'name', title: 'Empleado', value: (row) => row.full_name,
-      render: (row) => <span className="font-medium text-neutral-900">{row.full_name}</span> },
+      render: (row) => <StaffEmployeeName name={row.full_name}/> },
     { id: 'active', title: 'Estado', value: (row) => row.active ? 1 : 0,
       render: (row) => <span className={'rounded-full px-2 py-1 text-[11px] ' +
         (row.active ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-500')}>
@@ -370,7 +374,7 @@ export function PersonalAdminPage() {
   const payrollColumns: StaffColumn<StaffPayroll>[] = [
     { id: 'period', title: 'Período', value: (row) => row.period_from,
       render: (row) => dayLabel(row.period_from) + ' – ' + dayLabel(row.period_to) },
-    { id: 'employee', title: 'Empleado', value: (row) => nameFor(row.employee_id), render: (row) => nameFor(row.employee_id) },
+    { id: 'employee', title: 'Empleado', value: (row) => nameFor(row.employee_id), render: (row) => <StaffEmployeeName name={nameFor(row.employee_id)}/> },
     { id: 'gross', title: 'Devengado', numeric: true, value: (row) => getPayrollBalance(row.id, dashboard).gross,
       render: (row) => money(getPayrollBalance(row.id, dashboard).gross) },
     { id: 'paid', title: 'Pagado / anticipos', numeric: true, value: (row) => {
@@ -397,7 +401,7 @@ export function PersonalAdminPage() {
 
   const paymentColumns: StaffColumn<StaffPayment>[] = [
     { id: 'date', title: 'Fecha', value: (row) => row.paid_on, render: (row) => dayLabel(row.paid_on) },
-    { id: 'employee', title: 'Empleado', value: (row) => nameFor(row.employee_id), render: (row) => nameFor(row.employee_id) },
+    { id: 'employee', title: 'Empleado', value: (row) => nameFor(row.employee_id), render: (row) => <StaffEmployeeName name={nameFor(row.employee_id)}/> },
     { id: 'type', title: 'Tipo', value: (row) => row.payment_kind,
       render: (row) => row.payment_kind === 'advance' ? 'Anticipo' : 'Pago de liquidación' },
     { id: 'amount', title: 'Importe', numeric: true, value: (row) => Number(row.amount),
@@ -413,7 +417,7 @@ export function PersonalAdminPage() {
   const allocationColumns: StaffColumn<StaffAdvanceAllocation>[] = [
     { id: 'employee', title: 'Empleado', value: (row) =>
       nameFor(dashboard.payrolls.find((p) => p.id === row.payroll_id)?.employee_id ?? ''),
-      render: (row) => nameFor(dashboard.payrolls.find((p) => p.id === row.payroll_id)?.employee_id ?? '') },
+      render: (row) => <StaffEmployeeName name={nameFor(dashboard.payrolls.find((p) => p.id === row.payroll_id)?.employee_id ?? '')}/> },
     { id: 'period', title: 'Liquidación', value: (row) => dashboard.payrolls.find((p) => p.id === row.payroll_id)?.period_from ?? '',
       render: (row) => {
         const p = dashboard.payrolls.find((item) => item.id === row.payroll_id);
@@ -430,7 +434,7 @@ export function PersonalAdminPage() {
 
   const weeklyChangeList = weeklyEntries();
 
-  const pendingApproval = pendingHistory.length;
+  const pendingApproval = pendingHistory.filter(item => employeesById.get(item.employee_id)?.active === true).length;
   const historicalPending = pendingHistory.filter(item=>eligible(item.employee_id)
     && item.work_date < attendanceWeek(weekAnchor)[0].day);
   const pendingBalance = dashboard.payrolls.reduce((total, row) => total + getPayrollBalance(row.id, dashboard).pending, 0);
@@ -449,7 +453,7 @@ export function PersonalAdminPage() {
 
       <div className="grid grid-cols-2 gap-3 border-b border-neutral-200 pb-4 sm:grid-cols-4">
         {([
-          ['Empleados activos', dashboard.employees.filter((row) => row.active).length.toString()],
+          ['Empleados activos', activeEmployees.length.toString()],
           ['Pendientes de aprobar', pendingLoading ? '…' : pendingError ? 'No disponible' : pendingApproval.toString()],
           ['Saldo a pagar', money(pendingBalance)],
           ['Anticipos disponibles', money(unallocated)],
@@ -481,7 +485,7 @@ export function PersonalAdminPage() {
           <div className="min-w-[180px] flex-1 sm:max-w-[270px]">
             <span className="mb-1 block text-[11px] text-neutral-500">Personal</span>
             <Select aria-label="Filtrar personal" variant="light" value={employeeFilter}
-              options={[{ value: 'all', label: 'Todos los empleados' }, ...dashboard.employees.map((e) => ({ value: e.id, label: e.full_name }))]}
+              options={[{ value: 'all', label: 'Todos los empleados' }, ...activeEmployees.map((e) => ({ value: e.id, label: e.full_name }))]}
               onValueChange={setEmployeeFilter} className="!rounded-[11px]"/>
           </div>
         </div>
@@ -509,7 +513,7 @@ export function PersonalAdminPage() {
       {initialLoading ? <TableLoading/> : null}
       <div className={tab === 'employees' && !initialLoading ? '' : 'hidden'}>
         <StaffTable loading={refreshing} rows={displayedEmployees} columns={employeeColumns} getId={rowId}
-          initialSort="name" emptyMessage="No hay usuarios con rol Personal. Asigná ese rol desde Usuarios para comenzar."/>
+          initialSort="name" emptyMessage="No hay empleados activos que coincidan con los filtros."/>
       </div>
       <div className={tab === 'rates' && !initialLoading ? 'space-y-4' : 'hidden'}>
         <div className="flex flex-wrap justify-between gap-3">
