@@ -36,19 +36,25 @@ describe('Clientes / autenticación opcional',()=>{
   assert.equal(authCalls[0][1].provider,'google');
   assert.equal(authCalls[0][1].options.redirectTo,'http://localhost:3000/mi-cuenta');
  });
- test('el acceso público no ofrece correo ni contraseña como métodos',()=>{
+ test('el acceso público ofrece Google y credenciales para cuentas existentes',()=>{
   const dialog=fs.readFileSync('src/features/clientes/components/CustomerAuthModal.tsx','utf8');
   const page=fs.readFileSync('src/features/clientes/pages/CustomerAccountPage.tsx','utf8');
-  assert.match(dialog,/¡Registrate para obtener más beneficios!/);
+  assert.match(dialog,/title="Iniciar sesión"/);
+  assert.match(dialog,/signInCustomerWithPassword\(email,password\)/);
+  assert.match(dialog,/PasswordInput/);
   assert.match(dialog,/Continuar con Google/);
   assert.match(dialog,/Continuar como invitado/);
-  assert.doesNotMatch(dialog,/signUpCustomer|signInCustomer\(|PasswordInput|Recuperar contraseña|resetCustomerPassword/);
+  assert.doesNotMatch(dialog,/signUpCustomer|Recuperar contraseña|resetCustomerPassword/);
   assert.doesNotMatch(page,/updateCustomerPassword|updateCustomerEmail|Cambiar contraseña|Cambiar correo/);
  });
- test('se conserva OAuth como único método público de acceso',()=>{
+ test('se conservan OAuth y acceso por contraseña, sin alta pública',async()=>{
   const source=fs.readFileSync('src/features/clientes/services/customer-account.service.ts','utf8');
   assert.match(source,/signInWithOAuth/);
-  assert.doesNotMatch(source,/signUp\(|signInWithPassword\(|resetPasswordForEmail\(/);
+  assert.match(source,/signInWithPassword\(/);
+  assert.doesNotMatch(source,/signUp\(|resetPasswordForEmail\(/);
+  authCalls.length=0;
+  await service.signInCustomerWithPassword(' CLIENTE@example.com ','test-password');
+  assert.deepEqual(authCalls[0],['password',{email:'cliente@example.com',password:'test-password'}]);
  });
 });
 describe('Clientes / perfil independiente del checkout',()=>{
@@ -207,7 +213,7 @@ describe('Clientes / identidad Google y controles públicos consistentes',()=>{
   assert.match(avatar,/googleusercontent\.com/);
   assert.match(avatar,/rounded-full/);
   assert.match(avatar,/onError=\{\(\)=>setFailed\(true\)\}/);
-  assert.match(page,/<CustomerGoogleAvatar user=\{user\}/);
+  assert.match(page,/<CustomerGoogleAvatar user=\{displayUser\}/);
  });
  test('modal de Google respeta el tema público y nunca fuerza modo oscuro',()=>{
   const modal=fs.readFileSync('src/features/clientes/components/CustomerAuthModal.tsx','utf8');
@@ -215,7 +221,7 @@ describe('Clientes / identidad Google y controles públicos consistentes',()=>{
   assert.match(modal,/theme=\{theme\}/);
   assert.match(modal,/text-neutral-600/);
   assert.doesNotMatch(modal,/theme="dark"/);
-  assert.match(modal,/¡Registrate para obtener más beneficios!/);
+  assert.match(modal,/title="Iniciar sesión"/);
  });
  test('header público usa carta ilustrada y controles móviles de 40px uniformes',()=>{
   const header=fs.readFileSync('src/shared/components/layout/PublicHeader.tsx','utf8');
@@ -277,7 +283,8 @@ describe('Clientes / cierre de sesión sin pantalla intermedia',()=>{
    assert.match(logout,/router\.replace\('\/'\)/);
    assert.match(logout,/logoutFallbackRef\.current=window\.setTimeout/);
    assert.doesNotMatch(logout,/setLogoutOpen\(false\)|setAccount\(null\)|setDraft\(null\)|setOrders\(\[\]\)/);
-   assert.match(page,/displayUser=user \?\? \(signingOut \? lastSessionUserRef\.current : null\)/);
+   assert.match(page,/displayUser=user \?\? \(signingOut \? logoutUser : null\)/);
+   assert.match(logout,/if\(user\)setLogoutUser\(user\)/);
    assert.match(page,/!user&&!signingOut/);
    assert.match(page,/isLoading=\{signingOut\}/);
  });

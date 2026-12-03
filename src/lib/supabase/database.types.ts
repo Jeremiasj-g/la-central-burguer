@@ -26,6 +26,11 @@ type TableDefinition<Row, Insert, Update> = {
 export interface Database {
   public: {
     Tables: {
+      staff_attendance: TableDefinition<
+        { id:string; employee_id:string; work_date:string; attendance_kind:'present'|'absent'; approval_status:'pending'|'approved'; notes:string|null; rate_id:string|null; special_rate_id:string|null; amount_snapshot:number|null; approved_by:string|null; approved_at:string|null; created_at:string; updated_at:string },
+        never,
+        never
+      >;
       customer_accounts: TableDefinition<
         {user_id:string;full_name:string;phone:string;address:string;created_at:string;updated_at:string},
         {user_id:string;full_name?:string;phone?:string;address?:string;created_at?:string;updated_at?:string},
