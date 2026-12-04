@@ -45,7 +45,7 @@ export function AccessManagementPage() {
   const [userQuery, setUserQuery] = useState('');
   const [roleQuery, setRoleQuery] = useState('');
   const query = tab === 'users' ? userQuery : roleQuery;
-  const [statusFilter, setStatusFilter] = useState<AccessUserStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<AccessUserStatus | 'all'>('active');
   const [roleFilter, setRoleFilter] = useState('all');
   const [sort, setSort] = useState<UserSort>({ key: 'name', direction: 'asc' });
   function sortBy(key: UserSortKey) {
@@ -198,7 +198,7 @@ export function AccessManagementPage() {
               <div className="min-w-[145px] flex-1 sm:max-w-[190px]"><Select variant="light" className="!h-10 !rounded-[11px] !text-[13px] !font-normal !shadow-none" aria-label="Filtrar estado" value={statusFilter} onValueChange={(value) => { setStatusFilter(value as AccessUserStatus | 'all'); setUserPage(1); }} options={[{value:'all',label:'Todos los estados'},{value:'active',label:'Activos'},{value:'pending_activation',label:'Pendientes'},{value:'inactive',label:'Inactivos'},{value:'archived',label:'Archivados'}]} /></div>
               <div className="min-w-[145px] flex-1 sm:max-w-[190px]"><Select variant="light" className="!h-10 !rounded-[11px] !text-[13px] !font-normal !shadow-none" aria-label="Filtrar rol" value={roleFilter} onValueChange={(value) => { setRoleFilter(value); setUserPage(1); }} options={[{value:'all',label:'Todos los roles'},...data.roles.map((role) => ({value:role.id,label:role.name}))]} /></div>
               {userViewMode === 'grid' ? <div className="min-w-[170px] flex-1 sm:max-w-[220px]"><Select variant="light" className="!h-10 !rounded-[11px] !text-[13px] !font-normal !shadow-none" aria-label="Orden de usuarios" value={sort.key + ':' + sort.direction} onValueChange={(value) => { const [key,direction] = value.split(':'); setSort({key:key as UserSortKey,direction:direction as UserSort['direction']}); setUserPage(1); }} options={userColumns.flatMap(column => [{value:column.key+':asc',label:column.label+' ↑'},{value:column.key+':desc',label:column.label+' ↓'}])}/></div> : null}
-              {(userQuery || statusFilter !== 'all' || roleFilter !== 'all') ? <button type="button" className="h-10 px-2 text-[12px] text-neutral-600 hover:text-central-ember focus-visible:outline-2 focus-visible:outline-central-orange" onClick={() => {setUserQuery('');setStatusFilter('all');setRoleFilter('all');setUserPage(1);}}>Limpiar filtros</button> : null}
+              {(userQuery || statusFilter !== 'active' || roleFilter !== 'all') ? <button type="button" className="h-10 px-2 text-[12px] text-neutral-600 hover:text-central-ember focus-visible:outline-2 focus-visible:outline-central-orange" onClick={() => {setUserQuery('');setStatusFilter('active');setRoleFilter('all');setUserPage(1);}}>Limpiar filtros</button> : null}
             </> : null}
           </div>
 
@@ -206,7 +206,7 @@ export function AccessManagementPage() {
             <section className="min-w-0 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900">Cuentas de usuario</h2>
+                  <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900">Cuentas internas</h2>
                   <p className="mt-1 text-[12px] text-neutral-500">{users.length} de {data.users.length} usuarios</p>
                 </div>
                 <div role="group" aria-label="Cambiar vista de usuarios" className="inline-grid grid-cols-2 rounded-[11px] bg-[#efeff1] p-1">
