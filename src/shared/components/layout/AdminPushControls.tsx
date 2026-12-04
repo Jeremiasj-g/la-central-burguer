@@ -1,5 +1,7 @@
 'use client';
 
+import { adminSidebarActionClass, adminSidebarIconClass } from './admin-sidebar.styles';
+
 import { BellRing, CheckCircle2, LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
@@ -67,11 +69,11 @@ export function AdminPushControls() {
       onClick={() => void handleClick()}
       disabled={busy || status === 'checking'}
       title={enabled ? 'Enviar una notificación de prueba' : 'Activar avisos de pedidos nuevos'}
-      className="flex min-h-10 w-full items-center gap-3 rounded-[11px] px-3 py-2 text-left text-[13px] font-medium text-white/65 transition-[background-color,color] duration-200 hover:bg-white/10 hover:text-white disabled:cursor-default disabled:opacity-60"
+      className={adminSidebarActionClass}
     >
-      <span className="grid h-7 w-7 place-items-center rounded-[9px] bg-white/[.07]">
+      <span className={adminSidebarIconClass}>
         {busy || status === 'checking'
-          ? <LoaderCircle size={16} className="animate-spin" />
+          ? <LoaderCircle size={16} className="motion-safe:animate-spin" />
           : enabled ? <CheckCircle2 size={16} className="text-emerald-400" />
           : <BellRing size={16} strokeWidth={1.8} className="text-central-orange"/>}
       </span>
