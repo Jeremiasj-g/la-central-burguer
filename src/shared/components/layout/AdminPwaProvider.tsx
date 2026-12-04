@@ -1,5 +1,7 @@
 'use client';
 
+import { adminSidebarActionClass, adminSidebarIconClass } from './admin-sidebar.styles';
+
 import { Download, CheckCircle2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'react-toastify';
@@ -105,9 +107,9 @@ export function AdminInstallButton() {
       onClick={() => void pwa.install()}
       disabled={pwa.installed || pwa.installing}
       title={pwa.installed ? 'Panel instalado' : 'Instalar La Central Admin'}
-      className="flex min-h-10 w-full items-center gap-3 rounded-[11px] px-3 py-2 text-left text-[13px] font-medium text-white/65 transition-[background-color,color] duration-200 hover:bg-white/10 hover:text-white disabled:cursor-default disabled:opacity-60"
+      className={adminSidebarActionClass}
     >
-      <span className="grid h-7 w-7 place-items-center rounded-[9px] bg-white/[.07]">
+      <span className={adminSidebarIconClass}>
         {pwa.installed ? <CheckCircle2 size={16} className="text-emerald-400" /> : <Download size={16} strokeWidth={1.8}/>}
       </span>
       {pwa.installed ? 'Panel instalado' : pwa.installing ? 'Preparando instalación…' : 'Instalar panel'}
