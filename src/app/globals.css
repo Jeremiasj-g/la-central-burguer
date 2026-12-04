@@ -460,53 +460,15 @@ select {
 }
 
 
-/* Independent fixed layers: backdrop below, fully opaque drawer above. */
-.lcb-side-drawer-overlay {
-  isolation: isolate;
-  visibility: hidden;
-  transition: visibility 0s linear 200ms;
-}
-.lcb-side-drawer-overlay[data-state="open"] {
-  visibility: visible;
-  transition-delay: 0s;
-}
-.lcb-side-drawer-backdrop {
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  padding: 0;
-  background-color: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  transition: background-color 200ms ease-in;
-}
-.lcb-side-drawer-panel {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 264px;
-  max-width: 85vw;
-  background: #191b20;
-  transition: transform 200ms cubic-bezier(.4,0,.8,.3);
-}
-.lcb-side-drawer-overlay[data-state="open"] .lcb-side-drawer-backdrop {
-  background-color: rgb(0 0 0 / .65);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  transition-timing-function: ease-out;
-}
-.lcb-side-drawer-overlay[data-state="open"] .lcb-side-drawer-panel {
-  transition-timing-function: cubic-bezier(.2,.7,.2,1);
-}
+/* The mobile navigation is a separate body portal, not a page or modal card. */
+.lcb-side-drawer-overlay { isolation: isolate; }
 @media (prefers-reduced-motion: reduce) {
   .lcb-side-drawer-overlay,
-  .lcb-side-drawer-backdrop,
+  .lcb-side-drawer-overlay > button,
   .lcb-side-drawer-panel { transition: none !important; }
+}
+@media (min-width: 1024px) {
+  .lcb-side-drawer-overlay { display: none !important; }
 }
 
 /* Notificaciones del navbar: entrada y salida suaves, idénticas al resto de overlays. */

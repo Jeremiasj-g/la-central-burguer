@@ -203,13 +203,13 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
 
       {typeof document !== 'undefined' && createPortal(
         <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen}
-          className="admin-scope lcb-side-drawer-overlay fixed inset-0 z-[70] lg:hidden"
-          style={{pointerEvents: mobileOpen ? 'auto' : 'none'}}>
+          className="lcb-side-drawer-overlay lg:hidden"
+          style={{position:'fixed',inset:0,zIndex:70,overflow:'hidden',pointerEvents:mobileOpen?'auto':'none',visibility:mobileOpen?'visible':'hidden',transition:mobileOpen?'visibility 0s':'visibility 0s linear 200ms'}}>
           <button type="button" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMobileOpen(false)}
-            className="lcb-side-drawer-backdrop" />
+            style={{position:'absolute',inset:0,width:'100%',height:'100%',zIndex:0,padding:0,border:0,backgroundColor:mobileOpen?'rgba(0,0,0,.65)':'transparent',backdropFilter:mobileOpen?'blur(6px)':'none',transition:'background-color 200ms ease-out'}} />
           <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración"
             className="lcb-side-drawer-panel"
-            style={{transform: mobileOpen ? 'translate3d(0,0,0)' : 'translate3d(-100%,0,0)'}}>
+            style={{position:'absolute',top:0,bottom:0,left:0,width:'264px',maxWidth:'85vw',height:'100%',zIndex:1,background:'#191b20',borderRadius:0,fontFamily:'var(--lcb-admin-font-family)',transform:mobileOpen?'translateX(0)':'translateX(-100%)',transition:mobileOpen?'transform 200ms cubic-bezier(.2,.7,.2,1)':'transform 200ms cubic-bezier(.4,0,.8,.3)'}}>
             {renderSidebar(true)}
           </div>
         </div>,
