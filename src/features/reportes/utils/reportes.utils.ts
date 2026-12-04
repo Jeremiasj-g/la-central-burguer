@@ -24,6 +24,7 @@ export function formatNumber(value: number) {
 }
 
 export function formatOrderSource(source: string) {
+  if(source==='pedidosya')return 'PedidosYa';
   if (source === 'admin') return 'Venta mostrador';
   if (source === 'import') return 'Importado';
   return 'Web';
@@ -160,7 +161,7 @@ function orderGroupDescriptor(
   }
 
   if (groupBy === 'payment') {
-    return { key: payment, label: payment === 'combinado' ? 'Combinado' : payment === 'transferencia' ? 'Transferencia' : 'Efectivo' };
+    return { key: payment, label: payment === 'pedidosya' ? 'PedidosYa' : payment === 'combinado' ? 'Combinado' : payment === 'transferencia' ? 'Transferencia' : 'Efectivo' };
   }
 
   if (groupBy === 'source') {

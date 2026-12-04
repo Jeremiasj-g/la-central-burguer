@@ -340,7 +340,7 @@ function buildSheets(
     cliente: order.customerName,
     telefono: order.customerPhone,
     entrega: order.deliveryMethod === 'delivery' ? 'Delivery' : 'Retiro local',
-    pago: order.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo',
+    pago: order.paymentMethod === 'pedidosya' ? 'PedidosYa' : order.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo',
     estado: order.status,
     subtotal: order.subtotal,
     delivery: order.deliveryCost,

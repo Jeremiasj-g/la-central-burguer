@@ -38,8 +38,8 @@ export interface Order {
   deliveryRouteVia?: string;
   deliveryRouteQuotedAt?: string;
   deliveryMapsUrl?: string;
-  paymentMethod: Exclude<PaymentMethodType, 'combinado'>;
-  paymentPreference?: PaymentMethodType;
+  paymentMethod: Exclude<PaymentMethodType, 'combinado'> | 'pedidosya';
+  paymentPreference?: PaymentMethodType | 'pedidosya';
   paymentPlan?: { transfer: number; cash: number };
   items: OrderItem[];
   subtotal: number;

@@ -42,6 +42,7 @@ const PAYMENT_OPTIONS = [
   { value: 'efectivo', label: 'Efectivo' },
   { value: 'transferencia', label: 'Transferencia' },
   { value: 'combinado', label: 'Combinado' },
+  { value: 'pedidosya', label: 'PedidosYa' },
 ] as const;
 
 const DELIVERY_OPTIONS = [
@@ -55,6 +56,7 @@ const SOURCE_OPTIONS = [
   { value: 'web', label: 'Web' },
   { value: 'admin', label: 'Venta mostrador' },
   { value: 'import', label: 'Importado' },
+  { value: 'pedidosya', label: 'PedidosYa' },
 ] as const;
 
 const compactSelect = '!h-9 !rounded-[11px] !border-neutral-200/80 !bg-[#f8f8f9] !px-2.5 !text-[12px] !font-medium !shadow-none';
