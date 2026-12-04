@@ -164,7 +164,6 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
                       active ? 'bg-white/[.08] text-white font-semibold' : 'text-white/70 hover:bg-white/[.05] hover:text-white',
                     )}
                   >
-                    {active ? <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-central-orange"/> : null}
                     <span className={cn(adminSidebarIconClass, active ? 'text-central-orange' : 'text-white/65')}>
                       <Icon size={17} strokeWidth={1.75} />
                     </span>
