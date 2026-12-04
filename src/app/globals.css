@@ -461,12 +461,22 @@ select {
 
 
 /* Animaciones de la navegación móvil de administración. */
-.lcb-admin-mobile-overlay[data-state="open"] {
-  animation: lcb-overlay-enter 200ms ease-out both;
+/* Keep the panel opaque while it slides; the backdrop is a separate layer. */
+.lcb-admin-mobile-overlay {
+  background: transparent;
 }
 
-.lcb-admin-mobile-overlay[data-state="closed"] {
-  animation: lcb-overlay-exit 200ms ease-in both;
+.lcb-admin-mobile-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / .60);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.lcb-admin-mobile-panel {
+  position: relative;
 }
 
 .lcb-admin-mobile-overlay[data-state="open"] .lcb-admin-mobile-panel {
@@ -478,13 +488,13 @@ select {
 }
 
 @keyframes lcb-admin-nav-in {
-  from { transform: translateX(-18px); opacity: .65; }
-  to { transform: translateX(0); opacity: 1; }
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
 }
 
 @keyframes lcb-admin-nav-out {
-  from { transform: translateX(0); opacity: 1; }
-  to { transform: translateX(-18px); opacity: .65; }
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
 }
 
 @media (prefers-reduced-motion: reduce) {

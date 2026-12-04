@@ -139,7 +139,7 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      <nav aria-label="Navegación administrativa" className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4">
+      <nav aria-label="Navegación administrativa" className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pt-4 pb-12">
         {ADMIN_NAV_GROUPS.map((group) => (
           <div key={group.label} className="mb-4 last:mb-0">
             <p className="mb-1.5 px-3 text-[11px] font-medium text-white/55">
@@ -181,7 +181,9 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
         ))}
       </nav>
 
-      <div className="shrink-0 border-t border-white/[.08] px-3 py-3">
+      <div className="relative z-10 shrink-0 bg-[#191b20] px-3 py-3">
+        {/* The scroll edge fades into the fixed actions without blocking navigation. */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-[#191b20] via-[#191b20]/65 to-transparent backdrop-blur-[6px] [mask-image:linear-gradient(to_top,black_0%,transparent_100%)]" />
         <AdminInstallButton />
         <AdminPushControls />
         <button
@@ -201,7 +203,7 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
       <div className="fixed inset-y-0 left-0 z-40 hidden w-[250px] lg:block">{renderSidebar()}</div>
 
       {mobileMounted ? (
-        <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn("lcb-admin-mobile-overlay fixed inset-0 z-50 bg-black/60 lg:hidden", !mobileOpen && "pointer-events-none")} onClick={() => setMobileOpen(false)}>
+        <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn("lcb-admin-mobile-overlay fixed inset-0 z-50 lg:hidden", !mobileOpen && "pointer-events-none")} onClick={() => setMobileOpen(false)}>
           <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración" className="lcb-admin-mobile-panel h-full w-[min(290px,86vw)]" onClick={(event) => event.stopPropagation()}>{renderSidebar(true)}</div>
         </div>
       ) : null}
