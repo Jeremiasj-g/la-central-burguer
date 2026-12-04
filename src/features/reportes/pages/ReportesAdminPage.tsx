@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
+  Banknote,
+  ArrowLeftRight,
   BarChart3,
   ArrowUpRight,
   CircleDollarSign,
@@ -133,9 +135,11 @@ function FinancialOverview({
   );
 }
 
+const metricStripClass = 'grid min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/80 bg-white shadow-[0_8px_30px_-24px_rgba(20,20,20,.35)]';
+
 function MetricCard({ label, value, detail, icon: Icon, formatter }: {
   label: string;
-  value: number;
+  value: number | null;
   detail: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
   formatter: (value: number) => string;
@@ -147,7 +151,7 @@ function MetricCard({ label, value, detail, icon: Icon, formatter }: {
         <p className="min-w-0 text-[11px] font-medium leading-4 text-neutral-500">{label}</p>
       </div>
       <p className="mt-3 break-words text-[clamp(1.25rem,1.8vw,1.7rem)] font-semibold leading-tight tracking-[-.045em] text-neutral-900 [font-variant-numeric:tabular-nums]">
-        <AnimatedValue value={value} formatter={formatter} duration={200} />
+        {value === null ? '—' : <AnimatedValue value={value} formatter={formatter} duration={200} />}
       </p>
       <p className="mt-1 text-[11px] leading-4 text-neutral-400">{detail}</p>
     </article>
@@ -377,7 +381,7 @@ export function ReportesAdminPage() {
           : 'Preparando información…'}
       </div>
 
-      <section aria-label="Indicadores del período" className="mt-5 grid min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+      <section aria-label="Indicadores del período" className={metricStripClass+' mt-5 lg:grid-cols-3 2xl:grid-cols-6'}>
         <MetricCard label="Pedidos válidos" value={summary.validOrders} detail={`${formatNumber(summary.totalOrders)} seleccionados`} icon={ShoppingBag} formatter={formatNumber} />
         <MetricCard label="Ticket promedio" value={summary.averageTicket} detail="Por pedido válido" icon={ReceiptText} formatter={formatCurrency} />
         <MetricCard label="Unidades vendidas" value={summary.unitsSold} detail="Productos vendidos" icon={PackageCheck} formatter={formatNumber} />
@@ -386,24 +390,15 @@ export function ReportesAdminPage() {
         <MetricCard label="Cancelaciones" value={summary.cancelledOrders} detail={`${(summary.cancellationRate * 100).toFixed(1)}% de los pedidos`} icon={Ban} formatter={formatNumber} />
       </section>
 
-      <section aria-label="Cobros confirmados" className="mt-6 border-t border-neutral-200 pt-5">
+      <section aria-label="Cobros confirmados" className="mt-6">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <h2 className="text-[17px] font-semibold tracking-tight text-neutral-900">Cobros efectivamente registrados</h2>
           <span className="text-[11px] text-neutral-500">Por fecha del cobro o reintegro, no del pedido</span>
         </div>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="border-b border-neutral-100 py-3">
-            <p className="text-xs text-neutral-500">Efectivo confirmado</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums text-neutral-900">{collections ? formatCurrency(collections.cash) : '—'}</p>
-          </div>
-          <div className="border-b border-neutral-100 py-3">
-            <p className="text-xs text-neutral-500">Transferencias confirmadas</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums text-neutral-900">{collections ? formatCurrency(collections.transfer) : '—'}</p>
-          </div>
-          <div className="border-b border-neutral-100 py-3">
-            <p className="text-xs text-neutral-500">Cobros netos registrados</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums text-neutral-900">{collections ? formatCurrency(collections.total) : '—'}</p>
-          </div>
+        <div className={metricStripClass+' mt-3 lg:grid-cols-3'}>
+          <MetricCard label="Efectivo confirmado" value={collections?.cash ?? null} detail="Movimientos verificados" icon={Banknote} formatter={formatCurrency} />
+          <MetricCard label="Transferencias confirmadas" value={collections?.transfer ?? null} detail="Movimientos verificados" icon={ArrowLeftRight} formatter={formatCurrency} />
+          <MetricCard label="Cobros netos registrados" value={collections?.total ?? null} detail="Cobros menos reintegros y correcciones" icon={WalletCards} formatter={formatCurrency} />
         </div>
         <p className="mt-2 text-[11px] leading-5 text-neutral-400">Solo movimientos verificados: {collections ? `${collections.payments} cobros, ${collections.refunds} reintegros y ${collections.reversals} correcciones` : 'cargando…'}. No se consideran cobrados automáticamente los pedidos históricos.</p>
       </section>
