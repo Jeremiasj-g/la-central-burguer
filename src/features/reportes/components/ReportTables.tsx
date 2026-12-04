@@ -1,14 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { BadgePercent, Layers3, List } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, ArrowDownUp, BadgePercent, Layers3, List } from 'lucide-react';
 import Skeleton from 'react-loading-skeleton';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
-import type { ReportDataset, ReportFilters, ReportGroupBy, ReportGroupRow, ReportOrder } from '../types/reporte.types';
+import type { ReportDataset, ReportFilters, ReportGroupBy, ReportGroupRow, ReportOrder, ReportDetailSort, ReportDetailColumn, ReportTableView } from '../types/reporte.types';
+import { ReportSortableHeader } from './ReportSortableHeader';
 import { PromotionReport } from './PromotionReport';
-import { summarizePromotionSales } from '../utils/report-promotions.utils';
+import { REPORT_TABLE_REGION_CLASS, REPORT_TABLE_SURFACE_CLASS, REPORT_TABLE_HEADER_CLASS, REPORT_TABLE_ROW_CLASS } from './report-table-layout';
 import {
+  reportPaymentLabel,
+  reportDeliveryLabel,
   formatCurrency,
   formatNumber,
   formatOrderSource,
@@ -17,6 +21,12 @@ import {
 } from '../utils/reportes.utils';
 
 interface ReportTablesProps {
+  view:ReportTableView;
+  onViewChange:(view:ReportTableView)=>void;
+  detailSort:ReportDetailSort;
+  onDetailSort:(column:ReportDetailColumn)=>void;
+  detailError:string|null;
+  onRetryDetail:()=>void;
   groups: ReportGroupRow[];
   dataset: ReportDataset;
   filters: ReportFilters;
@@ -26,10 +36,10 @@ interface ReportTablesProps {
   detailTotal: number;
   detailPage: number;
   detailLoading: boolean;
+  isLoading?: boolean;
   onDetailPageChange: (page: number) => void;
 }
 
-const VIEW_TRANSITION_MS = 220;
 const ROWS_PER_PAGE = 10;
 
 function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
@@ -39,7 +49,7 @@ function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
   return (
     <div role="status" aria-live="polite" className={minWidth}>
       <span className="sr-only">Actualizando información del reporte…</span>
-      <div className="grid gap-6 border-b border-neutral-100 bg-neutral-50 px-5 py-3" style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}>
+      <div className="grid gap-6 border-b border-b-[#D1D5DB] bg-neutral-50 px-5 py-3" style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}>
         {Array.from({ length: columnCount }, (_, index) => (
           <Skeleton key={`header-${index}`} height={10} width={index === 0 ? '72%' : '58%'} duration={0.65} />
         ))}
@@ -58,6 +68,7 @@ function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
 }
 
 export function ReportTables({
+  view,onViewChange,detailSort,onDetailSort,detailError,onRetryDetail,
   groups,
   dataset,
   filters,
@@ -67,48 +78,54 @@ export function ReportTables({
   detailTotal,
   detailPage,
   detailLoading,
+  isLoading=false,
   onDetailPageChange,
 }: ReportTablesProps) {
-  const [view, setView] = useState<'consolidated' | 'promotions' | 'detail'>('consolidated');
-  const [isTransitioning, setIsTransitioning] = useState(false);
   const [consolidatedPage, setConsolidatedPage] = useState(1);
-  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sortKey, setSortKey] = useState<'label' | 'orders' | 'cancelledOrders' | 'units' | 'revenue' | 'averageTicket' | 'share' | null>(null);
+  const [sortDescending, setSortDescending] = useState(true);
+  const sortedGroups = useMemo(() => {
+    if (!sortKey) return groups;
+    return [...groups].sort((left, right) => {
+      const result = sortKey === 'label'
+        ? (['day','week','month'].includes(groupBy)?left.key.localeCompare(right.key):left.label.localeCompare(right.label, 'es-AR', { numeric: true }))
+        : left[sortKey] - right[sortKey];
+      return (sortDescending ? -result : result) || left.label.localeCompare(right.label, 'es-AR');
+    });
+  }, [groups, sortKey, sortDescending,groupBy]);
+  const toggleSort = (key: NonNullable<typeof sortKey>) => {
+    if (key === sortKey) setSortDescending(value => !value);
+    else { setSortKey(key); setSortDescending(key !== 'label'); }
+    setConsolidatedPage(1);
+  };
+  const sortableHeader = (label: string, key: NonNullable<typeof sortKey>, align: 'left' | 'right' = 'right') => (
+    <th scope="col" aria-sort={sortKey === key ? (sortDescending ? 'descending' : 'ascending') : 'none'}
+      className={align === 'left' ? 'border-b border-b-[#D1D5DB] px-4 py-3 text-left' : 'border-b border-b-[#D1D5DB] px-4 py-3 text-right'}>
+      <button type="button" onClick={() => toggleSort(key)}
+        className={'inline-flex items-center gap-1.5 font-semibold hover:text-central-orange focus-visible:outline-2 focus-visible:outline-central-orange ' + (align === 'right' ? 'justify-end' : '')}>
+        {label}{sortKey===key?(sortDescending?<ArrowDown size={12}/>:<ArrowUp size={12}/>):<ArrowDownUp size={12} className="text-neutral-400"/>}
+      </button>
+    </th>
+  );
   const groupOptions = (Object.entries(REPORT_GROUP_LABELS) as [ReportGroupBy, string][]).map(([value, label]) => ({ value, label: `Agrupar por ${label.toLocaleLowerCase('es-AR')}` }));
-
-  const offers = useMemo(() => summarizePromotionSales(dataset, 'campaign'), [dataset]);
-  const campaignOffers = useMemo(() => summarizePromotionSales(dataset, 'campaign', 'campaign'), [dataset]);
 
   const paginatedGroups = useMemo(() => {
     const start = (consolidatedPage - 1) * ROWS_PER_PAGE;
-    return groups.slice(start, start + ROWS_PER_PAGE);
-  }, [groups, consolidatedPage]);
-
-  useEffect(() => () => {
-    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-  }, []);
+    return sortedGroups.slice(start, start + ROWS_PER_PAGE);
+  }, [sortedGroups, consolidatedPage]);
 
   useEffect(() => {
     setConsolidatedPage(1);
   }, [groups, groupBy]);
 
-  function beginContentTransition(update: () => void) {
-    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-    setIsTransitioning(true);
-    update();
-    transitionTimerRef.current = setTimeout(() => {
-      setIsTransitioning(false);
-      transitionTimerRef.current = null;
-    }, VIEW_TRANSITION_MS);
-  }
-
   function handleViewChange(nextView: 'consolidated' | 'promotions' | 'detail') {
     if (nextView === view) return;
-    beginContentTransition(() => setView(nextView));
+    onViewChange(nextView);
   }
 
   function handleGroupChange(nextGroup: ReportGroupBy) {
     if (nextGroup === groupBy) return;
-    beginContentTransition(() => onGroupByChange(nextGroup));
+    onGroupByChange(nextGroup);
   }
 
   const pagination = view === 'consolidated'
@@ -116,115 +133,92 @@ export function ReportTables({
     : { page: detailPage, totalItems: detailTotal, onPageChange: onDetailPageChange };
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft">
-      <div className="flex min-w-0 flex-col gap-3 border-b border-neutral-100 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+    <section className="min-w-0">
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="min-w-0">
-          <h3 className="break-words text-[15px] font-semibold tracking-tight text-neutral-900">Explorar movimientos</h3>
-          <p className="mt-1 break-words text-[11px] leading-5 text-neutral-500">Agrupados o individuales · 10 registros por página</p>
+          <h3 className="break-words text-[20px] font-semibold tracking-[-.035em] text-neutral-950">Explorar movimientos</h3>
         </div>
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <div className="grid w-full grid-cols-3 rounded-[11px] bg-[#efeff1] p-1 sm:inline-flex sm:w-auto sm:flex-none">
-            <button type="button" aria-pressed={view === 'consolidated'} onClick={() => handleViewChange('consolidated')} className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12px] font-semibold transition-colors ${view === 'consolidated' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-900'}`}>
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div className={adminTabListClass+' flex-1'}>
+            <button type="button" aria-pressed={view === 'consolidated'} onClick={() => handleViewChange('consolidated')} className={adminTabClass(view==='consolidated')+' inline-flex items-center gap-2'}>
               <Layers3 size={14} className="shrink-0" /> <span>Consolidado</span>
             </button>
-            <button type="button" aria-pressed={view === 'promotions'} onClick={() => handleViewChange('promotions')} className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12px] font-semibold transition-colors ${view === 'promotions' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-900'}`}>
+            <button type="button" aria-pressed={view === 'promotions'} onClick={() => handleViewChange('promotions')} className={adminTabClass(view==='promotions')+' inline-flex items-center gap-2'}>
               <BadgePercent size={14} className="shrink-0" /> <span>Ofertas</span>
             </button>
-            <button type="button" aria-pressed={view === 'detail'} onClick={() => handleViewChange('detail')} className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12px] font-semibold transition-colors ${view === 'detail' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-900'}`}>
+            <button type="button" aria-pressed={view === 'detail'} onClick={() => handleViewChange('detail')} className={adminTabClass(view==='detail')+' inline-flex items-center gap-2'}>
               <List size={14} className="shrink-0" /> <span>Detalle</span>
             </button>
           </div>
 
-          {view === 'consolidated' ? (
-            <div className="w-full sm:w-48 sm:flex-none">
+          <div className={'w-full pb-2 sm:w-48 sm:flex-none '+(view==='consolidated'?'':'invisible')} inert={view!=='consolidated'} aria-hidden={view!=='consolidated'}>
               <Select aria-label="Agrupar reporte" variant="light" value={groupBy} options={groupOptions} onValueChange={(nextGroup) => handleGroupChange(nextGroup as ReportGroupBy)} className="!h-9 !rounded-[10px] !border-neutral-200 !bg-[#f8f8f9] !text-[12px] !font-medium !shadow-none" />
-            </div>
-          ) : null}
+          </div>
         </div>
       </div>
 
-      {view === 'consolidated' ? (
-        <div className="flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-neutral-100 px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-[11px] text-neutral-500">Facturación total en ofertas</p>
-            <p className="mt-1 text-[22px] font-semibold leading-tight tracking-tight tabular-nums text-neutral-900">
-              {formatCurrency(offers.revenue)}
-            </p>
-            <p className="mt-0.5 text-[10px] text-neutral-400">Precio cobrado en cada venta · sin envíos ni cancelaciones</p>
-          </div>
-          <div className="min-w-0">
-            <p className="text-[11px] text-neutral-500">De campañas de descuento</p>
-            <p className="mt-1 text-[19px] font-semibold tabular-nums text-[#b97625]">{formatCurrency(campaignOffers.revenue)}</p>
-          </div>
-          <button type="button" onClick={() => handleViewChange('promotions')}
-            className="ml-auto text-[12px] font-semibold text-neutral-600 underline decoration-neutral-300 underline-offset-4 transition hover:text-neutral-900">
-            Ver desglose de ofertas
-          </button>
-        </div>
-      ) : null}
-      <div className="min-h-[30rem] max-w-full overflow-x-auto overscroll-x-contain sm:min-h-[34rem] xl:min-h-[38rem]">
-        {view === 'promotions' ? (
-          <PromotionReport dataset={dataset} filters={filters} />
-        ) : isTransitioning || (view === 'detail' && detailLoading) ? (
+      <div hidden={view==='promotions'}>
+      <div className={REPORT_TABLE_REGION_CLASS+' '+REPORT_TABLE_SURFACE_CLASS+' mt-4'} aria-busy={isLoading || (view==='detail' && detailLoading)}>
+        {view==='detail'&&detailError?<div role="alert" className="px-5 py-8 text-sm text-neutral-600">No se pudo cargar el detalle. {detailError} <button type="button" onClick={onRetryDetail} className="font-medium text-central-orange underline">Reintentar</button></div>:view === 'promotions' ? null : isLoading || (view === 'detail' && detailLoading) ? (
           <ReportTableSkeleton view={view} />
         ) : (
-          <div className="report-table-enter">
+          <div>
             {view === 'consolidated' ? (
               <table className="w-full min-w-[940px] text-left text-sm">
-                <thead className="bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                <thead className={REPORT_TABLE_HEADER_CLASS}>
                   <tr>
-                    <th className="px-5 py-3">{REPORT_GROUP_LABELS[groupBy]}</th>
-                    <th className="px-4 py-3 text-right">Pedidos</th>
-                    <th className="px-4 py-3 text-right">Cancelados</th>
-                    <th className="px-4 py-3 text-right">Unidades</th>
-                    <th className="px-4 py-3 text-right">Facturación</th>
-                    <th className="px-4 py-3 text-right">Ticket medio</th>
-                    <th className="px-5 py-3 text-right">Participación</th>
+                    {sortableHeader(REPORT_GROUP_LABELS[groupBy], 'label', 'left')}
+                    {sortableHeader('Pedidos', 'orders')}
+                    {sortableHeader('Cancelados', 'cancelledOrders')}
+                    {sortableHeader('Unidades', 'units')}
+                    {sortableHeader('Facturación', 'revenue')}
+                    {sortableHeader('Ticket medio', 'averageTicket')}
+                    {sortableHeader('Participación', 'share')}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {paginatedGroups.map((row) => (
-                    <tr key={row.key} className="transition hover:bg-neutral-50/70">
+                    <tr key={row.key} className={REPORT_TABLE_ROW_CLASS}>
                       <td className="px-5 py-3.5 font-semibold text-central-carbon">{row.label}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.orders)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.cancelledOrders)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.units)}</td>
-                      <td className="px-4 py-3.5 text-right font-semibold text-central-carbon">{formatCurrency(row.revenue)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(row.averageTicket)}</td>
-                      <td className="px-5 py-3.5 text-right font-semibold text-central-orange">{(row.share * 100).toFixed(1)}%</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.orders)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.cancelledOrders)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.units)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums font-semibold text-central-carbon">{formatCurrency(row.revenue)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(row.averageTicket)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-medium text-neutral-700">{(row.share * 100).toFixed(1)}%</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
               <table className="w-full min-w-[1240px] text-left text-sm">
-                <thead className="bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                <thead className={REPORT_TABLE_HEADER_CLASS}>
                   <tr>
-                    <th className="px-5 py-3">Fecha</th>
-                    <th className="px-4 py-3">Pedido</th>
-                    <th className="px-4 py-3">Origen</th>
-                    <th className="px-4 py-3">Cliente</th>
-                    <th className="px-4 py-3">Entrega</th>
-                    <th className="px-4 py-3">Pago</th>
-                    <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3 text-right">Subtotal</th>
-                    <th className="px-4 py-3 text-right">Delivery</th>
-                    <th className="px-5 py-3 text-right">Total</th>
+                    <ReportSortableHeader label="Fecha" column="created_at" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Pedido" column="order_code" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Origen" column="source" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Cliente" column="customer_name" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Entrega" column="delivery_method" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Pago" column="payment_method" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Estado" column="status" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Subtotal" column="subtotal" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)}/>
+                    <ReportSortableHeader label="Delivery" column="delivery_cost" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)}/>
+                    <ReportSortableHeader label="Total" column="total" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)}/>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {detailOrders.map((order) => (
-                    <tr key={order.id} className="transition hover:bg-neutral-50/70">
+                    <tr key={order.id} className={REPORT_TABLE_ROW_CLASS}>
                       <td className="whitespace-nowrap px-5 py-3.5 text-neutral-600">{formatReportDateTime(order.createdAt)}</td>
                       <td className="px-4 py-3.5 font-semibold text-central-orange">{order.orderCode}</td>
                       <td className="px-4 py-3.5"><span className={`rounded-sm px-2 py-1 text-xs font-semibold ${order.source === 'admin' ? 'bg-red-50 text-red-700' : order.source === 'import' ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700'}`}>{formatOrderSource(order.source)}</span></td>
                       <td className="px-4 py-3.5"><p className="font-semibold text-central-carbon">{order.customerName}</p><p className="text-xs text-neutral-500">{order.customerPhone}</p></td>
-                      <td className="px-4 py-3.5 text-neutral-600">{order.deliveryMethod === 'delivery' ? 'Delivery' : 'Retiro local'}</td>
-                      <td className="px-4 py-3.5 text-neutral-600">{order.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo'}</td>
+                      <td className="px-4 py-3.5 text-neutral-600">{reportDeliveryLabel(order)}</td>
+                      <td className="px-4 py-3.5 text-neutral-600">{reportPaymentLabel(order.paymentPreference)}</td>
                       <td className="px-4 py-3.5"><span className={`rounded-sm px-2 py-1 text-xs font-semibold ${order.status === 'cancelado' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{order.status}</span></td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(order.subtotal)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(order.deliveryCost)}</td>
-                      <td className="px-5 py-3.5 text-right font-semibold text-central-carbon">{formatCurrency(order.total)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(order.subtotal)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(order.deliveryCost)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-semibold text-central-carbon">{formatCurrency(order.total)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -232,19 +226,23 @@ export function ReportTables({
             )}
 
             {view === 'consolidated' && !groups.length ? <div className="border-t border-neutral-100 px-5 py-10 text-center text-sm text-neutral-500">No hay datos para el período y filtros seleccionados.</div> : null}
-            {view === 'detail' && !detailOrders.length ? <div className="border-t border-neutral-100 px-5 py-10 text-center text-sm text-neutral-500">No hay datos para el período y filtros seleccionados.</div> : null}
+            {view === 'detail' && !detailError && !detailOrders.length ? <div className="border-t border-neutral-100 px-5 py-10 text-center text-sm text-neutral-500">No hay datos para el período y filtros seleccionados.</div> : null}
           </div>
         )}
       </div>
 
-      {view !== 'promotions' && !isTransitioning && !(view === 'detail' && detailLoading) ? (
+      <div inert={isLoading || (view==='detail' && (detailLoading||Boolean(detailError)))} aria-busy={isLoading || (view==='detail' && detailLoading)}>
         <TablePagination
           page={pagination.page}
           pageSize={ROWS_PER_PAGE}
           totalItems={pagination.totalItems}
           onPageChange={pagination.onPageChange}
         />
-      ) : null}
+      </div>
+      </div>
+      <div hidden={view!=='promotions'}>
+        <PromotionReport dataset={dataset} filters={filters} isLoading={isLoading}/>
+      </div>
     </section>
   );
 }

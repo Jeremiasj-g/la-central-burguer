@@ -12,6 +12,9 @@ export function useReportes(filters: ReportFilters) {
   const [error, setError] = useState<string | null>(null);
   const [lastLoadedAt, setLastLoadedAt] = useState<Date | null>(null);
   const [revision, setRevision] = useState(0);
+  const requestKey=JSON.stringify([filters,revision]);
+  const [loadedKey,setLoadedKey]=useState('');
+  const [failedKey,setFailedKey]=useState('');
 
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
@@ -24,11 +27,13 @@ export function useReportes(filters: ReportFilters) {
       .then((result) => {
         if (!active) return;
         setData(result);
+        setLoadedKey(requestKey);
+        setFailedKey('');
         setLastLoadedAt(new Date());
       })
       .catch((caught: unknown) => {
         if (!active) return;
-        setData(EMPTY_DATASET);
+        setFailedKey(requestKey);
         setError(caught instanceof Error ? caught.message : 'No se pudo generar el reporte.');
       })
       .finally(() => {
@@ -38,7 +43,7 @@ export function useReportes(filters: ReportFilters) {
     return () => {
       active = false;
     };
-  }, [filters, revision]);
+  }, [filters, revision, requestKey]);
 
-  return { data, isLoading, error, lastLoadedAt, refresh };
+  return { data, isLoading: isLoading || (loadedKey!==requestKey && failedKey!==requestKey), error, lastLoadedAt, refresh, isCurrent:loadedKey===requestKey };
 }

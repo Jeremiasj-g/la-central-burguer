@@ -1,35 +1,47 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ArrowDownUp, Info, Search, TrendingDown, TrendingUp } from 'lucide-react';
+import { Info, Search, TrendingDown, TrendingUp } from 'lucide-react';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
+import { ReportSortableHeader, compareReportValues, nextReportSort, type ReportSort } from './ReportSortableHeader';
+import { REPORT_MARGIN_REGION_CLASS, REPORT_TABLE_SURFACE_CLASS, REPORT_TABLE_HEADER_CLASS, REPORT_TABLE_ROW_CLASS } from './report-table-layout';
+import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { cn } from '@/shared/utils/cn';
 import { formatCurrency } from '@/shared/utils/format.utils';
 import type { ProductMarginAnalysis, ProductMarginRow } from '../utils/product-margin.utils';
 
 type MarginFilter = 'all' | 'positive' | 'negative' | 'missing';
-type SortMode = 'margin-desc' | 'margin-asc' | 'sales-desc' | 'units-desc';
 
 function money(value: number) { return formatCurrency(value); }
+const normalizeSearch = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-AR');
 
 export function ProductMarginReport({ analysis, isLoading }: { analysis: ProductMarginAnalysis; isLoading: boolean }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<MarginFilter>('all');
-  const [sort, setSort] = useState<SortMode>('margin-desc');
+  const [sort, setSort] = useState<ReportSort>({key:'margin',descending:true});
+  const onSort=(key:string)=>{setSort(current=>nextReportSort(current,key,key!=='productName'));setPage(1);};
   const [page, setPage] = useState(1);
   const { rows, summary } = analysis;
 
   const filtered = useMemo(() => rows
-    .filter(row => !query.trim() || `${row.productName} ${row.categoryName}`.toLocaleLowerCase('es').includes(query.trim().toLocaleLowerCase('es')))
+    .filter(row => !query.trim() || normalizeSearch(`${row.productName} ${row.categoryName}`).includes(normalizeSearch(query.trim())))
     .filter(row => filter === 'all'
       || (filter === 'missing' && row.missingUnits > 0)
       || (filter === 'positive' && row.knownUnits > 0 && row.margin > 0)
       || (filter === 'negative' && row.knownUnits > 0 && row.margin < 0))
     .sort((a,b) => {
-      const val = sort === 'margin-asc' ? a.margin-b.margin
-        : sort === 'sales-desc' ? b.sales-a.sales
-        : sort === 'units-desc' ? b.units-a.units
-        : b.margin-a.margin;
-      return val || a.productName.localeCompare(b.productName,'es');
+      const value=(row:ProductMarginRow):string|number|null=>{
+        switch(sort.key){
+          case 'productName':return row.productName;
+          case 'units':return row.units;
+          case 'averageSalePrice':return row.averageSalePrice;
+          case 'unitCost':return row.unitCost;
+          case 'sales':return row.sales;
+          case 'cost':return row.knownUnits?row.cost:null;
+          default:return row.knownUnits?row.margin:null;
+        }
+      };
+      return compareReportValues(value(a),value(b),sort.descending)||a.productName.localeCompare(b.productName,'es')||a.key.localeCompare(b.key);
     }), [rows, query, filter, sort]);
   const maxPage = Math.max(1,Math.ceil(filtered.length/12));
   const currentPage = Math.min(page,maxPage);
@@ -64,12 +76,12 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={adminTabListClass}>
           {([
-            ['all','Todos'],['positive','Mayor ganancia'],['negative','Pérdidas'],['missing','Sin costear'],
+            ['all','Todos'],['positive','Margen positivo'],['negative','Pérdidas'],['missing','Sin costear'],
           ] as const).map(([id,label])=>(
             <button key={id} type="button" onClick={()=>{setFilter(id);setPage(1);}} aria-pressed={filter===id}
-              className={cn('min-h-9 rounded-[10px] border px-3 text-[11px] font-medium transition-colors duration-200',filter===id?'border-[#d99536]/50 bg-[#fff5e8] text-[#98611b]':'border-neutral-200 text-neutral-600 hover:bg-neutral-50')}>
+              className={adminTabClass(filter===id)}>
               {label}{id==='negative' && lossCount>0 ? ` (${lossCount})` : ''}
             </button>
           ))}
@@ -79,34 +91,25 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
             <Search size={14} className="shrink-0 text-neutral-400"/>
             <input aria-label="Buscar producto" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} placeholder="Buscar producto" className="min-w-0 w-full bg-transparent text-[12px] text-neutral-900 outline-none placeholder:text-neutral-400" />
           </label>
-          <label className="flex h-9 items-center gap-1 rounded-[10px] border border-neutral-200 bg-white px-2">
-            <ArrowDownUp size={13} className="text-neutral-400"/>
-            <select aria-label="Ordenar margen por producto" value={sort} onChange={e=>{setSort(e.target.value as SortMode);setPage(1);}} className="max-w-[150px] bg-transparent text-[11px] font-medium text-neutral-700 outline-none">
-              <option value="margin-desc">Mayor margen</option>
-              <option value="margin-asc">Menor margen</option>
-              <option value="sales-desc">Más facturación</option>
-              <option value="units-desc">Más unidades</option>
-            </select>
-          </label>
         </div>
       </div>
 
-      <div className="mt-4 min-w-0 overflow-x-auto rounded-[16px] border border-neutral-200/80 bg-white">
+      <div className={REPORT_MARGIN_REGION_CLASS+' mt-4 '+REPORT_TABLE_SURFACE_CLASS} aria-busy={isLoading}>
         <table className="w-full min-w-[780px] border-collapse text-left">
-          <thead className="bg-[#f8f8f9] text-[11px] font-medium text-neutral-500">
+          <thead className={REPORT_TABLE_HEADER_CLASS}>
             <tr>
-              <th className="px-4 py-3 font-medium">Producto</th>
-              <th className="px-3 py-3 text-right font-medium">Unidades</th>
-              <th className="px-3 py-3 text-right font-medium">Precio medio</th>
-              <th className="px-3 py-3 text-right font-medium">Costo/u.</th>
-              <th className="px-3 py-3 text-right font-medium">Ventas</th>
-              <th className="px-3 py-3 text-right font-medium">Costo</th>
-              <th className="px-4 py-3 text-right font-medium">Margen bruto</th>
+              <ReportSortableHeader label="Producto" column="productName" sort={sort} onSort={onSort} align="left"/>
+              <ReportSortableHeader label="Unidades" column="units" sort={sort} onSort={onSort}/>
+              <ReportSortableHeader label="Precio medio" column="averageSalePrice" sort={sort} onSort={onSort}/>
+              <ReportSortableHeader label="Costo/u." column="unitCost" sort={sort} onSort={onSort}/>
+              <ReportSortableHeader label="Ventas" column="sales" sort={sort} onSort={onSort}/>
+              <ReportSortableHeader label="Costo" column="cost" sort={sort} onSort={onSort}/>
+              <ReportSortableHeader label="Margen bruto" column="margin" sort={sort} onSort={onSort}/>
             </tr>
           </thead>
           <tbody>
             {!isLoading && visible.map((row:ProductMarginRow)=>(
-              <tr key={row.key} className="border-t border-neutral-100 text-[12px] text-neutral-700 transition-colors duration-200 hover:bg-[#fafafa]">
+              <tr key={row.key} className={REPORT_TABLE_ROW_CLASS}>
                 <td className="px-4 py-3">
                   <p className="max-w-[260px] truncate font-medium text-neutral-900" title={row.productName}>{row.productName}</p>
                   <p className="mt-0.5 text-[10px] text-neutral-400">{row.missingUnits ? `${row.missingUnits} u. sin costo · ` : ''}{row.categoryName}</p>
@@ -128,19 +131,19 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
               </tr>
             ))}
             {!isLoading && visible.length===0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-[12px] text-neutral-500">No hay productos para estos filtros.</td></tr>}
-            {isLoading && <tr><td colSpan={7} className="px-4 py-12 text-center text-[12px] text-neutral-500">Calculando márgenes…</td></tr>}
+            {isLoading && Array.from({ length: 12 }, (_, index) => (
+              <tr key={index} className="h-[60px] border-t border-neutral-100" aria-hidden="true">
+                {Array.from({ length: 7 }, (_, cell) => (
+                  <td key={cell} className="px-4 py-4">
+                    <div className={'h-3 motion-safe:animate-pulse rounded bg-neutral-100 ' + (cell === 0 ? 'w-3/4' : 'ml-auto w-2/3')} />
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
-      {filtered.length>12 && (
-        <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-neutral-500">
-          <span>{filtered.length} productos · Página {currentPage} de {maxPage}</span>
-          <div className="flex gap-2">
-            <button type="button" disabled={currentPage<=1} onClick={()=>setPage(p=>p-1)} className="rounded-[9px] border border-neutral-200 px-3 py-2 disabled:opacity-40">Anterior</button>
-            <button type="button" disabled={currentPage>=maxPage} onClick={()=>setPage(p=>p+1)} className="rounded-[9px] border border-neutral-200 px-3 py-2 disabled:opacity-40">Siguiente</button>
-          </div>
-        </div>
-      )}
+      <div inert={isLoading} aria-busy={isLoading}><TablePagination page={currentPage} pageSize={12} totalItems={filtered.length} onPageChange={setPage} /></div>
     </section>
   );
 }

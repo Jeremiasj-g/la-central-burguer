@@ -1,7 +1,7 @@
 import type {
   DeliveryMethod,
   OrderStatus,
-  PaymentMethodCode,
+  OrderPaymentMethodCode,
 } from '@/lib/supabase/database.types';
 
 export type ReportDatePreset =
@@ -15,7 +15,7 @@ export type ReportDatePreset =
   | 'custom';
 
 export type ReportStatusFilter = 'valid' | 'all' | 'aceptado' | 'cancelado';
-export type ReportSource = 'web' | 'admin' | 'import';
+export type ReportSource = 'web' | 'admin' | 'import' | 'pedidosya';
 export type ReportSourceFilter = 'all' | ReportSource;
 export type ReportGroupBy = 'day' | 'week' | 'month' | 'category' | 'product' | 'payment' | 'delivery' | 'source';
 
@@ -24,7 +24,7 @@ export interface ReportFilters {
   to: string;
   allTime: boolean;
   status: ReportStatusFilter;
-  paymentMethod: 'all' | PaymentMethodCode | 'combinado';
+  paymentMethod: 'all' | OrderPaymentMethodCode | 'combinado';
   deliveryMethod: 'all' | DeliveryMethod;
   source?: ReportSourceFilter;
   search: string;
@@ -43,8 +43,8 @@ export interface ReportOrder {
   customerLongitude: number | null;
   deliveryDistanceKm: number | null;
   deliveryMapsUrl: string | null;
-  paymentMethod: PaymentMethodCode;
-  paymentPreference: PaymentMethodCode | 'combinado';
+  paymentMethod: OrderPaymentMethodCode;
+  paymentPreference: OrderPaymentMethodCode | 'combinado';
   subtotal: number;
   deliveryCost: number;
   total: number;
@@ -137,3 +137,7 @@ export interface ReportPresetRange {
   from: string;
   to: string;
 }
+
+export type ReportDetailColumn = 'created_at' | 'order_code' | 'source' | 'customer_name' | 'delivery_method' | 'payment_method' | 'status' | 'subtotal' | 'delivery_cost' | 'total';
+export type ReportDetailSort = {column:ReportDetailColumn; descending:boolean};
+export type ReportTableView = 'consolidated' | 'promotions' | 'detail';

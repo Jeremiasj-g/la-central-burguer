@@ -3,7 +3,8 @@ import { requireSupabaseConfigured } from '@/lib/config/env';
 import type { Database, Json, OrderStatus } from '@/lib/supabase/database.types';
 
 export type CounterServiceMode = 'takeaway' | 'dine_in';
-export type CounterPaymentMethod = 'efectivo' | 'transferencia' | 'combinado';
+export type CounterPaymentMethod = 'efectivo' | 'transferencia' | 'combinado' | 'pedidosya';
+export type SalesChannel = 'counter' | 'pedidosya';
 
 type OrderRow = Database['public']['Tables']['orders']['Row'];
 type OrderItemRow = Database['public']['Tables']['order_items']['Row'];
@@ -20,6 +21,7 @@ export interface CreateCounterSaleInput {
   paymentMethod: CounterPaymentMethod;
   transferAmount?: number;
   requestKey?: string;
+  expectedUpdatedAt?: string;
   notes?: string;
   items: CounterSaleItemInput[];
 }
@@ -70,6 +72,18 @@ export interface CounterSalesPage {
 }
 
 const COUNTER_NOTE_PREFIX = 'Venta mostrador ·';
+
+async function savePedidosYaSale(input: CreateCounterSaleInput, orderId?: string): Promise<CounterSaleResult> {
+  if (!input.requestKey) throw new Error('Falta identificar la operación.');
+  const {data,error}=await getSupabaseBrowserClient().rpc('admin_save_pedidosya_sale',{payload:{
+    requestKey:input.requestKey,orderId:orderId??null,expectedUpdatedAt:input.expectedUpdatedAt??null,
+    customerName:input.customerName??'',notes:input.notes??'',
+    items:input.items.map(item=>({productId:item.productId,quantity:item.quantity})),
+  } as Json});
+  if(error) throw new Error(error.message);
+  if(!data || typeof data!=='object' || Array.isArray(data) || !data.orderId || !data.orderCode || !Number.isFinite(Number(data.total))) throw new Error('No se pudo confirmar la venta.');
+  return {orderId:String(data.orderId),orderCode:String(data.orderCode),total:Number(data.total)};
+}
 
 function parseCounterNotes(value: string | null) {
   const lines = (value ?? '').split('\n');
@@ -218,7 +232,7 @@ function mapCounterSale(
   row: Pick<OrderRow, 'id' | 'order_code' | 'customer_name' | 'customer_phone' | 'payment_method' | 'payment_preference' | 'subtotal' | 'total' | 'status' | 'notes' | 'created_at' | 'updated_at'>,
   itemCount: number,
 ): CounterSaleListItem {
-  const parsed = parseCounterNotes(row.notes);
+  const parsed = row.payment_method === 'pedidosya' ? {serviceMode:'takeaway' as const,notes:row.notes??''} : parseCounterNotes(row.notes);
   return {
     id: row.id,
     orderCode: row.order_code,
@@ -240,6 +254,7 @@ export async function createCounterSale(input: CreateCounterSaleInput): Promise<
   requireSupabaseConfigured('registrar una venta de mostrador');
 
   const supabase = getSupabaseBrowserClient();
+  if (input.paymentMethod === 'pedidosya') return savePedidosYaSale(input);
   if (input.paymentMethod === 'combinado') {
     if (process.env.NEXT_PUBLIC_ENABLE_MIXED_PAYMENTS !== 'true') throw new Error('El pago combinado no está habilitado.');
     if (!input.requestKey || !Number.isFinite(input.transferAmount)) throw new Error('Ingresá una transferencia válida.');
@@ -307,9 +322,11 @@ export async function createCounterSale(input: CreateCounterSaleInput): Promise<
 export async function getCounterSales({
   page = 1,
   pageSize = 10,
+  channel = 'counter',
 }: {
   page?: number;
   pageSize?: number;
+  channel?: SalesChannel;
 } = {}): Promise<CounterSalesPage> {
   requireSupabaseConfigured('consultar ventas de mostrador');
 
@@ -319,12 +336,12 @@ export async function getCounterSales({
   const to = from + safePageSize - 1;
   const supabase = getSupabaseBrowserClient();
 
-  const { data, error, count } = await supabase
+  let query = supabase
     .from('orders')
     .select('id,order_code,customer_name,customer_phone,payment_method,payment_preference,subtotal,total,status,notes,created_at,updated_at', { count: 'exact' })
-    .eq('source', 'admin')
-    .like('notes', `${COUNTER_NOTE_PREFIX}%`)
-    .order('created_at', { ascending: false })
+    .eq('source', channel === 'pedidosya' ? 'pedidosya' : 'admin');
+  if(channel==='counter') query=query.like('notes', `${COUNTER_NOTE_PREFIX}%`);
+  const {data,error,count}=await query.order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .range(from, to);
 
@@ -354,17 +371,17 @@ export async function getCounterSales({
   };
 }
 
-export async function getCounterSaleForEdit(orderId: string): Promise<CounterSaleEditData> {
+export async function getCounterSaleForEdit(orderId: string, channel: SalesChannel = 'counter'): Promise<CounterSaleEditData> {
   requireSupabaseConfigured('editar una venta de mostrador');
 
   const supabase = getSupabaseBrowserClient();
-  const { data: order, error: orderError } = await supabase
+  let query = supabase
     .from('orders')
     .select('id,order_code,customer_name,customer_phone,payment_method,payment_preference,subtotal,total,status,notes,created_at,updated_at')
     .eq('id', orderId)
-    .eq('source', 'admin')
-    .like('notes', `${COUNTER_NOTE_PREFIX}%`)
-    .single();
+    .eq('source',channel==='pedidosya'?'pedidosya':'admin');
+  if(channel==='counter') query=query.like('notes', `${COUNTER_NOTE_PREFIX}%`);
+  const {data:order,error:orderError}=await query.single();
 
   if (orderError) throw new Error(orderError.message);
   if (order.status === 'cancelado') throw new Error('Las ventas canceladas no pueden editarse.');
@@ -421,6 +438,7 @@ export async function updateCounterSale(
   input: CreateCounterSaleInput,
 ): Promise<CounterSaleResult> {
   requireSupabaseConfigured('actualizar una venta de mostrador');
+  if (input.paymentMethod === 'pedidosya') return savePedidosYaSale(input,orderId);
   if (input.paymentMethod === 'combinado') throw new Error('No se puede convertir una venta existente a pago combinado.');
 
   const supabase = getSupabaseBrowserClient();
@@ -508,17 +526,17 @@ export async function updateCounterSale(
   };
 }
 
-export async function cancelCounterSale(orderId: string) {
+export async function cancelCounterSale(orderId: string, channel: SalesChannel = 'counter') {
   requireSupabaseConfigured('cancelar una venta de mostrador');
 
   const supabase = getSupabaseBrowserClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from('orders')
     .update({ status: 'cancelado' })
     .eq('id', orderId)
-    .eq('source', 'admin')
-    .like('notes', `${COUNTER_NOTE_PREFIX}%`)
-    .neq('status', 'cancelado')
+    .eq('source',channel==='pedidosya'?'pedidosya':'admin');
+  if(channel==='counter') query=query.like('notes', `${COUNTER_NOTE_PREFIX}%`);
+  const {data,error}=await query.neq('status', 'cancelado')
     .select('id')
     .maybeSingle();
 
