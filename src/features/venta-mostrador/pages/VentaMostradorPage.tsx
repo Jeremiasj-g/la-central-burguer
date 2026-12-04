@@ -333,7 +333,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
   }
 
   return (
-    <div className="counter-wallet min-w-0 pb-8" style={isPedidosYa?{'--color-central-orange':'#EA044E','--color-central-ember':'#C90343'} as React.CSSProperties:undefined}>
+    <div className="counter-wallet min-w-0 pb-8" style={{'--sales-accent':isPedidosYa?'#EA044E':'#D88918'} as React.CSSProperties}>
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-[18px] font-semibold text-neutral-950">{isPedidosYa?'PedidosYa':'Punto de venta'}</h2>
@@ -358,9 +358,9 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
       ) : null}
 
       {editingSale ? (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[13px] border border-central-orange/20 bg-central-orange/10 px-4 py-3 text-neutral-900">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[13px] border border-[color:var(--sales-accent)]/20 bg-[color:var(--sales-accent)]/10 px-4 py-3 text-neutral-900">
           <div className="flex items-center gap-3">
-            <Edit3 size={19} className="shrink-0 text-central-orange" />
+            <Edit3 size={19} className="shrink-0 text-[color:var(--sales-accent)]" />
             <div>
               <p className="text-sm font-semibold">Editando venta · {editingSale.orderCode}</p>
               <p className="mt-0.5 text-xs text-neutral-600">Podés corregir productos, cantidades, cliente, modalidad, pago y observaciones.</p>
@@ -378,7 +378,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                 <h2 className="font-semibold text-central-carbon">Productos</h2>
                 <p className="mt-1 text-xs text-neutral-500">Tocá un producto para agregarlo a la venta.</p>
               </div>
-              <div className="flex h-9 w-full max-w-md items-center gap-2 rounded-[11px] border border-neutral-200/80 bg-[#f7f7f9] px-3 transition-colors duration-200 focus-within:border-central-orange/40 focus-within:bg-white focus-within:ring-2 focus-within:ring-central-orange/10 sm:w-72">
+              <div className="flex h-9 w-full max-w-md items-center gap-2 rounded-[11px] border border-neutral-200/80 bg-[#f7f7f9] px-3 transition-colors duration-200 focus-within:border-[color:var(--sales-accent)]/40 focus-within:bg-white focus-within:ring-2 focus-within:ring-[color:var(--sales-accent)]/10 sm:w-72">
                 <Search size={16} className="text-neutral-400" />
                 <input
                   value={query}
@@ -399,7 +399,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                     onClick={() => setSelectedCategoryId('all')}
                     className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-medium transition duration-200 ${
                       selectedCategoryId === 'all'
-                        ? 'border-central-orange/20 bg-central-orange/10 text-central-orange'
+                        ? 'border-[color:var(--sales-accent)]/20 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]'
                         : 'border-transparent bg-[#f7f7f9] text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
                     }`}
                   >
@@ -416,7 +416,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                         onClick={() => setSelectedCategoryId(category.id)}
                         className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-medium transition duration-200 ${
                           active
-                            ? 'border-central-orange/20 bg-central-orange/10 text-central-orange'
+                            ? 'border-[color:var(--sales-accent)]/20 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]'
                             : 'border-transparent bg-[#f7f7f9] text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900'
                         }`}
                       >
@@ -445,9 +445,9 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                       type="button"
                       onClick={() => addProduct(product)}
                       aria-pressed={isSelected}
-                      className={`group min-w-0 cursor-pointer rounded-[14px] border p-4 text-left transition-all duration-200 active:scale-[.99] ${
+                      className={`group min-w-0 cursor-pointer rounded-[14px] border p-4 text-left transition-all duration-200 active:scale-[.99] ${isPedidosYa?'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EA044E]':''} ${
                         isSelected
-                          ? 'border-central-orange/40 bg-central-orange/5 hover:border-central-orange/70 hover:bg-central-orange/10'
+                          ? 'border-[color:var(--sales-accent)]/40 bg-[color:var(--sales-accent)]/5 hover:border-[color:var(--sales-accent)]/70 hover:bg-[color:var(--sales-accent)]/10'
                           : 'border-neutral-200/70 bg-[#fafafa] hover:border-neutral-300 hover:bg-white'
                       }`}
                     >
@@ -458,8 +458,8 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                         </div>
                         <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-sm transition ${
                           isSelected
-                            ? 'bg-central-orange text-white group-hover:brightness-95'
-                            : 'bg-central-orange/10 text-central-orange group-hover:bg-central-orange group-hover:text-white'
+                            ? 'bg-[color:var(--sales-accent)] text-white group-hover:brightness-95'
+                            : 'bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)] group-hover:bg-[color:var(--sales-accent)] group-hover:text-white'
                         }`}>
                           <Plus size={16} />
                         </span>
@@ -467,7 +467,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                       <div className="mt-3 flex items-end justify-between gap-2">
                         <p className="text-lg font-semibold text-central-carbon">{formatCurrency(product.currentPrice)}</p>
                         {quantity > 0 ? (
-                          <span className="rounded-sm border border-central-orange/20 bg-white/80 px-2 py-1 text-[10px] font-semibold text-central-orange">{quantity} en venta</span>
+                          <span className="rounded-sm border border-[color:var(--sales-accent)]/20 bg-white/80 px-2 py-1 text-[10px] font-semibold text-[color:var(--sales-accent)]">{quantity} en venta</span>
                         ) : null}
                       </div>
                     </button>
@@ -481,7 +481,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
 
           <aside className="min-w-0 self-start rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
             <div className={'relative overflow-hidden rounded-[18px] px-5 py-5 text-white '+(isPedidosYa?'bg-[#EA044E]':'bg-[#191b20]')}>
-              <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-central-orange/10 blur-[42px]" aria-hidden="true" />
+              <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-[color:var(--sales-accent)]/10 blur-[42px]" aria-hidden="true" />
               <div className="relative flex items-center justify-between gap-2">
                 <p className="text-[11px] font-medium uppercase tracking-[.12em] text-white/50">{editingSale ? 'Actualizar venta' : isPedidosYa?'PedidosYa':'Cobro en mostrador'}</p>
                 <span className="grid h-8 w-8 place-items-center rounded-[10px] border border-white/10 bg-white/[.07] text-white/75"><ShoppingBag size={16} /></span>
@@ -505,14 +505,14 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
               <button
                 type="button"
                 onClick={() => setServiceMode('takeaway')}
-                className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${serviceMode === 'takeaway' ? 'border-central-orange/25 bg-central-orange/10 text-central-orange' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}
+                className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${serviceMode === 'takeaway' ? 'border-[color:var(--sales-accent)]/25 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}
               >
                 <ShoppingBag size={16} /> Para llevar
               </button>
               <button
                 type="button"
                 onClick={() => setServiceMode('dine_in')}
-                className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${serviceMode === 'dine_in' ? 'border-central-orange/25 bg-central-orange/10 text-central-orange' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}
+                className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${serviceMode === 'dine_in' ? 'border-[color:var(--sales-accent)]/25 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}
               >
                 <UtensilsCrossed size={16} /> Comer ahí
               </button>
@@ -521,21 +521,21 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               <label className="min-w-0">
                 <span className="mb-1.5 block text-xs font-medium text-neutral-500">Cliente <span className="font-normal">(opcional)</span></span>
-                <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Ej. Juan" className="h-9 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[12px] font-normal outline-none transition-colors duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10" />
+                <input value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Ej. Juan" className="h-9 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[12px] font-normal outline-none transition-colors duration-200 focus:border-[color:var(--sales-accent)]/40 focus:bg-white focus:ring-2 focus:ring-[color:var(--sales-accent)]/10" />
               </label>
               {!isPedidosYa?<label className="min-w-0">
                 <span className="mb-1.5 block text-xs font-medium text-neutral-500">Teléfono <span className="font-normal">(opcional)</span></span>
-                <input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="Ej. 3794…" inputMode="tel" className="h-9 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[12px] font-normal outline-none transition-colors duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10" />
+                <input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="Ej. 3794…" inputMode="tel" className="h-9 w-full rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 text-[12px] font-normal outline-none transition-colors duration-200 focus:border-[color:var(--sales-accent)]/40 focus:bg-white focus:ring-2 focus:ring-[color:var(--sales-accent)]/10" />
               </label>:null}
             </div>
 
             {!isPedidosYa?<div className="mt-4">
               <p className="mb-1.5 text-xs font-medium text-neutral-500">Medio de pago</p>
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setPaymentMethod('efectivo')} className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${paymentMethod === 'efectivo' ? 'border-central-orange/25 bg-central-orange/10 text-central-orange' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}><Banknote size={15} /> Efectivo</button>
-                <button type="button" onClick={() => setPaymentMethod('transferencia')} className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${paymentMethod === 'transferencia' ? 'border-central-orange/25 bg-central-orange/10 text-central-orange' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}><CreditCard size={15} /> Transferencia</button>
+                <button type="button" onClick={() => setPaymentMethod('efectivo')} className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${paymentMethod === 'efectivo' ? 'border-[color:var(--sales-accent)]/25 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}><Banknote size={15} /> Efectivo</button>
+                <button type="button" onClick={() => setPaymentMethod('transferencia')} className={`flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${paymentMethod === 'transferencia' ? 'border-[color:var(--sales-accent)]/25 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}><CreditCard size={15} /> Transferencia</button>
                 {mixedPaymentsEnabled && !editingSale ? (
-                  <button type="button" onClick={() => setPaymentMethod('combinado')} className={`col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${paymentMethod === 'combinado' ? 'border-central-orange/25 bg-central-orange/10 text-central-orange' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}><CreditCard size={15} /> Efectivo + transferencia</button>
+                  <button type="button" onClick={() => setPaymentMethod('combinado')} className={`col-span-2 flex cursor-pointer items-center justify-center gap-2 rounded-[11px] border px-2 py-2.5 text-[12px] font-medium transition-colors duration-200 ${paymentMethod === 'combinado' ? 'border-[color:var(--sales-accent)]/25 bg-[color:var(--sales-accent)]/10 text-[color:var(--sales-accent)]' : 'border-transparent bg-[#f7f7f9] text-neutral-500 hover:bg-neutral-100'}`}><CreditCard size={15} /> Efectivo + transferencia</button>
                 ) : null}
               </div>
               {paymentMethod === 'combinado' ? (
@@ -543,7 +543,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                   <label htmlFor="mixed-counter-transfer" className="block text-xs font-medium text-neutral-600">Transferencia recibida y verificada</label>
                   <NumericInput id="mixed-counter-transfer" kind="money" min={0} value={transferAmount}
                     onValueChange={value => { setTransferAmount(value); saleRequestKey.current = null; }} placeholder="Ej.: $10.000,00"
-                    className="h-10 w-full rounded-[11px] border border-neutral-200 bg-white px-3 text-[13px] outline-none focus:border-central-orange/50"/>
+                    className="h-10 w-full rounded-[11px] border border-neutral-200 bg-white px-3 text-[13px] outline-none focus:border-[color:var(--sales-accent)]/50"/>
                   <div className="flex justify-between text-xs text-neutral-600"><span>Efectivo recibido</span><strong>{Number.isFinite(parsedTransferAmount) ? formatCurrency(Math.max(0,total-parsedTransferAmount)) : '—'}</strong></div>
                   {!validMixedSplit ? <p className="text-[11px] text-red-600">La transferencia debe ser mayor a cero y menor que el total.</p> : null}
                   <p className="text-[11px] text-neutral-500">Confirmá los dos importes solo cuando hayas recibido el dinero.</p>
@@ -561,9 +561,9 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                         <p className="mt-0.5 text-xs text-neutral-500">{formatCurrency(line.product.currentPrice)} c/u</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1 rounded-[10px] bg-[#f1f1f3] p-1">
-                        <button type="button" onClick={() => changeQuantity(line.product.id, -1)} className="grid h-7 w-7 place-items-center rounded-sm text-neutral-500 hover:bg-white hover:text-central-carbon" aria-label={`Quitar una unidad de ${line.product.name}`}><Minus size={13} /></button>
+                        <button type="button" onClick={() => changeQuantity(line.product.id, -1)} className={`grid h-7 w-7 place-items-center rounded-sm transition-colors duration-200 ${isPedidosYa?'text-[#EA044E] hover:bg-[#FFF0F5] hover:text-[#D90445] focus-visible:outline-2 focus-visible:outline-[#EA044E]':'text-neutral-500 hover:bg-white hover:text-central-carbon'}`} aria-label={`Quitar una unidad de ${line.product.name}`}><Minus size={13} /></button>
                         <span className="w-7 text-center text-xs font-semibold">{line.quantity}</span>
-                        <button type="button" onClick={() => changeQuantity(line.product.id, 1)} className="grid h-7 w-7 place-items-center rounded-sm text-neutral-500 hover:bg-white hover:text-central-carbon" aria-label={`Agregar una unidad de ${line.product.name}`}><Plus size={13} /></button>
+                        <button type="button" onClick={() => changeQuantity(line.product.id, 1)} className={`grid h-7 w-7 place-items-center rounded-sm transition-colors duration-200 ${isPedidosYa?'text-[#EA044E] hover:bg-[#FFF0F5] hover:text-[#D90445] focus-visible:outline-2 focus-visible:outline-[#EA044E]':'text-neutral-500 hover:bg-white hover:text-central-carbon'}`} aria-label={`Agregar una unidad de ${line.product.name}`}><Plus size={13} /></button>
                       </div>
                       <p className="w-20 shrink-0 text-right text-sm font-semibold text-central-carbon">{formatCurrency(line.product.currentPrice * line.quantity)}</p>
                       <button type="button" onClick={() => removeProduct(line.product.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-sm text-red-500 hover:bg-red-50" aria-label={`Eliminar ${line.product.name}`}><Trash2 size={14} /></button>
@@ -581,7 +581,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
 
             <label className="mt-4 block">
               <span className="mb-1.5 block text-xs font-medium text-neutral-500">Observaciones <span className="font-normal">(opcional)</span></span>
-              <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} placeholder="Ej. sin cebolla, mesa del patio…" className="w-full resize-none rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 py-2.5 text-[12px] font-normal outline-none transition-colors duration-200 focus:border-central-orange/40 focus:bg-white focus:ring-2 focus:ring-central-orange/10" />
+              <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} placeholder="Ej. sin cebolla, mesa del patio…" className="w-full resize-none rounded-[11px] border border-neutral-200/70 bg-[#f7f7f9] px-3 py-2.5 text-[12px] font-normal outline-none transition-colors duration-200 focus:border-[color:var(--sales-accent)]/40 focus:bg-white focus:ring-2 focus:ring-[color:var(--sales-accent)]/10" />
             </label>
 
             <button
