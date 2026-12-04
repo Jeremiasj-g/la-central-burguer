@@ -6,7 +6,8 @@ import Skeleton from 'react-loading-skeleton';
 import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
-import type { ReportDataset, ReportGroupBy, ReportGroupRow, ReportOrder } from '../types/reporte.types';
+import type { ReportDataset, ReportGroupBy, ReportGroupRow, ReportOrder, ReportDetailSort, ReportDetailColumn, ReportTableView } from '../types/reporte.types';
+import { ReportSortableHeader } from './ReportSortableHeader';
 import { PromotionReport } from './PromotionReport';
 import { REPORT_TABLE_REGION_CLASS, REPORT_TABLE_SURFACE_CLASS, REPORT_TABLE_HEADER_CLASS, REPORT_TABLE_ROW_CLASS } from './report-table-layout';
 import {
@@ -20,6 +21,12 @@ import {
 } from '../utils/reportes.utils';
 
 interface ReportTablesProps {
+  view:ReportTableView;
+  onViewChange:(view:ReportTableView)=>void;
+  detailSort:ReportDetailSort;
+  onDetailSort:(column:ReportDetailColumn)=>void;
+  detailError:string|null;
+  onRetryDetail:()=>void;
   groups: ReportGroupRow[];
   dataset: ReportDataset;
   groupBy: ReportGroupBy;
@@ -60,6 +67,7 @@ function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
 }
 
 export function ReportTables({
+  view,onViewChange,detailSort,onDetailSort,detailError,onRetryDetail,
   groups,
   dataset,
   groupBy,
@@ -71,7 +79,6 @@ export function ReportTables({
   isLoading=false,
   onDetailPageChange,
 }: ReportTablesProps) {
-  const [view, setView] = useState<'consolidated' | 'promotions' | 'detail'>('consolidated');
   const [consolidatedPage, setConsolidatedPage] = useState(1);
   const [sortKey, setSortKey] = useState<'label' | 'orders' | 'cancelledOrders' | 'units' | 'revenue' | 'averageTicket' | 'share' | null>(null);
   const [sortDescending, setSortDescending] = useState(true);
@@ -79,11 +86,11 @@ export function ReportTables({
     if (!sortKey) return groups;
     return [...groups].sort((left, right) => {
       const result = sortKey === 'label'
-        ? left.label.localeCompare(right.label, 'es-AR', { numeric: true })
+        ? (['day','week','month'].includes(groupBy)?left.key.localeCompare(right.key):left.label.localeCompare(right.label, 'es-AR', { numeric: true }))
         : left[sortKey] - right[sortKey];
       return (sortDescending ? -result : result) || left.label.localeCompare(right.label, 'es-AR');
     });
-  }, [groups, sortKey, sortDescending]);
+  }, [groups, sortKey, sortDescending,groupBy]);
   const toggleSort = (key: NonNullable<typeof sortKey>) => {
     if (key === sortKey) setSortDescending(value => !value);
     else { setSortKey(key); setSortDescending(key !== 'label'); }
@@ -111,7 +118,7 @@ export function ReportTables({
 
   function handleViewChange(nextView: 'consolidated' | 'promotions' | 'detail') {
     if (nextView === view) return;
-    setView(nextView);
+    onViewChange(nextView);
   }
 
   function handleGroupChange(nextGroup: ReportGroupBy) {
@@ -150,7 +157,7 @@ export function ReportTables({
 
       <div hidden={view==='promotions'}>
       <div className={REPORT_TABLE_REGION_CLASS+' '+REPORT_TABLE_SURFACE_CLASS+' mt-4'} aria-busy={isLoading || (view==='detail' && detailLoading)}>
-        {view === 'promotions' ? null : isLoading || (view === 'detail' && detailLoading) ? (
+        {view==='detail'&&detailError?<div role="alert" className="px-5 py-8 text-sm text-neutral-600">No se pudo cargar el detalle. {detailError} <button type="button" onClick={onRetryDetail} className="font-medium text-central-orange underline">Reintentar</button></div>:view === 'promotions' ? null : isLoading || (view === 'detail' && detailLoading) ? (
           <ReportTableSkeleton view={view} />
         ) : (
           <div>
@@ -185,16 +192,16 @@ export function ReportTables({
               <table className="w-full min-w-[1240px] text-left text-sm">
                 <thead className={REPORT_TABLE_HEADER_CLASS}>
                   <tr>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Fecha</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Pedido</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Origen</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Cliente</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Entrega</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Pago</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Estado</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3 text-right">Subtotal</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3 text-right">Delivery</th>
-                    <th className="border-b border-b-[#D1D5DB] px-4 py-3 text-right">Total</th>
+                    <ReportSortableHeader label="Fecha" column="created_at" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Pedido" column="order_code" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Origen" column="source" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Cliente" column="customer_name" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Entrega" column="delivery_method" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Pago" column="payment_method" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Estado" column="status" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)} align="left"/>
+                    <ReportSortableHeader label="Subtotal" column="subtotal" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)}/>
+                    <ReportSortableHeader label="Delivery" column="delivery_cost" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)}/>
+                    <ReportSortableHeader label="Total" column="total" sort={{key:detailSort.column,descending:detailSort.descending}} onSort={key=>onDetailSort(key as ReportDetailColumn)}/>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
@@ -217,12 +224,12 @@ export function ReportTables({
             )}
 
             {view === 'consolidated' && !groups.length ? <div className="border-t border-neutral-100 px-5 py-10 text-center text-sm text-neutral-500">No hay datos para el período y filtros seleccionados.</div> : null}
-            {view === 'detail' && !detailOrders.length ? <div className="border-t border-neutral-100 px-5 py-10 text-center text-sm text-neutral-500">No hay datos para el período y filtros seleccionados.</div> : null}
+            {view === 'detail' && !detailError && !detailOrders.length ? <div className="border-t border-neutral-100 px-5 py-10 text-center text-sm text-neutral-500">No hay datos para el período y filtros seleccionados.</div> : null}
           </div>
         )}
       </div>
 
-      <div inert={isLoading || (view==='detail' && detailLoading)} aria-busy={isLoading || (view==='detail' && detailLoading)}>
+      <div inert={isLoading || (view==='detail' && (detailLoading||Boolean(detailError)))} aria-busy={isLoading || (view==='detail' && detailLoading)}>
         <TablePagination
           page={pagination.page}
           pageSize={ROWS_PER_PAGE}

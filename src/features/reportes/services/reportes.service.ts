@@ -8,6 +8,7 @@ import type {
   ReportItem,
   ReportOrder,
   ReportOrdersPage,
+  ReportDetailSort,
   ReportSettledDeliveryCommission,
 } from '../types/reporte.types';
 
@@ -82,38 +83,37 @@ function sanitizeSearch(search: string) {
   return search.trim().replace(/[,%()]/g, ' ').replace(/\s+/g, ' ');
 }
 
+function filteredOrders(filters:ReportFilters,count=false) {
+  let query=getSupabaseBrowserClient().from('orders').select('*',count?{count:'exact'}:undefined);
+  if (!filters.allTime) {
+    const range=reportRange(filters.from,filters.to);
+    query=query.gte('created_at',range.from).lt('created_at',range.to);
+  }
+
+  if (filters.status === 'valid') query = query.neq('status', 'cancelado');
+  if (filters.status === 'aceptado') query = query.eq('status', 'aceptado');
+  if (filters.status === 'cancelado') query = query.eq('status', 'cancelado');
+  if (filters.paymentMethod === 'combinado') query = query.eq('payment_preference', 'combinado');
+  else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
+  else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia').or('payment_preference.is.null,payment_preference.neq.combinado');
+  else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
+  if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
+  if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
+
+  const search = sanitizeSearch(filters.search);
+  if (search) {
+    query = query.or(`order_code.ilike.%${search}%,customer_name.ilike.%${search}%,customer_phone.ilike.%${search}%`);
+  }
+
+  return query;
+}
+
 async function fetchOrders(filters: ReportFilters): Promise<ReportOrder[]> {
-  const supabase = getSupabaseBrowserClient();
   const rows: OrderRow[] = [];
   let offset = 0;
 
   while (true) {
-    let query = supabase
-      .from('orders')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false });
-
-    if (!filters.allTime) {
-      query = query
-        .gte('created_at', reportRange(filters.from,filters.to).from)
-        .lt('created_at', reportRange(filters.from,filters.to).to);
-    }
-
-    if (filters.status === 'valid') query = query.neq('status', 'cancelado');
-    if (filters.status === 'aceptado') query = query.eq('status', 'aceptado');
-    if (filters.status === 'cancelado') query = query.eq('status', 'cancelado');
-    if (filters.paymentMethod === 'combinado') query = query.eq('payment_preference', 'combinado');
-    else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
-    else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia');
-    else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
-    if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
-    if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
-
-    const search = sanitizeSearch(filters.search);
-    if (search) {
-      query = query.or(`order_code.ilike.%${search}%,customer_name.ilike.%${search}%,customer_phone.ilike.%${search}%`);
-    }
+    const query=filteredOrders(filters).order('created_at',{ascending:false}).order('id',{ascending:false});
 
     const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1);
     if (error) throw new Error(error.message);
@@ -311,6 +311,7 @@ export async function getReportOrdersPage(
   filters: ReportFilters,
   page = 1,
   pageSize = 10,
+  sort:ReportDetailSort={column:'created_at',descending:true},
 ): Promise<ReportOrdersPage> {
   requireSupabaseConfigured('consultar el detalle paginado de reportes');
 
@@ -326,34 +327,9 @@ export async function getReportOrdersPage(
   const safePage = Math.max(1, Math.trunc(page));
   const from = (safePage - 1) * safePageSize;
   const to = from + safePageSize - 1;
-  const supabase = getSupabaseBrowserClient();
-
-  let query = supabase
-    .from('orders')
-    .select('*', { count: 'exact' })
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false });
-
-  if (!filters.allTime) {
-    query = query
-      .gte('created_at', reportRange(filters.from,filters.to).from)
-      .lt('created_at', reportRange(filters.from,filters.to).to);
-  }
-
-  if (filters.status === 'valid') query = query.neq('status', 'cancelado');
-  if (filters.status === 'aceptado') query = query.eq('status', 'aceptado');
-  if (filters.status === 'cancelado') query = query.eq('status', 'cancelado');
-  if (filters.paymentMethod === 'combinado') query = query.eq('payment_preference', 'combinado');
-    else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
-    else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia');
-    else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
-  if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
-  if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
-
-  const search = sanitizeSearch(filters.search);
-  if (search) {
-    query = query.or(`order_code.ilike.%${search}%,customer_name.ilike.%${search}%,customer_phone.ilike.%${search}%`);
-  }
+  const columns=['created_at','order_code','source','customer_name','delivery_method','payment_method','status','subtotal','delivery_cost','total'];
+  if(!columns.includes(sort.column))throw new Error('Columna de ordenamiento inválida.');
+  const query=filteredOrders(filters,true).order(sort.column,{ascending:!sort.descending,nullsFirst:false}).order('id',{ascending:false});
 
   const { data, error, count } = await query.range(from, to);
   if (error) throw new Error(error.message);

@@ -36,6 +36,9 @@ import type {
   ReportFilters as ReportFilterState,
   ReportGroupBy,
   ReportOrder,
+  ReportDetailSort,
+  ReportDetailColumn,
+  ReportTableView,
 } from '../types/reporte.types';
 import {
   formatCurrency,
@@ -47,6 +50,7 @@ import {
   getReportSummary,
   groupReport,
 } from '../utils/reportes.utils';
+import { reportRange } from '../utils/report-dates.utils';
 import { exportRawDataToExcel, exportReportToExcel, exportProductMarginsToExcel } from '../utils/xlsx-export.utils';
 
 function createDefaultFilters(): ReportFilterState {
@@ -178,8 +182,15 @@ export function ReportesAdminPage() {
   const [detailOrders, setDetailOrders] = useState<ReportOrder[]>([]);
   const [detailPage, setDetailPage] = useState(1);
   const [detailTotal, setDetailTotal] = useState(0);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [tableView,setTableView]=useState<ReportTableView>('consolidated');
+  const [detailSort,setDetailSort]=useState<ReportDetailSort>({column:'created_at',descending:true});
+  const [detailLoadedKey,setDetailLoadedKey]=useState('');
+  const [detailFailure,setDetailFailure]=useState<{key:string;message:string}|null>(null);
   const [detailRevision, setDetailRevision] = useState(0);
+  const detailKey=JSON.stringify([appliedFilters,detailPage,detailSort,detailRevision]);
+  const detailError=detailFailure?.key===detailKey?detailFailure.message:null;
+  const detailLoading=detailLoadedKey!==detailKey&&!detailError;
+  const handleDetailSort=(column:ReportDetailColumn)=>{setDetailSort(old=>({column,descending:old.column===column?!old.descending:!['order_code','source','customer_name','delivery_method','payment_method','status'].includes(column)}));setDetailPage(1);};
   const [collections, setCollections] = useState<Awaited<ReturnType<typeof getConfirmedPaymentCollections>> | null>(null);
   const { config } = useBusinessConfig();
   const { data, isLoading, error, lastLoadedAt, refresh, isCurrent } = useReportes(appliedFilters);
@@ -204,33 +215,29 @@ export function ReportesAdminPage() {
   const earliestOrderDate = useMemo(() => getEarliestOrderDate(filteredData.orders), [filteredData.orders]);
 
   useEffect(() => {
-    if(analysisView!=='tables')return;
+    if(analysisView!=='tables'||tableView!=='detail'||detailLoadedKey===detailKey)return;
     let active = true;
-    setDetailLoading(true);
 
-    getReportOrdersPage(appliedFilters, detailPage, 10)
+    getReportOrdersPage(appliedFilters, detailPage, 10,detailSort)
       .then((result) => {
         if (!active) return;
         setDetailOrders(result.orders);
         setDetailTotal(result.total);
+        setDetailLoadedKey(detailKey);
+        setDetailFailure(null);
 
         const maxPage = Math.max(1, Math.ceil(result.total / result.pageSize));
         if (detailPage > maxPage) setDetailPage(maxPage);
       })
       .catch((caught: unknown) => {
         if (!active) return;
-        setDetailOrders([]);
-        setDetailTotal(0);
-        toast.error(caught instanceof Error ? caught.message : 'No se pudo cargar el detalle paginado del reporte.');
-      })
-      .finally(() => {
-        if (active) setDetailLoading(false);
+        setDetailFailure({key:detailKey,message:caught instanceof Error?caught.message:'No se pudo cargar el detalle.'});
       });
 
     return () => {
       active = false;
     };
-  }, [appliedFilters, detailPage, detailRevision, analysisView]);
+  }, [appliedFilters,detailPage,detailSort,detailKey,detailLoadedKey,analysisView,tableView]);
 
   useEffect(() => {
     let active = true;
@@ -254,10 +261,8 @@ export function ReportesAdminPage() {
   }
 
   function applyFilters() {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    if (!draftFilters.allTime && (!draftFilters.from || !draftFilters.to)) return void toast.warning('Seleccioná las fechas del reporte.');
-    if (!draftFilters.allTime && draftFilters.from > draftFilters.to) return void toast.warning('La fecha desde no puede ser posterior a la fecha hasta.');
-    if (!draftFilters.allTime && (draftFilters.from > today || draftFilters.to > today)) return void toast.warning('El reporte no puede incluir fechas posteriores a hoy.');
+    try {if(!draftFilters.allTime)reportRange(draftFilters.from,draftFilters.to);} catch(error){return void toast.warning(error instanceof Error?error.message:'Seleccioná un período válido.');}
+    if(JSON.stringify(draftFilters)===JSON.stringify(appliedFilters))return;
     setDetailPage(1);
     setAppliedFilters({ ...draftFilters });
   }
@@ -327,11 +332,11 @@ export function ReportesAdminPage() {
             variant="secondary"
             size="sm"
             onClick={refreshAll}
-            disabled={isLoading || (analysisView==='tables' && detailLoading)}
+            disabled={isLoading || (analysisView==='tables' && tableView==='detail' && detailLoading)}
             className="!h-9 !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-semibold !shadow-none"
             title="Actualizar información"
           >
-            <RefreshCw size={14} className={isLoading || detailLoading ? 'animate-spin' : ''} />
+            <RefreshCw size={14} className={isLoading || (analysisView==='tables' && tableView==='detail' && detailLoading) ? 'motion-safe:animate-spin' : ''} />
             Actualizar
           </Button>
           <Button
@@ -374,9 +379,9 @@ export function ReportesAdminPage() {
         />
       </div>
 
-      <div className="mt-3 flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-[11px] text-neutral-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70" />
-        {lastLoadedAt
+      <div role="status" className="mt-3 flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-[11px] text-neutral-400">
+        <span className={'h-1.5 w-1.5 rounded-full '+(error?'bg-red-500':isLoading?'bg-amber-500':'bg-emerald-500/70')} />
+        {error?'Información desactualizada':isLoading?'Actualizando información…':lastLoadedAt
           ? `Datos actualizados a las ${lastLoadedAt.toLocaleTimeString('es-AR', { timeZone:'America/Argentina/Buenos_Aires',hour: '2-digit', minute: '2-digit' })}`
           : 'Preparando información…'}
       </div>
@@ -450,7 +455,7 @@ export function ReportesAdminPage() {
 
       {
         <div id="reports-panel-tables" role="tabpanel" aria-labelledby="reports-tab-tables" hidden={analysisView!=='tables'}>
-          {<ReportTables dataset={filteredData} groups={groups} groupBy={groupBy} onGroupByChange={setGroupBy} detailOrders={detailOrders} detailTotal={detailTotal} detailPage={detailPage} detailLoading={detailLoading || isLoading} isLoading={isLoading} onDetailPageChange={setDetailPage} />}
+          {<ReportTables view={tableView} onViewChange={setTableView} detailSort={detailSort} onDetailSort={handleDetailSort} detailError={detailError} onRetryDetail={()=>setDetailRevision(v=>v+1)} dataset={filteredData} groups={groups} groupBy={groupBy} onGroupByChange={setGroupBy} detailOrders={detailOrders} detailTotal={detailTotal} detailPage={detailPage} detailLoading={detailLoading || isLoading} isLoading={isLoading} onDetailPageChange={setDetailPage} />}
         </div>
       }
 

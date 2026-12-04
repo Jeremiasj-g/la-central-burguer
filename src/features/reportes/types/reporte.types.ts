@@ -137,3 +137,7 @@ export interface ReportPresetRange {
   from: string;
   to: string;
 }
+
+export type ReportDetailColumn = 'created_at' | 'order_code' | 'source' | 'customer_name' | 'delivery_method' | 'payment_method' | 'status' | 'subtotal' | 'delivery_cost' | 'total';
+export type ReportDetailSort = {column:ReportDetailColumn; descending:boolean};
+export type ReportTableView = 'consolidated' | 'promotions' | 'detail';
