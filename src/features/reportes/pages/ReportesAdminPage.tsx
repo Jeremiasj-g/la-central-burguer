@@ -17,6 +17,7 @@ import {
   WalletCards,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { AnimatedValue } from '@/shared/components/ui/AnimatedValue';
 import { Button } from '@/shared/components/ui/Button';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
@@ -95,7 +96,7 @@ function FinancialOverview({
       <div className="relative mt-8 min-w-0">
         <p className="text-[13px] font-medium text-white/65">Facturación bruta acumulada</p>
         <p className="mt-2 break-words text-[clamp(2.45rem,5vw,4.15rem)] font-semibold leading-none tracking-[-.06em] [font-variant-numeric:tabular-nums]">
-          <AnimatedValue value={grossRevenue} formatter={formatCurrency} duration={950} />
+          <AnimatedValue value={grossRevenue} formatter={formatCurrency} duration={200} />
         </p>
         <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-white/50">
           <ArrowUpRight size={13} className="text-central-orange" />
@@ -107,7 +108,7 @@ function FinancialOverview({
         <div className="min-w-0">
           <p className="text-[11px] text-white/50">Neto tras comisiones de delivery</p>
           <p className="mt-1.5 break-words text-[clamp(1.55rem,2.5vw,2.1rem)] font-semibold leading-tight tracking-[-.045em] text-[#c7f0d7] [font-variant-numeric:tabular-nums]">
-            <AnimatedValue value={netRevenue} formatter={formatCurrency} duration={950} />
+            <AnimatedValue value={netRevenue} formatter={formatCurrency} duration={200} />
           </p>
         </div>
         <div className="grid min-w-0 grid-cols-2 gap-3 border-t border-white/10 pt-4 sm:border-l sm:border-t-0 sm:py-1 sm:pl-5">
@@ -146,7 +147,7 @@ function MetricCard({ label, value, detail, icon: Icon, formatter }: {
         <p className="min-w-0 text-[11px] font-medium leading-4 text-neutral-500">{label}</p>
       </div>
       <p className="mt-3 break-words text-[clamp(1.25rem,1.8vw,1.7rem)] font-semibold leading-tight tracking-[-.045em] text-neutral-900 [font-variant-numeric:tabular-nums]">
-        <AnimatedValue value={value} formatter={formatter} />
+        <AnimatedValue value={value} formatter={formatter} duration={200} />
       </p>
       <p className="mt-1 text-[11px] leading-4 text-neutral-400">{detail}</p>
     </article>
@@ -173,11 +174,11 @@ export function ReportesAdminPage() {
   const [detailOrders, setDetailOrders] = useState<ReportOrder[]>([]);
   const [detailPage, setDetailPage] = useState(1);
   const [detailTotal, setDetailTotal] = useState(0);
-  const [detailLoading, setDetailLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [detailRevision, setDetailRevision] = useState(0);
   const [collections, setCollections] = useState<Awaited<ReturnType<typeof getConfirmedPaymentCollections>> | null>(null);
   const { config } = useBusinessConfig();
-  const { data, isLoading, error, lastLoadedAt, refresh } = useReportes(appliedFilters);
+  const { data, isLoading, error, lastLoadedAt, refresh, isCurrent } = useReportes(appliedFilters);
   const cancellationFilters = useMemo(() => ({ ...appliedFilters, status: 'cancelado' as const }), [appliedFilters]);
   const { data: cancelledData, isLoading: cancellationsLoading, refresh: refreshCancelled } = useReportes(cancellationFilters);
   const cancelledOrders = useMemo(() => cancelledData.orders.filter((order) => appliedFilters.source === 'all' || order.source === appliedFilters.source), [cancelledData.orders, appliedFilters.source]);
@@ -199,6 +200,7 @@ export function ReportesAdminPage() {
   const earliestOrderDate = useMemo(() => getEarliestOrderDate(filteredData.orders), [filteredData.orders]);
 
   useEffect(() => {
+    if(analysisView!=='tables')return;
     let active = true;
     setDetailLoading(true);
 
@@ -224,7 +226,7 @@ export function ReportesAdminPage() {
     return () => {
       active = false;
     };
-  }, [appliedFilters, detailPage, detailRevision]);
+  }, [appliedFilters, detailPage, detailRevision, analysisView]);
 
   useEffect(() => {
     let active = true;
@@ -272,6 +274,7 @@ export function ReportesAdminPage() {
   }
 
   async function handleExport(mode: ReportExportMode) {
+    if (mode !== 'raw' && (!isCurrent || isLoading || error)) return void toast.warning('Actualizá el reporte antes de exportar.');
     if (mode !== 'raw' && !filteredData.orders.length) return void toast.info('No hay datos para exportar con los filtros seleccionados.');
     setExportingMode(mode);
     try {
@@ -320,7 +323,7 @@ export function ReportesAdminPage() {
             variant="secondary"
             size="sm"
             onClick={refreshAll}
-            disabled={isLoading || detailLoading}
+            disabled={isLoading || (analysisView==='tables' && detailLoading)}
             className="!h-9 !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-semibold !shadow-none"
             title="Actualizar información"
           >
@@ -331,7 +334,7 @@ export function ReportesAdminPage() {
             type="button"
             size="sm"
             onClick={() => setExportDialogOpen(true)}
-            disabled={isLoading || exportingMode !== null}
+            disabled={isLoading || !isCurrent || Boolean(error) || exportingMode !== null}
             className="!h-9 !rounded-[11px] !bg-[#188650] !px-3.5 !text-[12px] !font-semibold !text-white !shadow-[0_3px_10px_rgba(24,134,80,.14)] transition-[background-color,box-shadow,transform] duration-200 hover:!bg-[#136d41] hover:!shadow-[0_4px_13px_rgba(24,134,80,.18)] focus:!ring-[#188650]/30 active:scale-[.98]"
           >
             <Download size={14} />
@@ -341,7 +344,7 @@ export function ReportesAdminPage() {
       </div>
 
       {error ? (
-        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">{error}</div>
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">{error} Los datos anteriores pueden estar desactualizados. Presioná Actualizar para reintentar.</div>
       ) : null}
 
       <div className="grid min-w-0 items-stretch gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(290px,1fr)]">
@@ -370,7 +373,7 @@ export function ReportesAdminPage() {
       <div className="mt-3 flex min-w-0 flex-wrap items-center justify-end gap-1.5 text-[11px] text-neutral-400">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70" />
         {lastLoadedAt
-          ? `Datos actualizados a las ${lastLoadedAt.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`
+          ? `Datos actualizados a las ${lastLoadedAt.toLocaleTimeString('es-AR', { timeZone:'America/Argentina/Buenos_Aires',hour: '2-digit', minute: '2-digit' })}`
           : 'Preparando información…'}
       </div>
 
@@ -410,7 +413,7 @@ export function ReportesAdminPage() {
           <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis</h2>
 
         </div>
-        <div role="tablist" aria-label="Vistas del análisis" className="inline-grid w-full shrink-0 grid-cols-3 rounded-[12px] bg-[#eaeaec] p-1 sm:w-auto">
+        <div role="tablist" aria-label="Vistas del análisis" className={adminTabListClass}>
           <button
             type="button"
             id="reports-tab-charts"
@@ -418,7 +421,7 @@ export function ReportesAdminPage() {
             aria-selected={analysisView === 'charts'}
             aria-controls="reports-panel-charts"
             onClick={() => setAnalysisView('charts')}
-            className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2 text-[11px] font-semibold transition-all duration-200 sm:gap-2 sm:px-4 sm:text-[12px] ${analysisView === 'charts' ? 'bg-white text-neutral-900 shadow-[0_1px_4px_rgba(0,0,0,.10)]' : 'text-neutral-500 hover:text-neutral-900'}`}
+            className={adminTabClass(analysisView === 'charts')+' inline-flex items-center gap-2'}
           >
             <BarChart3 size={15} />
             Gráficos
@@ -430,7 +433,7 @@ export function ReportesAdminPage() {
             aria-selected={analysisView === 'tables'}
             aria-controls="reports-panel-tables"
             onClick={() => setAnalysisView('tables')}
-            className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2 text-[11px] font-semibold transition-all duration-200 sm:gap-2 sm:px-4 sm:text-[12px] ${analysisView === 'tables' ? 'bg-white text-neutral-900 shadow-[0_1px_4px_rgba(0,0,0,.10)]' : 'text-neutral-500 hover:text-neutral-900'}`}
+            className={adminTabClass(analysisView === 'tables')+' inline-flex items-center gap-2'}
           >
             <Table2 size={15} />
             Tablas
@@ -442,7 +445,7 @@ export function ReportesAdminPage() {
             aria-selected={analysisView === 'profit'}
             aria-controls="reports-panel-profit"
             onClick={() => setAnalysisView('profit')}
-            className={`inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2 text-[11px] font-semibold transition-all duration-200 sm:gap-2 sm:px-4 sm:text-[12px] ${analysisView === 'profit' ? 'bg-white text-neutral-900 shadow-[0_1px_4px_rgba(0,0,0,.10)]' : 'text-neutral-500 hover:text-neutral-900'}`}
+            className={adminTabClass(analysisView === 'profit')+' inline-flex items-center gap-2'}
           >
             <TrendingUp size={15} />
             Rentabilidad
@@ -450,13 +453,11 @@ export function ReportesAdminPage() {
         </div>
       </section>
 
-      {analysisView === 'tables' ? (
-        <div id="reports-panel-tables" role="tabpanel" aria-labelledby="reports-tab-tables">
-          {isLoading
-            ? <div className="rounded-[18px] border border-neutral-200 bg-white p-12 text-center text-sm text-neutral-500 shadow-soft">Preparando movimientos…</div>
-            : <ReportTables dataset={filteredData} groups={groups} groupBy={groupBy} onGroupByChange={setGroupBy} detailOrders={detailOrders} detailTotal={detailTotal} detailPage={detailPage} detailLoading={detailLoading} onDetailPageChange={setDetailPage} />}
+      {
+        <div id="reports-panel-tables" role="tabpanel" aria-labelledby="reports-tab-tables" hidden={analysisView!=='tables'}>
+          {<ReportTables dataset={filteredData} groups={groups} groupBy={groupBy} onGroupByChange={setGroupBy} detailOrders={detailOrders} detailTotal={detailTotal} detailPage={detailPage} detailLoading={detailLoading || isLoading} isLoading={isLoading} onDetailPageChange={setDetailPage} />}
         </div>
-      ) : null}
+      }
 
       {analysisView === 'charts' ? (
         <div id="reports-panel-charts" role="tabpanel" aria-labelledby="reports-tab-charts">
@@ -470,7 +471,7 @@ export function ReportesAdminPage() {
 
       <ReportExportDialog
         open={exportDialogOpen}
-        hasFilteredData={Boolean(filteredData.orders.length)}
+        hasFilteredData={isCurrent && !error && Boolean(filteredData.orders.length)}
         exportingMode={exportingMode}
         onClose={() => { if (!exportingMode) setExportDialogOpen(false); }}
         onExport={(mode) => void handleExport(mode)}

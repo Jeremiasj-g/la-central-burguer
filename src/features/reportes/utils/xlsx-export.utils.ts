@@ -1,3 +1,4 @@
+import { businessDay, businessHour } from './report-dates.utils';
 import { summarizePromotionSales } from './report-promotions.utils';
 import { analyzeProductMargins, buildProductMarginExportRows } from './product-margin.utils';
 import type {
@@ -7,7 +8,9 @@ import type {
   ReportGroupRow,
 } from '../types/reporte.types';
 import {
-  formatCurrency,
+  reportPaymentLabel,
+  reportDeliveryLabel,
+  formatOrderSource,
   formatReportDate,
   formatReportDateTime,
   getReportSummary,
@@ -320,13 +323,15 @@ function buildSheets(
   const orderMap = new Map(dataset.orders.map((order) => [order.id, order]));
 
   const summaryRows: Record<string, CellValue>[] = [
-    { indicador: 'Facturación neta', valor: formatCurrency(summary.netRevenue) },
+    {indicador:'Facturación bruta',valor:summary.grossRevenue},
+    {indicador:'Comisiones liquidadas de Delivery',valor:summary.settledDeliveryCommission},
+    { indicador: 'Facturación neta', valor: summary.netRevenue },
     { indicador: 'Pedidos válidos', valor: summary.validOrders },
     { indicador: 'Pedidos cancelados', valor: summary.cancelledOrders },
-    { indicador: 'Ticket promedio', valor: formatCurrency(summary.averageTicket) },
+    { indicador: 'Ticket promedio', valor: summary.averageTicket },
     { indicador: 'Unidades vendidas', valor: summary.unitsSold },
-    { indicador: 'Delivery cobrado', valor: formatCurrency(summary.deliveryRevenue) },
-    { indicador: 'Tasa de cancelación', valor: `${(summary.cancellationRate * 100).toFixed(1)}%` },
+    { indicador: 'Delivery cobrado', valor: summary.deliveryRevenue },
+    { indicador: 'Tasa de cancelación (%)', valor: summary.cancellationRate*100 },
     { indicador: 'Venta de productos con costo identificado', valor: margins.summary.coveredRevenue },
     { indicador: 'Costo de ingredientes identificado', valor: margins.summary.cost },
     { indicador: 'Margen bruto identificado (no neto)', valor: margins.summary.grossMargin },
@@ -337,10 +342,11 @@ function buildSheets(
   const orderRows = dataset.orders.map((order) => ({
     fecha: formatReportDateTime(order.createdAt),
     pedido: order.orderCode,
+    origen: formatOrderSource(order.source),
     cliente: order.customerName,
     telefono: order.customerPhone,
-    entrega: order.deliveryMethod === 'delivery' ? 'Delivery' : 'Retiro local',
-    pago: order.paymentMethod === 'pedidosya' ? 'PedidosYa' : order.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo',
+    entrega: reportDeliveryLabel(order),
+    pago: reportPaymentLabel(order.paymentPreference),
     estado: order.status,
     subtotal: order.subtotal,
     delivery: order.deliveryCost,
@@ -420,6 +426,7 @@ function buildSheets(
       columns: [
         { header: 'Fecha', key: 'fecha', width: 20 },
         { header: 'Pedido', key: 'pedido', width: 20 },
+        { header:'Origen',key:'origen',width:20 },
         { header: 'Cliente', key: 'cliente', width: 26 },
         { header: 'Teléfono', key: 'telefono', width: 18 },
         { header: 'Entrega', key: 'entrega', width: 16 },
@@ -598,13 +605,8 @@ function getDateParts(value: string) {
     return { periodo: '', anio: null, mes: null, dia: null, hora: null };
   }
 
-  return {
-    periodo: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
-    anio: date.getFullYear(),
-    mes: date.getMonth() + 1,
-    dia: date.getDate(),
-    hora: date.getHours(),
-  };
+  const [anio,mes,dia]=businessDay(date).split('-').map(Number);
+  return {periodo:businessDay(date).slice(0,7),anio,mes,dia,hora:businessHour(date)};
 }
 
 function buildRawRows(dataset: ReportDataset) {
@@ -638,13 +640,13 @@ function buildRawRows(dataset: ReportDataset) {
         cliente: order.customerName,
         telefono: order.customerPhone,
         email: order.customerEmail,
-        entrega: order.deliveryMethod,
+        entrega: order.source==='pedidosya'?'pedidosya':order.deliveryMethod,
         direccion: order.address,
         latitud: order.customerLatitude,
         longitud: order.customerLongitude,
         distancia: order.deliveryDistanceKm,
         mapa: order.deliveryMapsUrl,
-        pago: order.paymentMethod,
+        pago: order.paymentPreference,
         subtotalPedido: order.subtotal,
         deliveryPedido: order.deliveryCost,
         totalPedido: order.total,
@@ -772,7 +774,7 @@ export function exportRawDataToExcel(params: {
   businessName: string;
 }) {
   const bytes = buildRawReportWorkbookBytes(params.dataset);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = businessDay(new Date());
   downloadWorkbook(
     bytes,
     `${slugifyFile(params.businessName) || 'reporte'}-base-cruda-${today}.xlsx`,

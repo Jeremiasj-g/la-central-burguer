@@ -1,14 +1,17 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BadgePercent, Layers3, List } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowDownUp, BadgePercent, Layers3, List } from 'lucide-react';
 import Skeleton from 'react-loading-skeleton';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import type { ReportDataset, ReportGroupBy, ReportGroupRow, ReportOrder } from '../types/reporte.types';
 import { PromotionReport } from './PromotionReport';
 import { summarizePromotionSales } from '../utils/report-promotions.utils';
 import {
+  reportPaymentLabel,
+  reportDeliveryLabel,
   formatCurrency,
   formatNumber,
   formatOrderSource,
@@ -25,20 +28,21 @@ interface ReportTablesProps {
   detailTotal: number;
   detailPage: number;
   detailLoading: boolean;
+  isLoading?: boolean;
   onDetailPageChange: (page: number) => void;
 }
 
-const VIEW_TRANSITION_MS = 220;
+const VIEW_TRANSITION_MS = 200;
 const ROWS_PER_PAGE = 10;
 
 function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
   const columnCount = view === 'consolidated' ? 7 : 10;
-  const minWidth = view === 'consolidated' ? 'min-w-[940px]' : 'min-w-[1240px]';
+  const minWidth = view === 'consolidated' ? 'min-w-[740px]' : 'min-w-[980px]';
 
   return (
     <div role="status" aria-live="polite" className={minWidth}>
       <span className="sr-only">Actualizando información del reporte…</span>
-      <div className="grid gap-6 border-b border-neutral-100 bg-neutral-50 px-5 py-3" style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}>
+      <div className="grid gap-6 border-b border-b-[#D1D5DB] bg-neutral-50 px-5 py-3" style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}>
         {Array.from({ length: columnCount }, (_, index) => (
           <Skeleton key={`header-${index}`} height={10} width={index === 0 ? '72%' : '58%'} duration={0.65} />
         ))}
@@ -65,6 +69,7 @@ export function ReportTables({
   detailTotal,
   detailPage,
   detailLoading,
+  isLoading=false,
   onDetailPageChange,
 }: ReportTablesProps) {
   const [view, setView] = useState<'consolidated' | 'promotions' | 'detail'>('consolidated');
@@ -91,7 +96,7 @@ export function ReportTables({
       className={align === 'left' ? 'px-5 py-3 text-left' : 'px-4 py-3 text-right'}>
       <button type="button" onClick={() => toggleSort(key)}
         className={'inline-flex items-center gap-1.5 font-semibold hover:text-central-orange focus-visible:outline-2 focus-visible:outline-central-orange ' + (align === 'right' ? 'justify-end' : '')}>
-        {label}<span aria-hidden="true" className="text-[10px]">{sortKey === key ? (sortDescending ? '↓' : '↑') : '↕'}</span>
+        {label}{sortKey===key?(sortDescending?<ArrowDown size={12}/>:<ArrowUp size={12}/>):<ArrowDownUp size={12} className="text-neutral-400"/>}
       </button>
     </th>
   );
@@ -116,6 +121,7 @@ export function ReportTables({
 
   function beginContentTransition(update: () => void) {
     if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){update();return;}
     setIsTransitioning(true);
     update();
     transitionTimerRef.current = setTimeout(() => {
@@ -146,14 +152,14 @@ export function ReportTables({
           <p className="mt-1 break-words text-[11px] leading-5 text-neutral-500">Agrupados o individuales · 10 registros por página</p>
         </div>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <div className="grid w-full grid-cols-3 rounded-[11px] bg-[#efeff1] p-1 sm:inline-flex sm:w-auto sm:flex-none">
-            <button type="button" aria-pressed={view === 'consolidated'} onClick={() => handleViewChange('consolidated')} className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12px] font-semibold transition-colors ${view === 'consolidated' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-900'}`}>
+          <div className={adminTabListClass}>
+            <button type="button" aria-pressed={view === 'consolidated'} onClick={() => handleViewChange('consolidated')} className={adminTabClass(view==='consolidated')+' inline-flex items-center gap-2'}>
               <Layers3 size={14} className="shrink-0" /> <span>Consolidado</span>
             </button>
-            <button type="button" aria-pressed={view === 'promotions'} onClick={() => handleViewChange('promotions')} className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12px] font-semibold transition-colors ${view === 'promotions' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-900'}`}>
+            <button type="button" aria-pressed={view === 'promotions'} onClick={() => handleViewChange('promotions')} className={adminTabClass(view==='promotions')+' inline-flex items-center gap-2'}>
               <BadgePercent size={14} className="shrink-0" /> <span>Ofertas</span>
             </button>
-            <button type="button" aria-pressed={view === 'detail'} onClick={() => handleViewChange('detail')} className={`inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[12px] font-semibold transition-colors ${view === 'detail' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-900'}`}>
+            <button type="button" aria-pressed={view === 'detail'} onClick={() => handleViewChange('detail')} className={adminTabClass(view==='detail')+' inline-flex items-center gap-2'}>
               <List size={14} className="shrink-0" /> <span>Detalle</span>
             </button>
           </div>
@@ -187,14 +193,14 @@ export function ReportTables({
       ) : null}
       <div className="min-h-[30rem] max-w-full overflow-x-auto overscroll-x-contain sm:min-h-[34rem] xl:min-h-[38rem]">
         {view === 'promotions' ? (
-          <PromotionReport dataset={dataset} />
-        ) : isTransitioning || (view === 'detail' && detailLoading) ? (
+          isLoading?<ReportTableSkeleton view="consolidated"/>:<PromotionReport dataset={dataset} />
+        ) : isLoading || isTransitioning || (view === 'detail' && detailLoading) ? (
           <ReportTableSkeleton view={view} />
         ) : (
           <div className="report-table-enter">
             {view === 'consolidated' ? (
               <table className="w-full min-w-[940px] text-left text-sm">
-                <thead className="bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
                   <tr>
                     {sortableHeader(REPORT_GROUP_LABELS[groupBy], 'label', 'left')}
                     {sortableHeader('Pedidos', 'orders')}
@@ -207,7 +213,7 @@ export function ReportTables({
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {paginatedGroups.map((row) => (
-                    <tr key={row.key} className="transition hover:bg-neutral-50/70">
+                    <tr key={row.key} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                       <td className="px-5 py-3.5 font-semibold text-central-carbon">{row.label}</td>
                       <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.orders)}</td>
                       <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.cancelledOrders)}</td>
@@ -221,7 +227,7 @@ export function ReportTables({
               </table>
             ) : (
               <table className="w-full min-w-[1240px] text-left text-sm">
-                <thead className="bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
                   <tr>
                     <th className="px-5 py-3">Fecha</th>
                     <th className="px-4 py-3">Pedido</th>
@@ -237,13 +243,13 @@ export function ReportTables({
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {detailOrders.map((order) => (
-                    <tr key={order.id} className="transition hover:bg-neutral-50/70">
+                    <tr key={order.id} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                       <td className="whitespace-nowrap px-5 py-3.5 text-neutral-600">{formatReportDateTime(order.createdAt)}</td>
                       <td className="px-4 py-3.5 font-semibold text-central-orange">{order.orderCode}</td>
                       <td className="px-4 py-3.5"><span className={`rounded-sm px-2 py-1 text-xs font-semibold ${order.source === 'admin' ? 'bg-red-50 text-red-700' : order.source === 'import' ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700'}`}>{formatOrderSource(order.source)}</span></td>
                       <td className="px-4 py-3.5"><p className="font-semibold text-central-carbon">{order.customerName}</p><p className="text-xs text-neutral-500">{order.customerPhone}</p></td>
-                      <td className="px-4 py-3.5 text-neutral-600">{order.deliveryMethod === 'delivery' ? 'Delivery' : 'Retiro local'}</td>
-                      <td className="px-4 py-3.5 text-neutral-600">{order.paymentMethod === 'pedidosya' ? 'PedidosYa' : order.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo'}</td>
+                      <td className="px-4 py-3.5 text-neutral-600">{reportDeliveryLabel(order)}</td>
+                      <td className="px-4 py-3.5 text-neutral-600">{reportPaymentLabel(order.paymentPreference)}</td>
                       <td className="px-4 py-3.5"><span className={`rounded-sm px-2 py-1 text-xs font-semibold ${order.status === 'cancelado' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{order.status}</span></td>
                       <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(order.subtotal)}</td>
                       <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(order.deliveryCost)}</td>

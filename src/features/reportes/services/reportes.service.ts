@@ -1,3 +1,4 @@
+import { reportRange } from '../utils/report-dates.utils';
 import { requireSupabaseConfigured } from '@/lib/config/env';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Database } from '@/lib/supabase/database.types';
@@ -20,16 +21,6 @@ type DeliverySettlementItemRow = Database['public']['Tables']['delivery_settleme
 type DeliverySettlementRow = Database['public']['Tables']['delivery_settlements']['Row'];
 type DeliveryCompensationRow = Database['public']['Tables']['delivery_assignment_compensation']['Row'];
 type DeliveryRateRow = Database['public']['Tables']['delivery_driver_rates']['Row'];
-
-function toStartIso(dateInput: string) {
-  const [year, month, day] = dateInput.split('-').map(Number);
-  return new Date(year, month - 1, day, 0, 0, 0, 0).toISOString();
-}
-
-function toEndIso(dateInput: string) {
-  const [year, month, day] = dateInput.split('-').map(Number);
-  return new Date(year, month - 1, day, 23, 59, 59, 999).toISOString();
-}
 
 function mapOrder(row: OrderRow): ReportOrder {
   return {
@@ -105,8 +96,8 @@ async function fetchOrders(filters: ReportFilters): Promise<ReportOrder[]> {
 
     if (!filters.allTime) {
       query = query
-        .gte('created_at', toStartIso(filters.from))
-        .lte('created_at', toEndIso(filters.to));
+        .gte('created_at', reportRange(filters.from,filters.to).from)
+        .lt('created_at', reportRange(filters.from,filters.to).to);
     }
 
     if (filters.status === 'valid') query = query.neq('status', 'cancelado');
@@ -116,7 +107,7 @@ async function fetchOrders(filters: ReportFilters): Promise<ReportOrder[]> {
     else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
     else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia');
     else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
-    if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod);
+    if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
     if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
 
     const search = sanitizeSearch(filters.search);
@@ -152,6 +143,7 @@ async function fetchItems(orderIds: string[]): Promise<ReportItem[]> {
         .select('*')
         .in('order_id', chunk)
         .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
         .range(offset, offset + PAGE_SIZE - 1);
 
       if (error) throw new Error(error.message);
@@ -344,8 +336,8 @@ export async function getReportOrdersPage(
 
   if (!filters.allTime) {
     query = query
-      .gte('created_at', toStartIso(filters.from))
-      .lte('created_at', toEndIso(filters.to));
+      .gte('created_at', reportRange(filters.from,filters.to).from)
+      .lt('created_at', reportRange(filters.from,filters.to).to);
   }
 
   if (filters.status === 'valid') query = query.neq('status', 'cancelado');
@@ -355,7 +347,7 @@ export async function getReportOrdersPage(
     else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
     else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia');
     else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
-  if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod);
+  if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
   if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
 
   const search = sanitizeSearch(filters.search);
@@ -411,8 +403,8 @@ export async function getConfirmedPaymentCollections(
   filters: ReportFilters,
 ): Promise<{cash:number;transfer:number;total:number;payments:number;refunds:number;reversals:number}> {
   requireSupabaseConfigured('consultar cobros registrados');
-  const from = filters.allTime ? null : toStartIso(filters.from);
-  const to = filters.allTime ? null : new Date(new Date(toEndIso(filters.to)).getTime()+1).toISOString();
+  const from = filters.allTime ? null : reportRange(filters.from,filters.to).from;
+  const to = filters.allTime ? null : reportRange(filters.from,filters.to).to;
   const { data, error } = await getSupabaseBrowserClient().rpc('admin_payment_collections_summary', {
     from_ts: from, to_ts: to,
   });

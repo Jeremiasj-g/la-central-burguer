@@ -95,7 +95,7 @@ export function ReportFilters({
     <aside aria-label="Filtros del reporte" className="flex min-w-0 flex-col rounded-[22px] border border-neutral-200/80 bg-white p-4 shadow-[0_8px_30px_-24px_rgba(20,20,20,.35)] sm:p-5">
       <div className="mb-5 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold tracking-[-.025em] text-neutral-900">Personalizá el análisis</h2>
+          <h2 className="text-[15px] font-semibold tracking-[-.025em] text-neutral-900">Filtros</h2>
         </div>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-neutral-100 text-neutral-600">
           <SlidersHorizontal size={17} strokeWidth={1.9} />
@@ -160,10 +160,10 @@ export function ReportFilters({
               </span>
             ) : null}
           </span>
-          <ChevronDown size={15} className={`transition-transform duration-200 ${advancedOpen ? 'rotate-180' : ''}`} />
+          <ChevronDown size={15} className={`transition-transform duration-200 motion-reduce:transition-none ${advancedOpen ? 'rotate-180' : ''}`} />
         </button>
 
-        <div id="report-advanced-filters" aria-hidden={!advancedOpen} inert={!advancedOpen} className={`report-advanced-panel grid min-w-0 transition-[grid-template-rows,opacity,margin] duration-200 ease-out ${advancedOpen ? 'mt-3 grid-rows-[1fr] opacity-100' : 'mt-0 grid-rows-[0fr] opacity-0 pointer-events-none'}`}>
+        <div id="report-advanced-filters" aria-hidden={!advancedOpen} inert={!advancedOpen} className={`report-advanced-panel grid min-w-0 transition-[grid-template-rows,margin] duration-200 motion-reduce:transition-none ease-out ${advancedOpen ? 'mt-3 grid-rows-[1fr]' : 'mt-0 grid-rows-[0fr] pointer-events-none'}`}>
           <div className="grid min-h-0 min-w-0 grid-cols-2 gap-3 overflow-hidden">
             <div className="min-w-0">
               <span className={labelClass}>Estado</span>

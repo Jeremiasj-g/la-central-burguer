@@ -109,7 +109,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
       <div className="overflow-x-auto">
         {detailView ? (
           <table className="w-full min-w-[1040px] text-left text-sm">
-            <thead className="bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+            <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
               <tr>
                 <th className="px-5 py-3">Fecha de venta</th>
                 <th className="px-4 py-3">Pedido</th>
@@ -122,7 +122,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
             </thead>
             <tbody className="divide-y divide-neutral-100">
               {visibleLines.map(({ item, order }) => (
-                <tr key={item.id} className="transition hover:bg-neutral-50/70">
+                <tr key={item.id} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                   <td className="whitespace-nowrap px-5 py-3.5 text-neutral-500">{formatReportDateTime(order.createdAt)}</td>
                   <td className="px-4 py-3.5 font-medium text-neutral-700">{order.orderCode}</td>
                   <td className="px-4 py-3.5 font-medium text-neutral-900">{item.productName}</td>
@@ -136,7 +136,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
           </table>
         ) : (
         <table className="w-full min-w-[1080px] text-left text-sm">
-          <thead className="bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+          <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
             <tr>
               <th className="px-5 py-3">{groupBy === 'campaign' ? 'Campaña / promoción' : 'Producto'}</th>
               <th className="px-4 py-3 text-right">Pedidos</th>
@@ -150,7 +150,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
           </thead>
           <tbody className="divide-y divide-neutral-100">
             {visibleRows.map(row => (
-              <tr key={row.key} className="transition hover:bg-neutral-50/70">
+              <tr key={row.key} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                 <td className="px-5 py-3.5">
                   <p className="font-semibold text-neutral-900">{row.label}</p>
                   <p className="mt-0.5 text-[11px] font-normal text-neutral-400">{row.subtitle}</p>

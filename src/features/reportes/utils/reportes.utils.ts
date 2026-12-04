@@ -1,3 +1,4 @@
+import { businessDay, businessCalendar, calendarKey, calendarLabel, REPORT_TIME_ZONE } from './report-dates.utils';
 import type {
   ReportDataset,
   ReportDatePreset,
@@ -30,15 +31,11 @@ export function formatOrderSource(source: string) {
   return 'Web';
 }
 
-export function formatDateInput(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+export function formatDateInput(date: Date) { return businessDay(date); }
 
 export function formatReportDate(value: string | Date) {
   return new Intl.DateTimeFormat('es-AR', {
+    timeZone: REPORT_TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -47,6 +44,7 @@ export function formatReportDate(value: string | Date) {
 
 export function formatReportDateTime(value: string) {
   return new Intl.DateTimeFormat('es-AR', {
+    timeZone: REPORT_TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -56,32 +54,30 @@ export function formatReportDateTime(value: string) {
 }
 
 export function getPresetRange(preset: ReportDatePreset, now = new Date()): ReportPresetRange {
-  const businessDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-  const [year, month, day] = businessDay.split('-').map(Number);
-  const today = new Date(year, month - 1, day);
+  const today = businessCalendar(now);
   const from = new Date(today);
   const to = new Date(today);
 
   if (preset === 'yesterday') {
-    from.setDate(from.getDate() - 1);
-    to.setDate(to.getDate() - 1);
+    from.setUTCDate(from.getUTCDate() - 1);
+    to.setUTCDate(to.getUTCDate() - 1);
   }
 
-  if (preset === 'last7') from.setDate(from.getDate() - 6);
-  if (preset === 'last30') from.setDate(from.getDate() - 29);
+  if (preset === 'last7') from.setUTCDate(from.getUTCDate() - 6);
+  if (preset === 'last30') from.setUTCDate(from.getUTCDate() - 29);
 
   if (preset === 'thisMonth') {
-    from.setDate(1);
+    from.setUTCDate(1);
   }
 
   if (preset === 'previousMonth') {
-    from.setMonth(from.getMonth() - 1, 1);
-    to.setDate(0);
+    from.setUTCMonth(from.getUTCMonth() - 1, 1);
+    to.setUTCDate(0);
   }
 
   return {
-    from: formatDateInput(from),
-    to: formatDateInput(to),
+    from: calendarKey(from),
+    to: calendarKey(to),
   };
 }
 
@@ -123,10 +119,10 @@ interface MutableGroup {
 }
 
 function startOfWeek(date: Date) {
-  const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const weekday = copy.getDay();
+  const copy = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const weekday = copy.getUTCDay();
   const delta = weekday === 0 ? -6 : 1 - weekday;
-  copy.setDate(copy.getDate() + delta);
+  copy.setUTCDate(copy.getUTCDate() + delta);
   return copy;
 }
 
@@ -137,26 +133,26 @@ function orderGroupDescriptor(
   delivery: string,
   source: string,
 ) {
-  const date = new Date(createdAt);
+  const date = businessCalendar(createdAt);
 
   if (groupBy === 'day') {
-    const key = formatDateInput(date);
-    return { key, label: formatReportDate(date) };
+    const key = calendarKey(date);
+    return { key, label: calendarLabel(date,{day:'2-digit',month:'2-digit',year:'numeric'}) };
   }
 
   if (groupBy === 'week') {
     const start = startOfWeek(date);
     const end = new Date(start);
-    end.setDate(end.getDate() + 6);
+    end.setUTCDate(end.getUTCDate() + 6);
     return {
-      key: formatDateInput(start),
-      label: `${formatReportDate(start)} — ${formatReportDate(end)}`,
+      key: calendarKey(start),
+      label: `${calendarLabel(start,{day:'2-digit',month:'2-digit',year:'numeric'})} — ${calendarLabel(end,{day:'2-digit',month:'2-digit',year:'numeric'})}`,
     };
   }
 
   if (groupBy === 'month') {
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    const label = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric' }).format(date);
+    const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+    const label = calendarLabel(date,{month:'long',year:'numeric'});
     return { key, label: label.charAt(0).toUpperCase() + label.slice(1) };
   }
 
@@ -168,7 +164,7 @@ function orderGroupDescriptor(
     return { key: source, label: formatOrderSource(source) };
   }
 
-  return { key: delivery, label: delivery === 'delivery' ? 'Delivery' : 'Retiro local' };
+  return source === 'pedidosya' ? {key:'pedidosya',label:'PedidosYa'} : { key: delivery, label: delivery === 'delivery' ? 'Delivery' : 'Retiro local' };
 }
 
 function toGroupRows(groups: Map<string, MutableGroup>, totalRevenue: number): ReportGroupRow[] {
@@ -269,3 +265,6 @@ export const REPORT_GROUP_LABELS: Record<ReportGroupBy, string> = {
   delivery: 'Tipo de entrega',
   source: 'Origen de venta',
 };
+
+export function reportPaymentLabel(payment:string){return payment==='pedidosya'?'PedidosYa':payment==='combinado'?'Combinado':payment==='transferencia'?'Transferencia':payment==='efectivo'?'Efectivo':'Sin dato';}
+export function reportDeliveryLabel(order:{source:string;deliveryMethod:string}){return order.source==='pedidosya'?'PedidosYa':order.deliveryMethod==='delivery'?'Delivery':'Retiro local';}

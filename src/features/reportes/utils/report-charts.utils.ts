@@ -1,3 +1,5 @@
+import { businessCalendar, businessHour, calendarDate, calendarLabel } from './report-dates.utils';
+import { reportPaymentLabel, reportDeliveryLabel } from './reportes.utils';
 import type { ChartPoint } from '@/features/dashboard/types/dashboard.types';
 import type { ReportDataset, ReportFilters } from '../types/reporte.types';
 
@@ -15,32 +17,21 @@ export interface ReportChartData {
   granularity: ReportChartGranularity;
 }
 
-function parseFilterDate(value: string, endOfDay = false) {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Date(
-    year,
-    month - 1,
-    day,
-    endOfDay ? 23 : 0,
-    endOfDay ? 59 : 0,
-    endOfDay ? 59 : 0,
-    endOfDay ? 999 : 0,
-  );
-}
+function parseFilterDate(value: string) { return calendarDate(value); }
 
 function startOfDay(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
 function startOfWeek(date: Date) {
   const result = startOfDay(date);
-  const weekday = result.getDay();
-  result.setDate(result.getDate() + (weekday === 0 ? -6 : 1 - weekday));
+  const weekday = result.getUTCDay();
+  result.setUTCDate(result.getUTCDate() + (weekday === 0 ? -6 : 1 - weekday));
   return result;
 }
 
 function startOfMonth(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), 1);
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
 function differenceInDays(from: Date, to: Date) {
@@ -51,19 +42,19 @@ function getDatasetRange(dataset: ReportDataset, filters: ReportFilters) {
   if (!filters.allTime && filters.from && filters.to) {
     return {
       from: parseFilterDate(filters.from),
-      to: parseFilterDate(filters.to, true),
+      to: parseFilterDate(filters.to),
     };
   }
 
   if (!dataset.orders.length) {
-    const today = new Date();
+    const today = businessCalendar(new Date());
     return { from: startOfDay(today), to: today };
   }
 
-  const timestamps = dataset.orders.map((order) => new Date(order.createdAt).getTime());
+  const timestamps = dataset.orders.reduce((range,order)=>{const t=businessCalendar(order.createdAt).getTime();return {min:Math.min(range.min,t),max:Math.max(range.max,t)};},{min:Infinity,max:-Infinity});
   return {
-    from: new Date(Math.min(...timestamps)),
-    to: new Date(Math.max(...timestamps)),
+    from: new Date(timestamps.min),
+    to: new Date(timestamps.max),
   };
 }
 
@@ -82,32 +73,31 @@ function bucketStart(date: Date, granularity: ReportChartGranularity) {
 
 function bucketKey(date: Date, granularity: ReportChartGranularity) {
   const start = bucketStart(date, granularity);
-  const year = start.getFullYear();
-  const month = String(start.getMonth() + 1).padStart(2, '0');
+  const year = start.getUTCFullYear();
+  const month = String(start.getUTCMonth() + 1).padStart(2, '0');
   if (granularity === 'month') return `${year}-${month}`;
-  const day = String(start.getDate()).padStart(2, '0');
+  const day = String(start.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
 
 function bucketLabel(date: Date, granularity: ReportChartGranularity) {
   if (granularity === 'month') {
-    return new Intl.DateTimeFormat('es-AR', { month: 'short', year: '2-digit' })
-      .format(date)
+    return calendarLabel(date,{month:'short',year:'2-digit'})
       .replace('.', '');
   }
 
   if (granularity === 'week') {
-    return `Sem. ${new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(date)}`;
+    return `Sem. ${calendarLabel(date,{day:'2-digit',month:'2-digit'})}`;
   }
 
-  return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(date);
+  return calendarLabel(date,{day:'2-digit',month:'2-digit'});
 }
 
 function incrementBucket(date: Date, granularity: ReportChartGranularity) {
   const next = new Date(date);
-  if (granularity === 'month') next.setMonth(next.getMonth() + 1);
-  else if (granularity === 'week') next.setDate(next.getDate() + 7);
-  else next.setDate(next.getDate() + 1);
+  if (granularity === 'month') next.setUTCMonth(next.getUTCMonth() + 1);
+  else if (granularity === 'week') next.setUTCDate(next.getUTCDate() + 7);
+  else next.setUTCDate(next.getUTCDate() + 1);
   return next;
 }
 
@@ -117,7 +107,7 @@ function buildTimeline(dataset: ReportDataset, filters: ReportFilters) {
   const values = new Map<string, { revenue: number; orders: number }>();
 
   for (const order of dataset.orders) {
-    const key = bucketKey(new Date(order.createdAt), granularity);
+    const key = bucketKey(businessCalendar(order.createdAt), granularity);
     const current = values.get(key) ?? { revenue: 0, orders: 0 };
     current.revenue += order.total;
     current.orders += 1;
@@ -153,7 +143,7 @@ function aggregateItems(
   const totals = new Map<string, number>();
 
   for (const item of dataset.items) {
-    if (onlyPromotions && !item.isPromotion) continue;
+    if (onlyPromotions && !item.isPromotion && !item.discountCampaignId) continue;
     const key = selector(item);
     if (!key) continue;
     const value = metric === 'quantity' ? item.quantity : item.total;
@@ -183,11 +173,14 @@ export function buildReportChartData(
   dataset: ReportDataset,
   filters: ReportFilters,
 ): ReportChartData {
+  const orders=dataset.orders.filter(order=>order.status!=='cancelado');
+  const ids=new Set(orders.map(order=>order.id));
+  dataset={...dataset,orders,items:dataset.items.filter(item=>ids.has(item.orderId))};
   const timeline = buildTimeline(dataset, filters);
 
   const deliveryCounts = aggregateOrders(
     dataset,
-    (order) => order.deliveryMethod === 'delivery' ? 'Delivery' : 'Retiro local',
+    reportDeliveryLabel,
   );
   const deliveryTotal = deliveryCounts.reduce((total, item) => total + item.value, 0);
   const deliveryMethods = deliveryCounts.map((item) => ({
@@ -198,12 +191,12 @@ export function buildReportChartData(
 
   const paymentMethods = aggregateOrders(
     dataset,
-    (order) => order.paymentMethod === 'transferencia' ? 'Transferencia' : 'Efectivo',
+    order => reportPaymentLabel(order.paymentPreference),
   );
 
   const hours = new Map<number, number>();
   for (const order of dataset.orders) {
-    const hour = new Date(order.createdAt).getHours();
+    const hour = businessHour(order.createdAt);
     hours.set(hour, (hours.get(hour) ?? 0) + 1);
   }
 

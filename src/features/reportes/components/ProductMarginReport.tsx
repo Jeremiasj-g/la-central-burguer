@@ -98,7 +98,7 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
 
       <div className="mt-4 min-w-0 overflow-x-auto rounded-[16px] border border-neutral-200/80 bg-white">
         <table className="w-full min-w-[780px] border-collapse text-left">
-          <thead className="bg-[#f8f8f9] text-[11px] font-medium text-neutral-500">
+          <thead className="border-b border-b-[#D1D5DB] bg-[#f8f8f9] text-[11px] font-medium text-neutral-500">
             <tr>
               <th className="px-4 py-3 font-medium">Producto</th>
               <th className="px-3 py-3 text-right font-medium">Unidades</th>
@@ -111,7 +111,7 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
           </thead>
           <tbody>
             {!isLoading && visible.map((row:ProductMarginRow)=>(
-              <tr key={row.key} className="border-t border-neutral-100 text-[12px] text-neutral-700 transition-colors duration-200 hover:bg-[#fafafa]">
+              <tr key={row.key} className="border-t border-neutral-100 odd:bg-white even:bg-[#F3F4F6] text-[12px] text-neutral-700 transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                 <td className="px-4 py-3">
                   <p className="max-w-[260px] truncate font-medium text-neutral-900" title={row.productName}>{row.productName}</p>
                   <p className="mt-0.5 text-[10px] text-neutral-400">{row.missingUnits ? `${row.missingUnits} u. sin costo · ` : ''}{row.categoryName}</p>
