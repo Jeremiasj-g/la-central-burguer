@@ -13,7 +13,6 @@ import { ROUTES } from '@/shared/constants/routes';
 import { cn } from '@/shared/utils/cn';
 import { getAdminSession, logoutAdmin, type AdminSession } from '@/features/auth/services/auth.service';
 import { BurgerLoader } from '@/shared/components/ui/BurgerLoader';
-import { useAnimatedPresence } from '@/shared/hooks/useAnimatedPresence';
 import { AdminUnsavedChangesProvider, useGuardedNavigation } from './AdminUnsavedChanges';
 import { adminSidebarItemClass, adminSidebarActionClass, adminSidebarIconClass } from './admin-sidebar.styles';
 
@@ -31,18 +30,17 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const mobileMounted = useAnimatedPresence(mobileOpen);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mobilePanelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!mobileOpen || !mobileMounted) return;
+    if (!mobileOpen) return;
     const panel = mobilePanelRef.current;
     if (!panel) return;
     const getFocusable = () => Array.from(panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex="0"]')).filter(element => element.getClientRects().length > 0);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    getFocusable()[0]?.focus();
+    getFocusable()[0]?.focus({ preventScroll: true });
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); }
       if (event.key !== 'Tab') return;
@@ -60,9 +58,9 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
       desktop.removeEventListener('change', handleResize);
       document.removeEventListener('keydown', handleKey);
       document.body.style.overflow = previousOverflow;
-      if (!desktop.matches) menuButtonRef.current?.focus();
+      if (!desktop.matches) menuButtonRef.current?.focus({ preventScroll: true });
     };
-  }, [mobileOpen, mobileMounted]);
+  }, [mobileOpen]);
   const [checked, setChecked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<AdminSession | null>(null);
@@ -202,14 +200,12 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
     <div className="admin-scope min-h-screen bg-[#f5f5f5] text-central-carbon">
       <div className="fixed inset-y-0 left-0 z-40 hidden w-[250px] lg:block">{renderSidebar()}</div>
 
-      {mobileMounted ? (
-        <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn('lcb-side-drawer-overlay fixed inset-0 z-[70] lg:hidden', !mobileOpen && 'pointer-events-none')}>
-          <button type="button" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMobileOpen(false)} className="lcb-side-drawer-backdrop absolute inset-0 bg-black/65"/>
+      <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn('lcb-side-drawer-overlay fixed inset-0 z-[70] lg:hidden', !mobileOpen && 'pointer-events-none')}>
+          <button type="button" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMobileOpen(false)} className="lcb-side-drawer-backdrop absolute inset-0"/>
           <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración" className="lcb-side-drawer-panel relative h-full w-[264px] max-w-[85vw]">
             {renderSidebar(true)}
           </div>
-        </div>
-      ) : null}
+      </div>
 
       <div className="lg:pl-[250px]">
         <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-neutral-200/55 bg-[#f5f5f5]/65 px-4 backdrop-blur-[10px] sm:h-[76px] sm:px-6">

@@ -460,46 +460,42 @@ select {
 }
 
 
-/* Shared side drawer motion, taken from the authenticated customer account. */
+/* Keep both drawer positions mounted so every open/close is a real transition.
+   Match the authenticated account's easing; never animate panel opacity. */
+.lcb-side-drawer-overlay {
+  visibility: hidden;
+  transition: visibility 0s linear 200ms;
+}
+.lcb-side-drawer-overlay[data-state="open"] {
+  visibility: visible;
+  transition-delay: 0s;
+}
 .lcb-side-drawer-backdrop {
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  animation: lcb-side-drawer-backdrop-in 200ms ease-out both;
+  background-color: transparent;
+  -webkit-backdrop-filter: blur(0px);
+  backdrop-filter: blur(0px);
+  transition: background-color 200ms ease-in, backdrop-filter 200ms ease-in, -webkit-backdrop-filter 200ms ease-in;
 }
 .lcb-side-drawer-panel {
-  animation: lcb-side-drawer-in 200ms cubic-bezier(.2,.7,.2,1) both;
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 200ms cubic-bezier(.4,0,.8,.3);
   will-change: transform;
 }
-.lcb-side-drawer-overlay[data-state="closed"] .lcb-side-drawer-backdrop {
-  animation: lcb-side-drawer-backdrop-out 200ms ease-in both;
+.lcb-side-drawer-overlay[data-state="open"] .lcb-side-drawer-backdrop {
+  background-color: rgb(0 0 0 / .65);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  transition-timing-function: ease-out;
 }
-.lcb-side-drawer-overlay[data-state="closed"] .lcb-side-drawer-panel {
-  animation: lcb-side-drawer-out 200ms cubic-bezier(.4,0,.8,.3) both;
+.lcb-side-drawer-overlay[data-state="open"] .lcb-side-drawer-panel {
+  transform: translate3d(0, 0, 0);
+  transition-timing-function: cubic-bezier(.2,.7,.2,1);
 }
-
-@keyframes lcb-side-drawer-backdrop-in {
-  from { background-color: transparent; }
-  to { background-color: rgb(0 0 0 / .65); }
-}
-@keyframes lcb-side-drawer-backdrop-out {
-  from { background-color: rgb(0 0 0 / .65); }
-  to { background-color: transparent; }
-}
-@keyframes lcb-side-drawer-in {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(0); }
-}
-@keyframes lcb-side-drawer-out {
-  from { transform: translateX(0); }
-  to { transform: translateX(-100%); }
-}
-
 @media (prefers-reduced-motion: reduce) {
+  .lcb-side-drawer-overlay,
   .lcb-side-drawer-backdrop,
-  .lcb-side-drawer-panel { animation: none !important; will-change: auto; }
-  .lcb-side-drawer-backdrop { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .lcb-side-drawer-panel { transition: none !important; will-change: auto; }
 }
-
 
 /* Notificaciones del navbar: entrada y salida suaves, idénticas al resto de overlays. */
 @keyframes lcb-notifications-in {
