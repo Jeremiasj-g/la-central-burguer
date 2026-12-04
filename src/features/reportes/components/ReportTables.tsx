@@ -8,7 +8,7 @@ import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import type { ReportDataset, ReportGroupBy, ReportGroupRow, ReportOrder } from '../types/reporte.types';
 import { PromotionReport } from './PromotionReport';
-import { REPORT_TABLE_REGION_CLASS } from './report-table-layout';
+import { REPORT_TABLE_REGION_CLASS, REPORT_TABLE_SURFACE_CLASS, REPORT_TABLE_HEADER_CLASS, REPORT_TABLE_ROW_CLASS } from './report-table-layout';
 import { summarizePromotionSales } from '../utils/report-promotions.utils';
 import {
   reportPaymentLabel,
@@ -92,7 +92,7 @@ export function ReportTables({
   };
   const sortableHeader = (label: string, key: NonNullable<typeof sortKey>, align: 'left' | 'right' = 'right') => (
     <th scope="col" aria-sort={sortKey === key ? (sortDescending ? 'descending' : 'ascending') : 'none'}
-      className={align === 'left' ? 'px-5 py-3 text-left' : 'px-4 py-3 text-right'}>
+      className={align === 'left' ? 'border-b border-b-[#D1D5DB] px-4 py-3 text-left' : 'border-b border-b-[#D1D5DB] px-4 py-3 text-right'}>
       <button type="button" onClick={() => toggleSort(key)}
         className={'inline-flex items-center gap-1.5 font-semibold hover:text-central-orange focus-visible:outline-2 focus-visible:outline-central-orange ' + (align === 'right' ? 'justify-end' : '')}>
         {label}{sortKey===key?(sortDescending?<ArrowDown size={12}/>:<ArrowUp size={12}/>):<ArrowDownUp size={12} className="text-neutral-400"/>}
@@ -128,10 +128,10 @@ export function ReportTables({
     : { page: detailPage, totalItems: detailTotal, onPageChange: onDetailPageChange };
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft">
-      <div className="flex min-w-0 flex-col gap-2 border-b border-neutral-100 px-4 pt-4 sm:px-5">
+    <section className="min-w-0">
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="min-w-0">
-          <h3 className="break-words text-[15px] font-semibold tracking-tight text-neutral-900">Explorar movimientos</h3>
+          <h3 className="break-words text-[20px] font-semibold tracking-[-.035em] text-neutral-950">Explorar movimientos</h3>
         </div>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div className={adminTabListClass+' flex-1'}>
@@ -153,7 +153,7 @@ export function ReportTables({
       </div>
 
       <div hidden={view==='promotions'}>
-        <div className={'flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-neutral-100 px-5 py-4 '+(view==='consolidated'?'':'invisible')} aria-hidden={view!=='consolidated'} inert={view!=='consolidated'}>
+        <div className={'flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-neutral-200 py-4 '+(view==='consolidated'?'':'invisible')} aria-hidden={view!=='consolidated'} inert={view!=='consolidated'}>
           <div className="min-w-0">
             <p className="text-[11px] text-neutral-500">Facturación total en ofertas</p>
             <p className="mt-1 text-[22px] font-semibold leading-tight tracking-tight tabular-nums text-neutral-900">
@@ -172,14 +172,14 @@ export function ReportTables({
         </div>
       </div>
       <div hidden={view==='promotions'}>
-      <div className={REPORT_TABLE_REGION_CLASS} aria-busy={isLoading || (view==='detail' && detailLoading)}>
+      <div className={REPORT_TABLE_REGION_CLASS+' '+REPORT_TABLE_SURFACE_CLASS+' mt-4'} aria-busy={isLoading || (view==='detail' && detailLoading)}>
         {view === 'promotions' ? null : isLoading || (view === 'detail' && detailLoading) ? (
           <ReportTableSkeleton view={view} />
         ) : (
           <div>
             {view === 'consolidated' ? (
               <table className="w-full min-w-[940px] text-left text-sm">
-                <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                <thead className={REPORT_TABLE_HEADER_CLASS}>
                   <tr>
                     {sortableHeader(REPORT_GROUP_LABELS[groupBy], 'label', 'left')}
                     {sortableHeader('Pedidos', 'orders')}
@@ -192,37 +192,37 @@ export function ReportTables({
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {paginatedGroups.map((row) => (
-                    <tr key={row.key} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
+                    <tr key={row.key} className={REPORT_TABLE_ROW_CLASS}>
                       <td className="px-5 py-3.5 font-semibold text-central-carbon">{row.label}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.orders)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.cancelledOrders)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatNumber(row.units)}</td>
-                      <td className="px-4 py-3.5 text-right font-semibold text-central-carbon">{formatCurrency(row.revenue)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(row.averageTicket)}</td>
-                      <td className="px-5 py-3.5 text-right font-semibold text-central-orange">{(row.share * 100).toFixed(1)}%</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.orders)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.cancelledOrders)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.units)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums font-semibold text-central-carbon">{formatCurrency(row.revenue)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(row.averageTicket)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-medium text-neutral-700">{(row.share * 100).toFixed(1)}%</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
               <table className="w-full min-w-[1240px] text-left text-sm">
-                <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
+                <thead className={REPORT_TABLE_HEADER_CLASS}>
                   <tr>
-                    <th className="px-5 py-3">Fecha</th>
-                    <th className="px-4 py-3">Pedido</th>
-                    <th className="px-4 py-3">Origen</th>
-                    <th className="px-4 py-3">Cliente</th>
-                    <th className="px-4 py-3">Entrega</th>
-                    <th className="px-4 py-3">Pago</th>
-                    <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3 text-right">Subtotal</th>
-                    <th className="px-4 py-3 text-right">Delivery</th>
-                    <th className="px-5 py-3 text-right">Total</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Fecha</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Pedido</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Origen</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Cliente</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Entrega</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Pago</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3">Estado</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3 text-right">Subtotal</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3 text-right">Delivery</th>
+                    <th className="border-b border-b-[#D1D5DB] px-4 py-3 text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {detailOrders.map((order) => (
-                    <tr key={order.id} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
+                    <tr key={order.id} className={REPORT_TABLE_ROW_CLASS}>
                       <td className="whitespace-nowrap px-5 py-3.5 text-neutral-600">{formatReportDateTime(order.createdAt)}</td>
                       <td className="px-4 py-3.5 font-semibold text-central-orange">{order.orderCode}</td>
                       <td className="px-4 py-3.5"><span className={`rounded-sm px-2 py-1 text-xs font-semibold ${order.source === 'admin' ? 'bg-red-50 text-red-700' : order.source === 'import' ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700'}`}>{formatOrderSource(order.source)}</span></td>
@@ -230,9 +230,9 @@ export function ReportTables({
                       <td className="px-4 py-3.5 text-neutral-600">{reportDeliveryLabel(order)}</td>
                       <td className="px-4 py-3.5 text-neutral-600">{reportPaymentLabel(order.paymentPreference)}</td>
                       <td className="px-4 py-3.5"><span className={`rounded-sm px-2 py-1 text-xs font-semibold ${order.status === 'cancelado' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>{order.status}</span></td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(order.subtotal)}</td>
-                      <td className="px-4 py-3.5 text-right text-neutral-600">{formatCurrency(order.deliveryCost)}</td>
-                      <td className="px-5 py-3.5 text-right font-semibold text-central-carbon">{formatCurrency(order.total)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(order.subtotal)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(order.deliveryCost)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-semibold text-central-carbon">{formatCurrency(order.total)}</td>
                     </tr>
                   ))}
                 </tbody>

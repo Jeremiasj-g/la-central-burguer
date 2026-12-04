@@ -421,7 +421,7 @@ export function ReportesAdminPage() {
             aria-selected={analysisView === 'charts'}
             aria-controls="reports-panel-charts"
             onClick={() => setAnalysisView('charts')}
-            className={adminTabClass(analysisView === 'charts')+' inline-flex items-center gap-2'}
+            className={adminTabClass(analysisView === 'charts')+' inline-flex items-center gap-2 focus-visible:outline-offset-[-3px]'}
           >
             <BarChart3 size={15} />
             Gráficos
@@ -433,7 +433,7 @@ export function ReportesAdminPage() {
             aria-selected={analysisView === 'tables'}
             aria-controls="reports-panel-tables"
             onClick={() => setAnalysisView('tables')}
-            className={adminTabClass(analysisView === 'tables')+' inline-flex items-center gap-2'}
+            className={adminTabClass(analysisView === 'tables')+' inline-flex items-center gap-2 focus-visible:outline-offset-[-3px]'}
           >
             <Table2 size={15} />
             Tablas
@@ -445,7 +445,7 @@ export function ReportesAdminPage() {
             aria-selected={analysisView === 'profit'}
             aria-controls="reports-panel-profit"
             onClick={() => setAnalysisView('profit')}
-            className={adminTabClass(analysisView === 'profit')+' inline-flex items-center gap-2'}
+            className={adminTabClass(analysisView === 'profit')+' inline-flex items-center gap-2 focus-visible:outline-offset-[-3px]'}
           >
             <TrendingUp size={15} />
             Rentabilidad
