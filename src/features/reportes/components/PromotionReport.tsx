@@ -47,6 +47,12 @@ export function PromotionReport({ dataset, isLoading=false }: { dataset: ReportD
           <p className="text-[20px] font-semibold tracking-[-.035em] text-neutral-950">Facturación de promociones</p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="w-44 shrink-0">
+            <Select aria-label="Agrupar ofertas" variant="light" value={groupBy} disabled={detailView}
+              options={[{value:'campaign',label:'Por campaña'}, {value:'product',label:'Por producto'}]}
+              onValueChange={(value) => setGroupBy(value as PromotionGroupMode)}
+              className="!h-9 !rounded-[10px] !border-neutral-200 !bg-[#f8f8f9] !text-[12px] !font-medium !shadow-none" />
+          </div>
           <div className={adminTabListClass}>
             <button type="button" aria-pressed={!detailView} onClick={() => setDetailView(false)}
               className={adminTabClass(!detailView)}>
@@ -57,14 +63,6 @@ export function PromotionReport({ dataset, isLoading=false }: { dataset: ReportD
               Cada venta
             </button>
           </div>
-          {!detailView ? (
-            <div className="min-w-[150px] flex-1 sm:w-44 sm:flex-none">
-              <Select aria-label="Agrupar ofertas" variant="light" value={groupBy}
-                options={[{value:'campaign',label:'Por campaña'}, {value:'product',label:'Por producto'}]}
-                onValueChange={(value) => setGroupBy(value as PromotionGroupMode)}
-                className="!h-9 !rounded-[10px] !border-neutral-200 !bg-[#f8f8f9] !text-[12px] !font-medium !shadow-none" />
-            </div>
-          ) : null}
         </div>
       </div>
 
