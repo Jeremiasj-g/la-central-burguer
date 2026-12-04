@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowDownUp, BadgePercent, Layers3, List } from 'lucide-react';
 import Skeleton from 'react-loading-skeleton';
 import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
@@ -8,6 +8,7 @@ import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import type { ReportDataset, ReportGroupBy, ReportGroupRow, ReportOrder } from '../types/reporte.types';
 import { PromotionReport } from './PromotionReport';
+import { REPORT_TABLE_REGION_CLASS } from './report-table-layout';
 import { summarizePromotionSales } from '../utils/report-promotions.utils';
 import {
   reportPaymentLabel,
@@ -32,12 +33,11 @@ interface ReportTablesProps {
   onDetailPageChange: (page: number) => void;
 }
 
-const VIEW_TRANSITION_MS = 200;
 const ROWS_PER_PAGE = 10;
 
 function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
   const columnCount = view === 'consolidated' ? 7 : 10;
-  const minWidth = view === 'consolidated' ? 'min-w-[740px]' : 'min-w-[980px]';
+  const minWidth = view === 'consolidated' ? 'min-w-[940px]' : 'min-w-[1240px]';
 
   return (
     <div role="status" aria-live="polite" className={minWidth}>
@@ -73,7 +73,6 @@ export function ReportTables({
   onDetailPageChange,
 }: ReportTablesProps) {
   const [view, setView] = useState<'consolidated' | 'promotions' | 'detail'>('consolidated');
-  const [isTransitioning, setIsTransitioning] = useState(false);
   const [consolidatedPage, setConsolidatedPage] = useState(1);
   const [sortKey, setSortKey] = useState<'label' | 'orders' | 'cancelledOrders' | 'units' | 'revenue' | 'averageTicket' | 'share' | null>(null);
   const [sortDescending, setSortDescending] = useState(true);
@@ -100,7 +99,6 @@ export function ReportTables({
       </button>
     </th>
   );
-  const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const groupOptions = (Object.entries(REPORT_GROUP_LABELS) as [ReportGroupBy, string][]).map(([value, label]) => ({ value, label: `Agrupar por ${label.toLocaleLowerCase('es-AR')}` }));
 
   const offers = useMemo(() => summarizePromotionSales(dataset, 'campaign'), [dataset]);
@@ -111,33 +109,18 @@ export function ReportTables({
     return sortedGroups.slice(start, start + ROWS_PER_PAGE);
   }, [sortedGroups, consolidatedPage]);
 
-  useEffect(() => () => {
-    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-  }, []);
-
   useEffect(() => {
     setConsolidatedPage(1);
   }, [groups, groupBy]);
 
-  function beginContentTransition(update: () => void) {
-    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
-    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){update();return;}
-    setIsTransitioning(true);
-    update();
-    transitionTimerRef.current = setTimeout(() => {
-      setIsTransitioning(false);
-      transitionTimerRef.current = null;
-    }, VIEW_TRANSITION_MS);
-  }
-
   function handleViewChange(nextView: 'consolidated' | 'promotions' | 'detail') {
     if (nextView === view) return;
-    beginContentTransition(() => setView(nextView));
+    setView(nextView);
   }
 
   function handleGroupChange(nextGroup: ReportGroupBy) {
     if (nextGroup === groupBy) return;
-    beginContentTransition(() => onGroupByChange(nextGroup));
+    onGroupByChange(nextGroup);
   }
 
   const pagination = view === 'consolidated'
@@ -146,13 +129,12 @@ export function ReportTables({
 
   return (
     <section className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-soft">
-      <div className="flex min-w-0 flex-col gap-3 border-b border-neutral-100 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex min-w-0 flex-col gap-2 border-b border-neutral-100 px-4 pt-4 sm:px-5">
         <div className="min-w-0">
           <h3 className="break-words text-[15px] font-semibold tracking-tight text-neutral-900">Explorar movimientos</h3>
-          <p className="mt-1 break-words text-[11px] leading-5 text-neutral-500">Agrupados o individuales · 10 registros por página</p>
         </div>
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <div className={adminTabListClass}>
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div className={adminTabListClass+' flex-1'}>
             <button type="button" aria-pressed={view === 'consolidated'} onClick={() => handleViewChange('consolidated')} className={adminTabClass(view==='consolidated')+' inline-flex items-center gap-2'}>
               <Layers3 size={14} className="shrink-0" /> <span>Consolidado</span>
             </button>
@@ -164,16 +146,14 @@ export function ReportTables({
             </button>
           </div>
 
-          {view === 'consolidated' ? (
-            <div className="w-full sm:w-48 sm:flex-none">
+          <div className={'w-full pb-2 sm:w-48 sm:flex-none '+(view==='consolidated'?'':'invisible')} inert={view!=='consolidated'} aria-hidden={view!=='consolidated'}>
               <Select aria-label="Agrupar reporte" variant="light" value={groupBy} options={groupOptions} onValueChange={(nextGroup) => handleGroupChange(nextGroup as ReportGroupBy)} className="!h-9 !rounded-[10px] !border-neutral-200 !bg-[#f8f8f9] !text-[12px] !font-medium !shadow-none" />
-            </div>
-          ) : null}
+          </div>
         </div>
       </div>
 
-      {view === 'consolidated' ? (
-        <div className="flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-neutral-100 px-5 py-4">
+      <div hidden={view==='promotions'}>
+        <div className={'flex flex-wrap items-center gap-x-7 gap-y-3 border-b border-neutral-100 px-5 py-4 '+(view==='consolidated'?'':'invisible')} aria-hidden={view!=='consolidated'} inert={view!=='consolidated'}>
           <div className="min-w-0">
             <p className="text-[11px] text-neutral-500">Facturación total en ofertas</p>
             <p className="mt-1 text-[22px] font-semibold leading-tight tracking-tight tabular-nums text-neutral-900">
@@ -190,14 +170,13 @@ export function ReportTables({
             Ver desglose de ofertas
           </button>
         </div>
-      ) : null}
-      <div className="min-h-[30rem] max-w-full overflow-x-auto overscroll-x-contain sm:min-h-[34rem] xl:min-h-[38rem]">
-        {view === 'promotions' ? (
-          isLoading?<ReportTableSkeleton view="consolidated"/>:<PromotionReport dataset={dataset} />
-        ) : isLoading || isTransitioning || (view === 'detail' && detailLoading) ? (
+      </div>
+      <div hidden={view==='promotions'}>
+      <div className={REPORT_TABLE_REGION_CLASS} aria-busy={isLoading || (view==='detail' && detailLoading)}>
+        {view === 'promotions' ? null : isLoading || (view === 'detail' && detailLoading) ? (
           <ReportTableSkeleton view={view} />
         ) : (
-          <div className="report-table-enter">
+          <div>
             {view === 'consolidated' ? (
               <table className="w-full min-w-[940px] text-left text-sm">
                 <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
@@ -266,14 +245,18 @@ export function ReportTables({
         )}
       </div>
 
-      {view !== 'promotions' && !isTransitioning && !(view === 'detail' && detailLoading) ? (
+      <div inert={isLoading || (view==='detail' && detailLoading)} aria-busy={isLoading || (view==='detail' && detailLoading)}>
         <TablePagination
           page={pagination.page}
           pageSize={ROWS_PER_PAGE}
           totalItems={pagination.totalItems}
           onPageChange={pagination.onPageChange}
         />
-      ) : null}
+      </div>
+      </div>
+      <div hidden={view!=='promotions'}>
+        <PromotionReport dataset={dataset} isLoading={isLoading}/>
+      </div>
     </section>
   );
 }

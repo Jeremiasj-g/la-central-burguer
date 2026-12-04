@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Info, Search, TrendingDown, TrendingUp } from 'lucide-react';
 import { Select } from '@/shared/components/ui/Select';
+import { REPORT_MARGIN_REGION_CLASS } from './report-table-layout';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { cn } from '@/shared/utils/cn';
 import { formatCurrency } from '@/shared/utils/format.utils';
@@ -96,7 +97,7 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
         </div>
       </div>
 
-      <div className="mt-4 min-w-0 overflow-x-auto rounded-[16px] border border-neutral-200/80 bg-white">
+      <div className={REPORT_MARGIN_REGION_CLASS+' mt-4 rounded-[16px] border border-neutral-200/80 bg-white'} aria-busy={isLoading}>
         <table className="w-full min-w-[780px] border-collapse text-left">
           <thead className="border-b border-b-[#D1D5DB] bg-[#f8f8f9] text-[11px] font-medium text-neutral-500">
             <tr>
@@ -133,11 +134,11 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
               </tr>
             ))}
             {!isLoading && visible.length===0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-[12px] text-neutral-500">No hay productos para estos filtros.</td></tr>}
-            {isLoading && Array.from({ length: 6 }, (_, index) => (
-              <tr key={index} className="border-t border-neutral-100" aria-hidden="true">
+            {isLoading && Array.from({ length: 12 }, (_, index) => (
+              <tr key={index} className="h-[60px] border-t border-neutral-100" aria-hidden="true">
                 {Array.from({ length: 7 }, (_, cell) => (
                   <td key={cell} className="px-4 py-4">
-                    <div className={'h-3 animate-pulse rounded bg-neutral-100 ' + (cell === 0 ? 'w-3/4' : 'ml-auto w-2/3')} />
+                    <div className={'h-3 motion-safe:animate-pulse rounded bg-neutral-100 ' + (cell === 0 ? 'w-3/4' : 'ml-auto w-2/3')} />
                   </td>
                 ))}
               </tr>
@@ -145,7 +146,7 @@ export function ProductMarginReport({ analysis, isLoading }: { analysis: Product
           </tbody>
         </table>
       </div>
-      <TablePagination page={currentPage} pageSize={12} totalItems={filtered.length} onPageChange={setPage} />
+      <div inert={isLoading} aria-busy={isLoading}><TablePagination page={currentPage} pageSize={12} totalItems={filtered.length} onPageChange={setPage} /></div>
     </section>
   );
 }

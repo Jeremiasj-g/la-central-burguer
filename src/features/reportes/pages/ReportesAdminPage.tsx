@@ -408,12 +408,12 @@ export function ReportesAdminPage() {
         <p className="mt-2 text-[11px] leading-5 text-neutral-400">Solo movimientos verificados: {collections ? `${collections.payments} cobros, ${collections.refunds} reintegros y ${collections.reversals} correcciones` : 'cargando…'}. No se consideran cobrados automáticamente los pedidos históricos.</p>
       </section>
 
-      <section className="mb-5 mt-9 flex min-w-0 flex-col justify-between gap-4 border-b border-neutral-200 pb-4 sm:flex-row sm:items-center">
+      <section className="mb-5 mt-9 flex min-w-0 flex-col gap-2">
         <div className="min-w-0">
           <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis</h2>
 
         </div>
-        <div role="tablist" aria-label="Vistas del análisis" className={adminTabListClass}>
+        <div role="tablist" aria-label="Vistas del análisis" className={adminTabListClass+' justify-start'}>
           <button
             type="button"
             id="reports-tab-charts"

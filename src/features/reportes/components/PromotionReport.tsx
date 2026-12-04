@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Select } from '@/shared/components/ui/Select';
+import Skeleton from 'react-loading-skeleton';
+import { REPORT_TABLE_REGION_CLASS } from './report-table-layout';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import type { ReportDataset } from '../types/reporte.types';
 import { formatCurrency, formatNumber, formatReportDateTime } from '../utils/reportes.utils';
@@ -9,7 +11,7 @@ import { summarizePromotionSales, type PromotionGroupMode, type PromotionScope }
 
 const PAGE_SIZE = 10;
 
-export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
+export function PromotionReport({ dataset, isLoading=false }: { dataset: ReportDataset; isLoading?:boolean }) {
   const [groupBy, setGroupBy] = useState<PromotionGroupMode>('campaign');
   const [scope, setScope] = useState<PromotionScope>('all');
   const [detailView, setDetailView] = useState(false);
@@ -106,7 +108,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
         <span className="ml-auto text-[11px] text-neutral-400">Facturado en la selección: <strong className="font-semibold tabular-nums text-neutral-800">{formatCurrency(summary.revenue)}</strong></span>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className={REPORT_TABLE_REGION_CLASS} aria-busy={isLoading}>
         {detailView ? (
           <table className="w-full min-w-[1040px] text-left text-sm">
             <thead className="border-b border-b-[#D1D5DB] bg-neutral-50 text-[11px] font-semibold uppercase tracking-wider text-neutral-500">
@@ -121,7 +123,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {visibleLines.map(({ item, order }) => (
+              {isLoading ? <PromotionSkeleton columns={7}/> : visibleLines.map(({ item, order }) => (
                 <tr key={item.id} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                   <td className="whitespace-nowrap px-5 py-3.5 text-neutral-500">{formatReportDateTime(order.createdAt)}</td>
                   <td className="px-4 py-3.5 font-medium text-neutral-700">{order.orderCode}</td>
@@ -149,7 +151,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
-            {visibleRows.map(row => (
+            {isLoading ? <PromotionSkeleton columns={groupBy==='product'?8:7}/> : visibleRows.map(row => (
               <tr key={row.key} className="odd:bg-white even:bg-[#F3F4F6] transition-colors duration-200 motion-reduce:transition-none hover:!bg-neutral-100">
                 <td className="px-5 py-3.5">
                   <p className="font-semibold text-neutral-900">{row.label}</p>
@@ -169,7 +171,7 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
           </tbody>
         </table>
         )}
-        {!(detailView ? soldLines.length : summary.rows.length) ? (
+        {!isLoading && !(detailView ? soldLines.length : summary.rows.length) ? (
           <div className="px-5 py-10 text-center text-[13px] text-neutral-500">No se registraron ventas promocionales con estos filtros.</div>
         ) : null}
       </div>
@@ -181,7 +183,11 @@ export function PromotionReport({ dataset }: { dataset: ReportDataset }) {
           ? ` ${formatNumber(summary.savingsUntrackedUnits)} unidades promocionales no tienen precio original histórico guardado, por lo que no se estima su ahorro.`
           : ''}
       </p>
-      <TablePagination page={page} pageSize={PAGE_SIZE} totalItems={detailView ? soldLines.length : summary.rows.length} onPageChange={setPage} />
+      <div inert={isLoading} aria-busy={isLoading}><TablePagination page={page} pageSize={PAGE_SIZE} totalItems={detailView ? soldLines.length : summary.rows.length} onPageChange={setPage} /></div>
     </>
   );
+}
+
+function PromotionSkeleton({columns}:{columns:number}) {
+  return Array.from({length:PAGE_SIZE},(_,row)=><tr key={row} aria-hidden="true" className="h-[60px] odd:bg-white even:bg-[#F3F4F6]">{Array.from({length:columns},(_,col)=><td key={col} className="px-4 py-3"><Skeleton height={12} width="65%" /></td>)}</tr>);
 }
