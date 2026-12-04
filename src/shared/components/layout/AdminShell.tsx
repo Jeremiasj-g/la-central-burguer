@@ -203,8 +203,11 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
       <div className="fixed inset-y-0 left-0 z-40 hidden w-[250px] lg:block">{renderSidebar()}</div>
 
       {mobileMounted ? (
-        <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn("lcb-admin-mobile-overlay fixed inset-0 z-50 lg:hidden", !mobileOpen && "pointer-events-none")} onClick={() => setMobileOpen(false)}>
-          <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración" className="lcb-admin-mobile-panel h-full w-[min(290px,86vw)]" onClick={(event) => event.stopPropagation()}>{renderSidebar(true)}</div>
+        <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn('lcb-side-drawer-overlay fixed inset-0 z-[70] lg:hidden', !mobileOpen && 'pointer-events-none')}>
+          <button type="button" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMobileOpen(false)} className="lcb-side-drawer-backdrop absolute inset-0 bg-black/65"/>
+          <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración" className="lcb-side-drawer-panel relative h-full w-[264px] max-w-[85vw]">
+            {renderSidebar(true)}
+          </div>
         </div>
       ) : null}
 
