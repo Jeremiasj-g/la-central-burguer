@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { AdminNotifications } from './AdminNotifications';
@@ -200,12 +201,20 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
     <div className="admin-scope min-h-screen bg-[#f5f5f5] text-central-carbon">
       <div className="fixed inset-y-0 left-0 z-40 hidden w-[250px] lg:block">{renderSidebar()}</div>
 
-      <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen} className={cn('lcb-side-drawer-overlay fixed inset-0 z-[70] lg:hidden', !mobileOpen && 'pointer-events-none')}>
-          <button type="button" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMobileOpen(false)} className="lcb-side-drawer-backdrop absolute inset-0"/>
-          <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración" className="lcb-side-drawer-panel relative h-full w-[264px] max-w-[85vw]">
+      {typeof document !== 'undefined' && createPortal(
+        <div data-state={mobileOpen ? 'open' : 'closed'} aria-hidden={!mobileOpen} inert={!mobileOpen}
+          className="admin-scope lcb-side-drawer-overlay fixed inset-0 z-[70] lg:hidden"
+          style={{pointerEvents: mobileOpen ? 'auto' : 'none'}}>
+          <button type="button" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMobileOpen(false)}
+            className="lcb-side-drawer-backdrop" />
+          <div ref={mobilePanelRef} role="dialog" aria-modal={mobileOpen} aria-label="Menú de administración"
+            className="lcb-side-drawer-panel"
+            style={{transform: mobileOpen ? 'translate3d(0,0,0)' : 'translate3d(-100%,0,0)'}}>
             {renderSidebar(true)}
           </div>
-      </div>
+        </div>,
+        document.body,
+      )}
 
       <div className="lg:pl-[250px]">
         <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-neutral-200/55 bg-[#f5f5f5]/65 px-4 backdrop-blur-[10px] sm:h-[76px] sm:px-6">

@@ -460,9 +460,9 @@ select {
 }
 
 
-/* Keep both drawer positions mounted so every open/close is a real transition.
-   Match the authenticated account's easing; never animate panel opacity. */
+/* Independent fixed layers: backdrop below, fully opaque drawer above. */
 .lcb-side-drawer-overlay {
+  isolation: isolate;
   visibility: hidden;
   transition: visibility 0s linear 200ms;
 }
@@ -471,15 +471,28 @@ select {
   transition-delay: 0s;
 }
 .lcb-side-drawer-backdrop {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
   background-color: transparent;
-  -webkit-backdrop-filter: blur(0px);
-  backdrop-filter: blur(0px);
-  transition: background-color 200ms ease-in, backdrop-filter 200ms ease-in, -webkit-backdrop-filter 200ms ease-in;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: background-color 200ms ease-in;
 }
 .lcb-side-drawer-panel {
-  transform: translate3d(-100%, 0, 0);
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 264px;
+  max-width: 85vw;
+  background: #191b20;
   transition: transform 200ms cubic-bezier(.4,0,.8,.3);
-  will-change: transform;
 }
 .lcb-side-drawer-overlay[data-state="open"] .lcb-side-drawer-backdrop {
   background-color: rgb(0 0 0 / .65);
@@ -488,13 +501,12 @@ select {
   transition-timing-function: ease-out;
 }
 .lcb-side-drawer-overlay[data-state="open"] .lcb-side-drawer-panel {
-  transform: translate3d(0, 0, 0);
   transition-timing-function: cubic-bezier(.2,.7,.2,1);
 }
 @media (prefers-reduced-motion: reduce) {
   .lcb-side-drawer-overlay,
   .lcb-side-drawer-backdrop,
-  .lcb-side-drawer-panel { transition: none !important; will-change: auto; }
+  .lcb-side-drawer-panel { transition: none !important; }
 }
 
 /* Notificaciones del navbar: entrada y salida suaves, idénticas al resto de overlays. */
