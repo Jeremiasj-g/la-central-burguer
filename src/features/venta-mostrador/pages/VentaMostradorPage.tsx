@@ -47,7 +47,7 @@ export function VentaMostradorPage() {
   return <div className="counter-wallet min-w-0"><h1 className="mb-5 text-[28px] font-semibold tracking-tight text-neutral-950 sm:text-[34px]">Venta mostrador</h1><SalesForm channel="counter"/></div>;
 }
 
-export function SalesForm({channel,onLock}:{channel:SalesChannel;onLock?:(locked:boolean)=>void}) {
+export function SalesForm({channel,onLock}:{channel:SalesChannel;onLock?:(locked:boolean,busy?:boolean)=>void}) {
   const isPedidosYa=channel==='pedidosya';
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -73,7 +73,7 @@ export function SalesForm({channel,onLock}:{channel:SalesChannel;onLock?:(locked
   const [cancelTarget, setCancelTarget] = useState<CounterSaleListItem | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
-  useEffect(()=>{onLock?.(submitting||cancelling||cart.length>0||Boolean(editingSale)||Boolean(cancelTarget));return ()=>onLock?.(false);},[submitting,cancelling,cart.length,editingSale,cancelTarget,onLock]);
+  useEffect(()=>{onLock?.(submitting||cancelling||cart.length>0||Boolean(editingSale)||Boolean(cancelTarget),submitting||cancelling);return ()=>onLock?.(false);},[submitting,cancelling,cart.length,editingSale,cancelTarget,onLock]);
 
   async function loadProducts(background = false) {
     if (!background) setLoading(true);

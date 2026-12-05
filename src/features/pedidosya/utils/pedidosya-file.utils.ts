@@ -1,4 +1,4 @@
-import { parseCsv } from './pedidosya-import.utils';
+import { parseCsv, suggestHeaderIndex } from './pedidosya-import.utils';
 
 // Read standard unencrypted XLSX ZIP/XML in the browser. No external upload or runtime dependency.
 const MAX=20*1024*1024;
@@ -58,6 +58,6 @@ export async function readReportFile(file:File){
  if(!file.size||file.size>MAX)throw new Error('Seleccioná un archivo de hasta 20 MB.');
  const rows=/\.xlsx$/i.test(file.name)?await readXlsx(file):/\.csv$/i.test(file.name)?parseCsv(await file.text()):(()=>{throw new Error('Usá un archivo XLSX o CSV UTF-8.');})();
  if(rows.length<2)throw new Error('El archivo no contiene pedidos.');
- const headers=rows[0].map(v=>v.trim());if(headers.length>256||headers.some(v=>!v)||new Set(headers).size!==headers.length)throw new Error('La primera fila debe contener encabezados únicos y sin espacios vacíos.');
- return {headers,data:rows.slice(1)};
+ if(rows.length>5100)throw new Error('El archivo supera las 5000 filas de pedidos. Dividilo en reportes más pequeños.');
+ return {rows,headerIndex:suggestHeaderIndex(rows)};
 }

@@ -1,10 +1,7 @@
 import { fields, type Field, type ImportedRow, type Mapping, type Status } from '../types/pedidosya.types';
 
 export function normalize(value:string) {return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
-export function parseCsv(text:string):string[][] {
- const input=text.replace(/^\uFEFF/,'');
- const head=input.split(/\r?\n/,1)[0];
- const delimiter=head.includes(';')?';':head.includes('\t')?'\t':',';
+function parseDelimited(input:string,delimiter:string):string[][] {
  const rows:string[][]=[]; let row:string[]=[];let cell='';let quoted=false;
  for(let i=0;i<input.length;i++){
   const c=input[i];
@@ -17,17 +14,67 @@ export function parseCsv(text:string):string[][] {
  row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
  return rows;
 }
+export function parseCsv(text:string):string[][] {
+ const input=text.replace(/^\uFEFF/,'');
+ const candidates=[';',',','\t'].flatMap(delimiter=>{
+  try {const rows=parseDelimited(input,delimiter);const widths=rows.slice(0,60).map(r=>r.length);const repeated=Math.max(0,...widths.map(w=>w>1?widths.filter(v=>v===w).length:0));
+   const recognized=Math.max(0,...rows.slice(0,40).map(r=>Object.keys(autoMapping(uniqueHeaders(r))).length));
+   return [{rows,score:recognized*10000+repeated*100+Math.max(0,...widths)}];
+  }catch{return [];}
+ });
+ candidates.sort((a,b)=>b.score-a.score);
+ if(!candidates.length)throw new Error('No se pudo leer el CSV. Revisá las comillas y el separador.');
+ return candidates[0].rows;
+}
 const aliases:Partial<Record<Field,string[]>>={
- store:['tienda','local','nombre de tienda','nombre del local','id tienda'],external_id:['numero de pedido','id pedido','id del pedido','pedido','nro de pedido','numero de orden'],
- ordered_on:['fecha del pedido','fecha de pedido','fecha','fecha y hora del pedido'],status_label:['estado','estado del pedido'],gross:['facturacion bruta','total del pedido','importe del pedido','venta bruta'],
+ store:['tienda','local','nombre de tienda','nombre del local','id tienda','nombre de la tienda','restaurante','sucursal','nombre del restaurante','store name','store'],external_id:['numero de pedido','id pedido','id del pedido','pedido','nro de pedido','numero de orden','numero del pedido','codigo de pedido','codigo del pedido','id de pedido','order id','order number'],
+ ordered_on:['fecha del pedido','fecha de pedido','fecha','fecha y hora del pedido','fecha y hora de pedido','fecha de creacion','fecha de la orden','order date'],status_label:['estado','estado del pedido','estado de pedido','estado de la orden','order status'],gross:['facturacion bruta','total del pedido','importe del pedido','venta bruta'],
  store_discount:['descuento del local','descuentos del local'],advertising:['publicidad','cargo por publicidad'],taxes:['impuestos'],commission:['comision pedidosya','comision de pedidosya'],
  online_fee:['comision pagos online','comision por pagos online'],operational_fee:['gastos operativos','costos operativos'],payout:['importe de pago'],cash:['efectivo cobrado'],debt:['importe adeudado'],
  articles:['articulos del pedido'],cancellation_reason:['motivo de cancelacion'],
 };
 export function autoMapping(headers:string[]):Mapping {
  const result:Mapping={};
- for(const [key,label] of fields){const match=headers.find(h=>[normalize(label),...(aliases[key]??[])].includes(normalize(h)));if(match)result[key]=match;}
+ for(const [key,label] of fields){const matches=headers.filter(h=>[normalize(label),...(aliases[key]??[])].includes(normalize(h.replace(/ \[columna [A-Z]+\]$/,''))));if(matches.length===1)result[key]=matches[0];}
  return result;
+}
+export function columnLetter(index:number):string {
+ let n=index+1,s='';while(n>0){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26);}return s;
+}
+export function uniqueHeaders(row:string[],width=row.length):string[]{
+ const clean=Array.from({length:width},(_,i)=>(row[i]??'').trim());
+ const counts=new Map<string,number>();
+ for(const h of clean)counts.set(normalize(h),(counts.get(normalize(h))??0)+1);
+ const reserved=new Set(clean.filter(Boolean));const used=new Set<string>();
+ return clean.map((h,i)=>{
+  let name=h;
+  if(!h||counts.get(normalize(h))!>1||used.has(h)){const stem=h||'Sin encabezado';name=stem+' [columna '+columnLetter(i)+']';while(reserved.has(name)||used.has(name))name+=' ·';}
+  used.add(name);return name;
+ });
+}
+export function suggestHeaderIndex(rows:string[][]):number{
+ let best=0,score=-1;
+ for(let i=0;i<Math.min(rows.length-1,50);i++){
+  const headers=uniqueHeaders(rows[i]),mapping=autoMapping(headers);
+  const required=fields.filter(([key,,mandatory])=>mandatory&&mapping[key]).length;
+  const n=required*100+Object.keys(mapping).length;
+  if(n>score){best=i;score=n;}
+ }
+ return best;
+}
+export function prepareReportRows(rows:string[][],headerIndex:number){
+ if(!Number.isInteger(headerIndex)||headerIndex<0||headerIndex>=rows.length-1)throw new Error('Elegí la fila que contiene los nombres de las columnas.');
+ const data=rows.slice(headerIndex+1).filter(r=>r.some(v=>v.trim()));
+ const width=Math.max(rows[headerIndex].length,...data.map(r=>r.length));
+ if(!data.length||width>256)throw new Error('El reporte debe contener pedidos y hasta 256 columnas.');
+ return {headers:uniqueHeaders(rows[headerIndex],width),data};
+}
+export function importedPeriod(rows:ImportedRow[]){
+ const dates=rows.map(r=>String(r.ordered_on??'')).filter(Boolean).sort();
+ if(!dates.length)return null;
+ const to=dates[dates.length-1],earliest=dates[0];
+ const earliestAllowed=new Date(Date.parse(to)-366*86400000).toISOString().slice(0,10);
+ return {from:earliest<earliestAllowed?earliestAllowed:earliest,to,limited:earliest<earliestAllowed};
 }
 export function parseAmount(value:string):number|null{
  let s=value.trim().replace(/[$\s\u00a0]/g,'');if(!s)return null;
@@ -46,10 +93,16 @@ function dateValue(value:string):string{
  return iso;
 }
 function statusValue(value:string):Status{const s=normalize(value);if(['entregado','entregada','delivered','completado','completada'].includes(s))return 'delivered';if(/cancel|rechaz/.test(s))return 'cancelled';return 'other';}
+function parseDuration(value:string):number{
+ const parts=value.split(':').map(Number);
+ if(parts[1]>=60||(parts[2]??0)>=60)throw new Error('Duración inválida: '+value);
+ return Math.round((parts[0]*60+parts[1]+(parts[2]??0)/60)*100)/100;
+}
 const textFields=new Set<Field>(['store','external_id','ordered_on','status_label','cancellation_reason','articles']);
-export function buildRows(headers:string[], data:string[][], mapping:Mapping, negativeCharges:boolean):ImportedRow[]{
+export function buildRows(headers:string[], data:string[][], mapping:Mapping, negativeCharges:boolean, firstDataRow=2):ImportedRow[]{
  if(new Set(headers).size!==headers.length)throw new Error('Hay encabezados repetidos.');
  const assigned=Object.values(mapping).filter(Boolean);
+ if(assigned.some(h=>!headers.includes(h!)))throw new Error('Una columna asociada ya no existe. Revisá las equivalencias.');
  if(new Set(assigned).size!==assigned.length)throw new Error('No asignes una misma columna a dos campos.');
  for(const [key,label,required] of fields)if(required&&!mapping[key])throw new Error('Asociá la columna: '+label);
  if(!data.length||data.length>5000)throw new Error('El archivo debe contener entre 1 y 5000 pedidos.');
@@ -61,7 +114,7 @@ export function buildRows(headers:string[], data:string[][], mapping:Mapping, ne
     if(!mapping[key])continue;
     const value=String(line[headers.indexOf(mapping[key]!)]??'').trim();
     if(textFields.has(key))row[key]=value||null;
-    else {const n=parseAmount(value);row[key]=n!==null&&negativeCharges&&['store_discount','advertising','taxes','commission','online_fee','operational_fee','other_fee','debt'].includes(key)?-n:n;}
+    else {const n=['preparation_minutes','delivery_minutes','pickup_delivery_minutes'].includes(key)&&/^\d+:\d{2}(?::\d{2})?$/.test(value)?parseDuration(value):parseAmount(value);row[key]=n!==null&&negativeCharges&&['store_discount','advertising','taxes','commission','online_fee','operational_fee','other_fee','debt'].includes(key)?-n:n;}
    }
    if(!row.store||!row.external_id||!row.status_label)throw new Error('Falta tienda, pedido o estado.');
    if(String(row.store).length>200||String(row.external_id).length>200)throw new Error('Identificador demasiado largo.');
@@ -70,6 +123,6 @@ export function buildRows(headers:string[], data:string[][], mapping:Mapping, ne
    for(const key of ['gross','preparation_minutes','delivery_minutes','pickup_delivery_minutes'] as const)if(typeof row[key]==='number'&&Number(row[key])<0)throw new Error('Valor negativo: '+key);
    const id=JSON.stringify([row.store,row.external_id]);if(seen.has(id))throw new Error('Pedido repetido en el archivo.');seen.add(id);
    return row;
-  }catch(e){throw new Error('Fila '+(i+2)+': '+(e instanceof Error?e.message:'Dato inválido'));}
+  }catch(e){throw new Error('Fila '+(i+firstDataRow)+': '+(e instanceof Error?e.message:'Dato inválido'));}
  });
 }

@@ -25,3 +25,7 @@ export type SettlementInput = Omit<Settlement,'id'>;
 export interface Revision {id:number; created_at:string; previous_row:ImportedRow; next_row:ImportedRow}
 
 export type ProductMapping = {id:string;store:string;external_name:string;product_id:string};
+
+export type OrderSortKey = 'external_id'|'ordered_on'|'status_label'|'gross'|'estimated_net'|'order_code';
+export type OrderSort = {key:OrderSortKey;descending:boolean};
+export type ImportedPeriod = {from:string;to:string;limited:boolean};

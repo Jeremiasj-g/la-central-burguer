@@ -6,3 +6,7 @@
 - El margen de contribución solo se calcula cuando hay costo histórico completo vinculado y neto estimado. No se usa el costo actual ni se considera utilidad neta. Liquidaciones: referencia bancaria única por tienda; se registran importes confirmados, sin inferir cobros.
 - El informe limita el período a 367 días y las páginas a 20 registros. Las importaciones limitan 5000 filas y 20 MB de archivo.
 - Producción: no aplicar sin autorización, comprobar reporte original, permisos, pruebas reales y build. Para reversión de aplicación, volver al commit anterior; no borrar tablas que ya contengan datos sin respaldo/decisión explícita.
+
+- Importación: detecta la fila probable de encabezados y permite corregirla. Las columnas vacías/repetidas tienen identificadores por letra; no se asignan automáticamente equivalencias ambiguas. Al guardar se selecciona el período importado (máximo 367 días visibles a la vez). Ordenamiento de pedidos y exportación por filtros en servidor, hasta 10.000 filas por archivo.
+
+- El primer acceso abre el mes más reciente si los pedidos guardados corresponden a meses anteriores. Los botones Excel respetan el período y los filtros; el historial exporta sus resultados filtrados y las acreditaciones se exportan por separado.

@@ -245,6 +245,7 @@ export interface Database {
     Functions: {
       admin_import_pedidosya: {Args:{p_filename:string;p_rows:Json};Returns:Json};
       admin_link_pedidosya: {Args:{p_id:string;p_code:string};Returns:undefined};
+      admin_pedidosya_report_sorted: {Args:{p_from:string;p_to:string;p_search:string;p_status:string;p_page:number;p_sort:string;p_desc:boolean;p_size:number};Returns:Json};
       admin_pedidosya_report: {Args:{p_from:string;p_to:string;p_search:string;p_status:string;p_page:number};Returns:Json};
       admin_save_pedidosya_sale: { Args: { payload: Json }; Returns: Json };
       my_customer_account: {Args: Record<PropertyKey, never>; Returns: Json};
