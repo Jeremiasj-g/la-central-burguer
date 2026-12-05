@@ -17,7 +17,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { adminTabListClass, adminTabClass } from '@/shared/components/ui/admin-tab.styles';
 import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
@@ -45,12 +44,10 @@ type CartLine = {
 };
 
 export function VentaMostradorPage() {
-  const [channel,setChannel]=useState<SalesChannel>('counter');
-  const [locked,setLocked]=useState(false);
-  return <div className="counter-wallet min-w-0"><div className="mb-5"><h1 className="text-[28px] font-semibold tracking-tight text-neutral-950 sm:text-[34px]">Ventas</h1><div role="tablist" aria-label="Canal de venta" className={adminTabListClass}>{(['counter','pedidosya'] as const).map(id=><button key={id} type="button" role="tab" aria-selected={channel===id} disabled={locked} onClick={()=>setChannel(id)} className={adminTabClass(channel===id)+(id==='pedidosya'&&channel===id?' !border-[#EA044E] !text-[#EA044E]':'')}>{id==='counter'?'Venta mostrador':'PedidosYa'}</button>)}</div></div><SalesForm key={channel} channel={channel} onLock={setLocked}/></div>;
+  return <div className="counter-wallet min-w-0"><h1 className="mb-5 text-[28px] font-semibold tracking-tight text-neutral-950 sm:text-[34px]">Venta mostrador</h1><SalesForm channel="counter"/></div>;
 }
 
-function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean)=>void}) {
+export function SalesForm({channel,onLock}:{channel:SalesChannel;onLock?:(locked:boolean)=>void}) {
   const isPedidosYa=channel==='pedidosya';
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -76,7 +73,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
   const [cancelTarget, setCancelTarget] = useState<CounterSaleListItem | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
-  useEffect(()=>{onLock(submitting||cancelling||cart.length>0||Boolean(editingSale)||Boolean(cancelTarget));return ()=>onLock(false);},[submitting,cancelling,cart.length,editingSale,cancelTarget,onLock]);
+  useEffect(()=>{onLock?.(submitting||cancelling||cart.length>0||Boolean(editingSale)||Boolean(cancelTarget));return ()=>onLock?.(false);},[submitting,cancelling,cart.length,editingSale,cancelTarget,onLock]);
 
   async function loadProducts(background = false) {
     if (!background) setLoading(true);

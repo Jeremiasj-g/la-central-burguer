@@ -11,6 +11,7 @@ export const ROUTES = {
   adminDescuentos: '/admin/descuentos',
   adminPedidos: '/admin/pedidos',
   adminVentaMostrador: '/admin/venta-mostrador',
+  adminPedidosYa: '/admin/pedidosya',
   adminDelivery: '/admin/delivery',
   adminUsuarios: '/admin/usuarios',
   adminPersonal: '/admin/personal',
