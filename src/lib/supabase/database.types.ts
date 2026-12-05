@@ -27,6 +27,13 @@ type TableDefinition<Row, Insert, Update> = {
 export interface Database {
   public: {
     Tables: {
+      pedidosya_imports: TableDefinition<{id:string;filename:string;created_at:string;created_by:string;row_count:number;inserted:number;updated:number;skipped:number},never,never>;
+      pedidosya_settlements: TableDefinition<{id:string;store:string;period_start:string;period_end:string;reference:string;received_on:string;received_amount:number;notes:string|null;created_at:string;created_by:string},{store:string;period_start:string;period_end:string;reference:string;received_on:string;received_amount:number;notes?:string|null},never>;
+      pedidosya_order_revisions: TableDefinition<{id:number;order_id:string;import_id:string;previous_row:Json;next_row:Json;created_at:string},never,never>;
+      pedidosya_product_mappings: TableDefinition<{id:string;store:string;external_name:string;product_id:string},{store:string;external_name:string;product_id:string},{product_id:string}>;
+      pedidosya_orders: TableDefinition<{id:string;store:string;external_id:string;ordered_on:string;status:string;status_label:string;preparation_minutes:number|null;delivery_minutes:number|null;pickup_delivery_minutes:number|null;cancellation_reason:string|null;import_id:string;internal_order_id:string|null;source_row:Json;updated_at:string},never,never>;
+      pedidosya_order_financials: TableDefinition<{order_id:string;gross:number|null;store_discount:number|null;advertising:number|null;taxes:number|null;commission:number|null;online_fee:number|null;operational_fee:number|null;other_fee:number|null;payout:number|null;cash:number|null;debt:number|null},never,never>;
+      pedidosya_order_items: TableDefinition<{order_id:string;raw_description:string},never,never>;
       staff_attendance: TableDefinition<
         { id:string; employee_id:string; work_date:string; attendance_kind:'present'|'absent'; approval_status:'pending'|'approved'; notes:string|null; rate_id:string|null; special_rate_id:string|null; amount_snapshot:number|null; approved_by:string|null; approved_at:string|null; created_at:string; updated_at:string },
         never,
@@ -236,6 +243,9 @@ export interface Database {
       };
     };
     Functions: {
+      admin_import_pedidosya: {Args:{p_filename:string;p_rows:Json};Returns:Json};
+      admin_link_pedidosya: {Args:{p_id:string;p_code:string};Returns:undefined};
+      admin_pedidosya_report: {Args:{p_from:string;p_to:string;p_search:string;p_status:string;p_page:number};Returns:Json};
       admin_save_pedidosya_sale: { Args: { payload: Json }; Returns: Json };
       my_customer_account: {Args: Record<PropertyKey, never>; Returns: Json};
       save_my_customer_account: {Args:{new_name:string;new_phone:string;new_address:string};Returns:undefined};

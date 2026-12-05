@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-reporter=spec tests/clientes/*.test.cjs tests/personal/*.test.cjs",
+    "test": "node --test --test-reporter=spec tests/clientes/*.test.cjs tests/personal/*.test.cjs tests/pedidosya/*.test.cjs",
     "test:clientes": "node --test --test-reporter=spec tests/clientes/*.test.cjs",
     "lint:clientes": "eslint src/features/clientes src/shared/components/layout/PublicHeader.tsx src/shared/components/layout/PublicShell.tsx src/app/api/orders/route.ts src/features/checkout/hooks/useCheckout.ts src/features/checkout/services/checkout.service.ts src/features/pedidos/services/pedidos.service.ts tests/clientes",
     "test:personal": "node --test --test-reporter=spec tests/personal/*.test.cjs",

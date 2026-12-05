@@ -1,0 +1,16 @@
+const { test }=require('node:test');
+const assert=require('node:assert/strict');
+const ts=require('typescript');
+const fs=require('node:fs');
+const path=require('node:path');
+const Module=require('node:module');
+const previous=Module._extensions['.ts'];
+Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,p);
+const {parseCsv,parseAmount,buildRows,autoMapping}=require(path.resolve(__dirname,'../../src/features/pedidosya/utils/pedidosya-import.utils.ts'));
+if(previous)Module._extensions['.ts']=previous;else delete Module._extensions['.ts'];
+test('CSV con coma decimal y descripción entre comillas',()=>assert.deepEqual(parseCsv('Tienda;Pedido;Monto;Artículos\r\nLocal;001;1.250,50;"Burger; papas"\r\n'),[['Tienda','Pedido','Monto','Artículos'],['Local','001','1.250,50','Burger; papas']]));
+test('Importes locales y faltantes',()=>{assert.equal(parseAmount('$ 1.250,50'),1250.5);assert.equal(parseAmount(''),null);assert.equal(parseAmount('(20,50)'),-20.5);assert.throws(()=>parseAmount('12abc'));});
+const headers=['Tienda','Número de pedido','Fecha del pedido','Estado','Facturación bruta','Descuento del local'];
+const line=['Local','001','04/12/2026','Entregado','2.000,00','-500'];
+test('Conservar identificador y normalizar fecha y cargos sin inventar columnas',()=>{const [r]=buildRows(headers,[line],autoMapping(headers),true);assert.equal(r.external_id,'001');assert.equal(r.ordered_on,'2026-12-04');assert.equal(r.store_discount,500);assert.equal(r.gross,2000);assert.equal(r.status,'delivered');assert.equal('taxes' in r,false);});
+test('Duplicados dentro de archivo y fechas inválidas',()=>{assert.throws(()=>buildRows(headers,[line,line],autoMapping(headers),false),/repetido/);assert.throws(()=>buildRows(headers,[[...line.slice(0,2),'31/02/2026',...line.slice(3)]],autoMapping(headers),false),/Fecha inválida/);});
