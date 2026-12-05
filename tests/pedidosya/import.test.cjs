@@ -6,7 +6,7 @@ const path=require('node:path');
 const Module=require('node:module');
 const previous=Module._extensions['.ts'];
 Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,p);
-const {parseCsv,parseAmount,buildRows,autoMapping,uniqueHeaders,suggestHeaderIndex,prepareReportRows,importedPeriod}=require(path.resolve(__dirname,'../../src/features/pedidosya/utils/pedidosya-import.utils.ts'));
+const {parseCsv,parseAmount,buildRows,autoMapping,uniqueHeaders,suggestHeaderIndex,prepareReportRows,importedPeriod,isOfficialReport,buildOfficialRows,officialHeaders}=require(path.resolve(__dirname,'../../src/features/pedidosya/utils/pedidosya-import.utils.ts'));
 if(previous)Module._extensions['.ts']=previous;else delete Module._extensions['.ts'];
 test('CSV con coma decimal y descripción entre comillas',()=>assert.deepEqual(parseCsv('Tienda;Pedido;Monto;Artículos\r\nLocal;001;1.250,50;"Burger; papas"\r\n'),[['Tienda','Pedido','Monto','Artículos'],['Local','001','1.250,50','Burger; papas']]));
 test('Importes locales y faltantes',()=>{assert.equal(parseAmount('$ 1.250,50'),1250.5);assert.equal(parseAmount(''),null);assert.equal(parseAmount('(20,50)'),-20.5);assert.throws(()=>parseAmount('12abc'));});
@@ -37,4 +37,16 @@ test('La fecha activa después de importar coincide con el reporte, no con el me
 });
 test('Seleccionar otra columna de encabezados repetidos conserva su posición',()=>{
  assert.deepEqual(uniqueHeaders(['A','','A']),['A [columna A]','Sin encabezado [columna B]','A [columna C]']);
+});
+
+test('Formato oficial: encabezados, importes y tiempos cruzando medianoche',()=>{
+ const headers=officialHeaders;
+ const line=['Local','001','123','Delivery','Pago online','No','','Entregado','2026-11-30 23:59','2026-11-30 23:59','2026-12-01 00:14','','2026-12-01 00:14','2026-12-01 00:27','No','','','','','13700','0','0','0','100','200','1000','50','300','0','500','0','0','','0','0','','11550','0','0','11550','0','0','1000','50','0','1 Burger'];
+ assert.equal(isOfficialReport(headers),true);
+ assert.equal(suggestHeaderIndex([['Metadatos'],headers,line]),1);
+ const [row]=buildOfficialRows(headers,[line],3);
+ assert.equal(row.gross,13700);assert.equal(row.store_discount,1050);assert.equal(row.platform_income,11550);
+ assert.equal(row.preparation_minutes,15);assert.equal(row.delivery_minutes,28);assert.equal(row.pickup_delivery_minutes,13);
+ assert.equal(row.order_hour,23);
+ line[10]='';assert.equal(buildOfficialRows(headers,[line])[0].preparation_minutes,null);
 });

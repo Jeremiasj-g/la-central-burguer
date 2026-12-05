@@ -28,10 +28,10 @@ export function parseCsv(text:string):string[][] {
 }
 const aliases:Partial<Record<Field,string[]>>={
  store:['tienda','local','nombre de tienda','nombre del local','id tienda','nombre de la tienda','restaurante','sucursal','nombre del restaurante','store name','store'],external_id:['numero de pedido','id pedido','id del pedido','pedido','nro de pedido','numero de orden','numero del pedido','codigo de pedido','codigo del pedido','id de pedido','order id','order number'],
- ordered_on:['fecha del pedido','fecha de pedido','fecha','fecha y hora del pedido','fecha y hora de pedido','fecha de creacion','fecha de la orden','order date'],status_label:['estado','estado del pedido','estado de pedido','estado de la orden','order status'],gross:['facturacion bruta','total del pedido','importe del pedido','venta bruta'],
- store_discount:['descuento del local','descuentos del local'],advertising:['publicidad','cargo por publicidad'],taxes:['impuestos'],commission:['comision pedidosya','comision de pedidosya'],
- online_fee:['comision pagos online','comision por pagos online'],operational_fee:['gastos operativos','costos operativos'],payout:['importe de pago'],cash:['efectivo cobrado'],debt:['importe adeudado'],
- articles:['articulos del pedido'],cancellation_reason:['motivo de cancelacion'],
+ ordered_on:['fecha del pedido','fecha de pedido','fecha','fecha y hora del pedido','fecha y hora de pedido','fecha de creacion','fecha de la orden','order date'],status_label:['estado','estado del pedido','estado de pedido','estado de la orden','order status'],gross:['facturacion bruta','total del pedido','importe del pedido','venta bruta','total parcial'],
+ store_discount:['descuento del local','descuentos del local','descuento financiado por usted'],advertising:['publicidad','cargo por publicidad','costes de publicidad'],taxes:['impuestos','impuesto'],commission:['comision pedidosya','comision de pedidosya','comision'],
+ online_fee:['comision pagos online','comision por pagos online','comision por pago en linea'],operational_fee:['gastos operativos','costos operativos'],payout:['importe de pago'],cash:['efectivo cobrado','monto en efectivo ya cobrado por el local'],debt:['importe adeudado','monto adeudado a pedidosya'],
+ articles:['articulos del pedido'],cancellation_reason:['motivo de cancelacion','motivo de rechazo'],
 };
 export function autoMapping(headers:string[]):Mapping {
  const result:Mapping={};
@@ -122,6 +122,56 @@ export function buildRows(headers:string[], data:string[][], mapping:Mapping, ne
    row.status=statusValue(String(row.status_label));
    for(const key of ['gross','preparation_minutes','delivery_minutes','pickup_delivery_minutes'] as const)if(typeof row[key]==='number'&&Number(row[key])<0)throw new Error('Valor negativo: '+key);
    const id=JSON.stringify([row.store,row.external_id]);if(seen.has(id))throw new Error('Pedido repetido en el archivo.');seen.add(id);
+   return row;
+  }catch(e){throw new Error('Fila '+(i+firstDataRow)+': '+(e instanceof Error?e.message:'Dato inválido'));}
+ });
+}
+
+
+// Verified orderDetails format. Match by header, not position.
+export const officialHeaders=['Nombre del local','Nro de pedido','ID de tienda','Tipo de entrega','Forma de pago','Es un pedido Pro','Dirección del restaurante','Estado del pedido','Fecha del pedido','Aceptado en','Lista para retiro','Repartidor cerca del local','Retirado del local el','Entregado el','¿Tiene algún reclamo?','Motivo del reclamo','Cancelado el','Motivo de rechazo','Responsable del rechazo','Total parcial','Tarifa mínima por pedido','Reembolsos a la tienda','Total de cargos al cliente','Impuesto','Comisión por pago en línea','Descuento financiado por usted','Vale financiado por usted','Comisión','Gastos operativos','Costes de publicidad','Tarifa por espera','Total de costes de marketing','Detalles de costes de marketing','Costes de marketing','Tarifa de cancelación evitable','Es pagadero','Ingreso estimado','Monto en efectivo ya cobrado por el local','Monto adeudado a PedidosYa','Importe de pago','Descuento financiado por PedidosYa','Cupón financiado por PedidosYa','Descuento total','Total del cupón','Importe de impuestos','Artículos del pedido'];
+export function isOfficialReport(headers:string[]){
+ const normalized=headers.map(normalize);
+ return officialHeaders.every(h=>normalized.filter(v=>v===normalize(h)).length===1);
+}
+function timestamp(value:string){
+ if(!value)return null;
+ const match=value.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+ if(!match)throw new Error('Fecha y hora no reconocida: '+value);
+ const [,day,h,m,s='00']=match;
+ dateValue(day);
+ if(Number(h)>23||Number(m)>59||Number(s)>59)throw new Error('Hora inválida: '+value);
+ return day+'T'+h+':'+m+':'+s;
+}
+function minutes(start:string|null,end:string|null){
+ if(!start||!end)return null;
+ const n=(Date.parse(end+'Z')-Date.parse(start+'Z'))/60000;
+ if(n<0)throw new Error('El fin del evento es anterior al inicio.');
+ return Math.round(n*100)/100;
+}
+export function buildOfficialRows(headers:string[],data:string[][],firstDataRow=2):ImportedRow[]{
+ if(!isOfficialReport(headers))throw new Error('El formato de PedidosYa cambió. Revisá las asociaciones.');
+ // Exact source names take precedence over heuristic aliases.
+ const officialMap:Mapping={store:'Nombre del local',external_id:'Nro de pedido',ordered_on:'Fecha del pedido',status_label:'Estado del pedido',gross:'Total parcial',store_discount:'Descuento financiado por usted',advertising:'Costes de publicidad',taxes:'Impuesto',commission:'Comisión',online_fee:'Comisión por pago en línea',operational_fee:'Gastos operativos',payout:'Importe de pago',cash:'Monto en efectivo ya cobrado por el local',debt:'Monto adeudado a PedidosYa',cancellation_reason:'Motivo de rechazo',articles:'Artículos del pedido'};
+ const positions=new Map(headers.map((h,i)=>[normalize(h),i]));
+ for(const k of Object.keys(officialMap) as Field[])officialMap[k]=headers[positions.get(normalize(officialMap[k]!))!];
+ const mapped=buildRows(headers,data,officialMap,false,firstDataRow);
+ return mapped.map((row,i)=>{
+  try{
+   const value=(h:string)=>String(data[i][positions.get(normalize(h))!]??'').trim();
+   const amount=(h:string)=>parseAmount(value(h));
+   const event=(h:string)=>timestamp(value(h));
+   const ordered=event('Fecha del pedido'),accepted=event('Aceptado en'),ready=event('Lista para retiro'),picked=event('Retirado del local el'),delivered=event('Entregado el');
+   const discount=amount('Descuento financiado por usted'),voucher=amount('Vale financiado por usted');
+   const other=['Tarifa por espera','Total de costes de marketing','Tarifa de cancelación evitable'].map(amount);
+   row.store_discount=discount===null||voucher===null?null:Math.round((discount+voucher)*100)/100;
+   row.other_fee=other.some(n=>n===null)?null:Math.round(other.reduce<number>((s,n)=>s+(n??0),0)*100)/100;
+   row.preparation_minutes=minutes(accepted,ready);
+   row.delivery_minutes=minutes(ordered,delivered);
+   row.pickup_delivery_minutes=minutes(picked,delivered);
+   row.platform_income=amount('Ingreso estimado');
+   row.order_hour=ordered?Number(ordered.slice(11,13)):null;
+   row.platform_details={store_id:value('ID de tienda'),payment_method:value('Forma de pago'),delivery_type:value('Tipo de entrega'),ordered_at:ordered,accepted_at:accepted,ready_at:ready,picked_at:picked,delivered_at:delivered,cancelled_at:event('Cancelado el'),courier_near_at:event('Repartidor cerca del local'),rejection_owner:value('Responsable del rechazo'),claim:value('¿Tiene algún reclamo?'),claim_reason:value('Motivo del reclamo'),minimum_fee:amount('Tarifa mínima por pedido'),refunds:amount('Reembolsos a la tienda'),customer_charges:amount('Total de cargos al cliente'),platform_discount:amount('Descuento financiado por PedidosYa'),platform_coupon:amount('Cupón financiado por PedidosYa'),store_voucher:voucher,store_discount_only:discount,wait_fee:amount('Tarifa por espera'),marketing_total:amount('Total de costes de marketing'),avoidable_cancel_fee:amount('Tarifa de cancelación evitable'),marketing_detail:value('Detalles de costes de marketing'),marketing_cost:amount('Costes de marketing'),payable:value('Es pagadero'),pro:value('Es un pedido Pro'),total_discount:amount('Descuento total'),total_coupon:amount('Total del cupón'),additional_tax:amount('Importe de impuestos')};
    return row;
   }catch(e){throw new Error('Fila '+(i+firstDataRow)+': '+(e instanceof Error?e.message:'Dato inválido'));}
  });

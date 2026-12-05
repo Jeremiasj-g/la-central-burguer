@@ -16,10 +16,11 @@ export function PedidosYaMetrics({stats:s,tab}:{stats:Stats;tab:'Resumen'|'Renta
  return <div className="space-y-5">
  <section className="grid grid-cols-2 divide-neutral-200 rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 sm:divide-x">
   <Metric label="Facturación entregada" value={money(s.gross)} note={s.gross_count+' / '+s.delivered+' con importe'}/>
-  <Metric label="Ingreso estimado" value={money(s.estimated_net)} note={s.net_count+' / '+s.delivered+' con cargos completos'}/>
-  <Metric label="Recuperación" value={s.net_gross&&s.estimated_net!==null?metricNumber(s.estimated_net/s.net_gross*100)+'%':'—'} note="Sobre pedidos con datos completos"/>
+  <Metric label="Ingreso estimado" value={money(s.estimated_net)} note={s.net_count+' / '+s.delivered+' con ingreso disponible'}/>
+  <Metric label="Recuperación" value={s.net_gross&&s.estimated_net!==null&&s.gross_count===s.delivered&&s.net_count===s.delivered?metricNumber(s.estimated_net/s.net_gross*100)+'%':'—'} note="Sobre pedidos entregados con ingreso y bruto"/>
   <Metric label={tab==='Resumen'?'Pedidos entregados':'Margen de contribución'} value={tab==='Resumen'?String(s.delivered):money(s.contribution)} note={tab==='Resumen'?s.cancelled+' cancelados':s.margin_count+' / '+s.delivered+' con costo histórico'}/>
  </section>
+ {tab==='Resumen'&&<section className="grid grid-cols-2 divide-neutral-200 rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 sm:divide-x"><Metric label="Ticket promedio" value={money(s.gross_count&&s.gross!==null?s.gross/s.gross_count:null)} note={s.gross_count+' pedidos con importe'}/><Metric label="Ingreso total del reporte" value={money(s.platform_income)} note="Incluye cancelaciones"/><Metric label="Importe de pago" value={money(s.payout)}/><Metric label="Conciliación de plataforma" value={money(s.reported_net)} note={s.reported_count+' / '+s.total+' con datos completos'}/></section>}
  {tab==='Rentabilidad'?<section className="rounded-xl border border-neutral-200 bg-white p-5"><h2 className="mb-3 font-semibold">Deducciones informadas</h2>{charges.map(([label,value])=><div key={label} className="flex justify-between gap-4 border-b border-neutral-100 py-3 text-sm"><span>{label}</span><span className="font-medium tabular-nums">{money(value)}</span></div>)}<p className="mt-3 text-xs text-neutral-500">Los importes ausentes no se consideran cero. El margen solo incluye ventas vinculadas con costo histórico completo.</p></section>:<p className="text-sm text-neutral-500">{s.linked} de {s.delivered} pedidos entregados vinculados con ventas internas. El ingreso estimado no equivale a una transferencia bancaria.</p>}
  </div>;
 }

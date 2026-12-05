@@ -9,15 +9,17 @@ export const fields = [
 export type Field = typeof fields[number][0];
 export type Mapping = Partial<Record<Field,string>>;
 export type Status = 'delivered'|'cancelled'|'other';
-export type ImportedRow = Partial<Record<Field,string|number|null>> & {status:Status};
-export type ReportRow = Record<Field,string|number|null> & {status:Status} & {id:string; internal_order_id:string|null; order_code:string|null; raw_description:string|null; estimated_net:number|null; reported_net:number|null; cost:number|null};
+export type ImportedRow = Partial<Record<Field,string|number|null>> & {status:Status;platform_income?:number|null;order_hour?:number|null;platform_details?:Record<string,string|number|null>};
+export type ReportRow = Record<Field,string|number|null> & {status:Status} & {id:string; internal_order_id:string|null; order_code:string|null; raw_description:string|null; estimated_net:number|null; reported_net:number|null; cost:number|null;platform_income:number|null;platform_details:Record<string,string|number|null>|null};
 export interface Stats {
  total:number; delivered:number; cancelled:number; gross_count:number; gross:number|null; net_count:number; estimated_net:number|null; net_gross:number|null;
- reported_count:number; reported_net:number|null; payout:number|null; cash:number|null; debt:number|null;
+ platform_income:number|null;platform_count:number;cancelled_income:number|null; reported_count:number; reported_net:number|null; payout:number|null; cash:number|null; debt:number|null;
  store_discount:number|null; advertising:number|null; taxes:number|null; commission:number|null; online_fee:number|null; operational_fee:number|null; other_fee:number|null;
  preparation_minutes:number|null; delivery_minutes:number|null; pickup_delivery_minutes:number|null; margin_count:number; contribution:number|null; linked:number;
 }
-export interface Report { stats:Stats; rows:ReportRow[] }
+export interface DailyMetric {day:string;delivered:number;cancelled:number;gross:number|null;income:number|null;preparation:number|null;delivery:number|null}
+export interface Report { stats:Stats; rows:ReportRow[]; daily:DailyMetric[]; hours:{hour:number;orders:number}[]; reasons:{reason:string;orders:number}[] }
+
 export interface ImportResult {inserted:number;updated:number;skipped:number}
 export interface ImportHistory extends ImportResult {id:string; filename:string; created_at:string; row_count:number}
 export interface Settlement {id:string;store:string;period_start:string;period_end:string;reference:string;received_on:string;received_amount:number;notes:string|null}
