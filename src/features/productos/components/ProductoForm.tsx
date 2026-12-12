@@ -194,7 +194,7 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
                 disabled={isSaving} onValueChange={(categoryId) => setValues({ ...values, categoryId })}
                 placeholder="Seleccionar categoría"
                 className="!h-10 !rounded-[10px] !border-neutral-200/80 !bg-[#f8f8f9] !text-[12px] !font-normal !shadow-none"
-                contentClassName="!rounded-[12px]"
+                contentClassName="!rounded-[12px] !shadow-[0_4px_14px_rgba(17,16,15,.08)]"
                 required
               />
             </div>
@@ -311,7 +311,7 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
                     aria-label={label}
                   />
                   <span aria-hidden="true" className="pointer-events-none h-6 w-11 rounded-full bg-neutral-200 transition-colors duration-200 motion-reduce:transition-none peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
-                  <span aria-hidden="true" className="pointer-events-none absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none peer-checked:translate-x-5" />
+                  <span aria-hidden="true" className="pointer-events-none absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(17,16,15,.08)] transition-transform duration-200 motion-reduce:transition-none peer-checked:translate-x-5" />
                 </span>
               </label>
             ))}

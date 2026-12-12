@@ -65,7 +65,7 @@ export function ProductoTable({ products, categories, ingredients, sort,onSort,o
 
   if (products.length === 0) {
     return (
-      <div className="flex min-h-[240px] flex-col items-center justify-center rounded-[20px] border border-neutral-200/70 bg-white px-5 py-10 text-center shadow-soft">
+      <div className="flex min-h-[240px] flex-col items-center justify-center rounded-[20px] border border-neutral-200/70 bg-white px-5 py-10 text-center">
         <span className="grid h-12 w-12 place-items-center rounded-[14px] bg-[#f7f7f9] text-neutral-400"><Package size={22} strokeWidth={1.7} /></span>
         <h3 className="mt-3 text-[14px] font-semibold text-neutral-900">No encontramos productos</h3>
         <p className="mt-1 max-w-xs text-[12px] leading-5 text-neutral-500">Agregá uno nuevo o probá con otra búsqueda o categoría.</p>
@@ -75,13 +75,13 @@ export function ProductoTable({ products, categories, ingredients, sort,onSort,o
 
   return (
     <section aria-label="Productos registrados" className="min-w-0">
-      <div className="mb-3 flex flex-wrap items-center gap-2 2xl:hidden"><span className="text-xs text-neutral-600">Ordenar por</span><div className="w-44"><Select aria-label="Ordenar productos" variant="light" value={sort.key} options={[{value:'name',label:'Producto'},{value:'category',label:'Categoría'},{value:'ingredients',label:'Ingredientes'},{value:'price',label:'Precio'},{value:'status',label:'Estado'}]} onValueChange={v=>onSort(v as ProductSortKey)}/></div><button type="button" onClick={()=>onSort(sort.key)} className="rounded-sm border border-neutral-200 bg-white px-3 py-2 text-xs focus-visible:outline-central-orange">{sort.descending?'Descendente ↓':'Ascendente ↑'}</button></div>
+      <div className="mb-3 flex flex-wrap items-center gap-2 2xl:hidden"><span className="text-xs text-neutral-600">Ordenar por</span><div className="w-44"><Select aria-label="Ordenar productos" variant="light" contentClassName="!shadow-[0_4px_14px_rgba(17,16,15,.08)]" value={sort.key} options={[{value:'name',label:'Producto'},{value:'category',label:'Categoría'},{value:'ingredients',label:'Ingredientes'},{value:'price',label:'Precio'},{value:'status',label:'Estado'}]} onValueChange={v=>onSort(v as ProductSortKey)}/></div><button type="button" onClick={()=>onSort(sort.key)} className="rounded-sm border border-neutral-200 bg-white px-3 py-2 text-xs focus-visible:outline-central-orange">{sort.descending?'Descendente ↓':'Ascendente ↑'}</button></div>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:hidden">
         {products.map((product) => {
           const categoryName = categoryById[product.categoryId] ?? 'Sin categoría';
           const ingredientNames = (product.ingredientIds ?? []).map((id) => ingredientById[id]).filter(Boolean);
           return (
-            <article key={product.id} className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-neutral-200/75 bg-white shadow-[0_8px_28px_-24px_rgba(20,20,20,.3)] transition-[border-color,box-shadow] duration-200 hover:border-neutral-300 hover:shadow-[0_12px_32px_-24px_rgba(20,20,20,.4)]">
+            <article key={product.id} className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-neutral-200/75 bg-white transition-colors duration-200 hover:border-neutral-300 motion-reduce:transition-none">
               <div className="flex min-w-0 items-start gap-3 p-4 pb-3">
                 <ProductImageMedia
                   imageUrl={product.imageUrl}

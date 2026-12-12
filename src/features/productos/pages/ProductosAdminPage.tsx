@@ -210,7 +210,7 @@ export function ProductosAdminPage() {
         </div>
       </div>
 
-      <section aria-label="Resumen del catálogo" className="relative mb-5 flex min-w-0 flex-col overflow-hidden rounded-[23px] bg-[#191b20] p-5 text-white shadow-soft sm:p-6 xl:flex-row xl:items-end xl:justify-between">
+      <section aria-label="Resumen del catálogo" className="relative mb-5 flex min-w-0 flex-col overflow-hidden rounded-[23px] bg-[#191b20] p-5 text-white shadow-[0_2px_8px_rgba(17,16,15,.07)] sm:p-6 xl:flex-row xl:items-end xl:justify-between">
         <span className="pointer-events-none absolute -right-14 -top-16 h-56 w-56 rounded-full bg-central-orange/10 blur-[60px]" aria-hidden="true" />
         <div className="relative min-w-0">
           <div className="flex items-center gap-2">
@@ -247,7 +247,7 @@ export function ProductosAdminPage() {
         </div>
       </section>
 
-      <section aria-label="Filtros de productos" className="mb-5 min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
+      <section aria-label="Filtros de productos" className="mb-5 min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 sm:p-5">
         <div className="mb-4">
           <h2 className="text-[15px] font-semibold tracking-[-.025em] text-neutral-900">Encontrá un producto</h2>
           
@@ -278,7 +278,7 @@ export function ProductosAdminPage() {
               ]}
               onValueChange={v=>{setCategoryId(v);setPage(1);}}
               className="!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[12px] !font-normal !shadow-none"
-              contentClassName="!rounded-[13px]"
+              contentClassName="!rounded-[13px] !shadow-[0_4px_14px_rgba(17,16,15,.08)]"
             />
           </div>
           <div className="min-w-0">
@@ -296,7 +296,7 @@ export function ProductosAdminPage() {
               ]}
               onValueChange={(value) => {setStatusFilter(value as 'all' | 'active' | 'inactive' | 'disabled' | 'unavailable');setPage(1);}}
               className="!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[12px] !font-normal !shadow-none"
-              contentClassName="!rounded-[13px]"
+              contentClassName="!rounded-[13px] !shadow-[0_4px_14px_rgba(17,16,15,.08)]"
             />
           </div>
         </div>
@@ -340,7 +340,7 @@ export function ProductosAdminPage() {
         title={editing ? 'Editar producto' : 'Crear producto'}
         size="xl"
         theme="light"
-        panelClassName="product-create-modal !max-w-[1480px] !rounded-[18px] !border-neutral-200/70 !bg-white"
+        panelClassName="product-create-modal !max-w-[1480px] !rounded-[18px] !border-neutral-200/70 !bg-white !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
       >
         {formError ? (
           <div role="alert" className="mb-4 rounded-[12px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12px] leading-5 text-red-700">
