@@ -200,10 +200,7 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
             </div>
             <div>
               <label htmlFor="product-price" className={labelClass}>Precio de venta <span className="text-red-500">*</span></label>
-              <div className="relative">
-                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-medium text-neutral-400">$</span>
-                <NumericInput id="product-price" className={fieldClass + ' !pl-7'} kind="money" min={0} max={9999999999.99} value={values.currentPrice} onValueChange={(value) => setValues({ ...values, currentPrice: value })} placeholder="Ej.: 12500,50" required />
-              </div>
+              <NumericInput id="product-price" className={fieldClass} kind="money" liveMoneyFormat min={0} max={9999999999.99} value={values.currentPrice} onValueChange={(value) => setValues({ ...values, currentPrice: value })} placeholder="Ej.: $12.500,50" required />
             </div>
             <div>
               <label htmlFor="product-description" className={labelClass}>Descripción <span className="font-normal text-neutral-400">(opcional)</span></label>
