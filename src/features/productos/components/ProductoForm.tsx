@@ -1,7 +1,8 @@
 'use client';
 
 import { ImagePlus, Plus, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { validateProductFields } from '../utils/product-admin.utils';
 import { findProductWithSameSlug } from '../services/productos.service';
 import { prepareProductImage } from '../utils/prepareProductImage';
 import type { Product } from '../types/producto.types';
@@ -32,10 +33,12 @@ interface ProductoFormProps {
     ingredientIds: string[];
   }) => void;
   onCancel: () => void;
+  onDirtyChange:(dirty:boolean)=>void;
+  onPreparingChange:(busy:boolean)=>void;
   onEditExisting?: (productId: string) => void;
 }
 
-export function ProductoForm({ product, categories, ingredients, isSaving, onSubmit, onCancel, onEditExisting }: ProductoFormProps) {
+export function ProductoForm({ product, categories, ingredients, isSaving, onSubmit, onCancel, onEditExisting,onDirtyChange,onPreparingChange }: ProductoFormProps) {
   const [imageError, setImageError] = useState<string | null>(null);
   const [isPreparingImage, setIsPreparingImage] = useState(false);
   const [nameCheck, setNameCheck] = useState<{ name: string; checking: boolean; conflict: { id: string; name: string } | null; error: string | null }>({ name: '', checking: false, conflict: null, error: null });
@@ -44,14 +47,19 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
     name: product?.name ?? '',
     description: product?.description ?? '',
     imageUrl: product?.imageUrl ?? '/images/productos/burger-simple.svg',
-    categoryId: product?.categoryId ?? categories[0]?.id ?? '',
-    currentPrice: product?.currentPrice ?? 0,
+    categoryId: product?.categoryId ?? categories.find(c=>c.active)?.id ?? categories[0]?.id ?? '',
+    currentPrice: product?.currentPrice,
     active: product?.active ?? true,
     available: product?.available ?? true,
     featured: product?.featured ?? false,
     ingredientIds: product?.ingredientIds ?? [],
   });
 
+  const initial=useRef(JSON.stringify(values));
+  const [validationError,setValidationError]=useState<string|null>(null);
+  useEffect(()=>{onDirtyChange(JSON.stringify(values)!==initial.current);},[values,onDirtyChange]);
+  useEffect(()=>()=>onDirtyChange(false),[onDirtyChange]);
+  useEffect(()=>{onPreparingChange(isPreparingImage);return()=>onPreparingChange(false);},[isPreparingImage,onPreparingChange]);
   const activeIngredients = useMemo(() => ingredients.filter((ingredient) => ingredient.active), [ingredients]);
   const ingredientById = useMemo<Record<string, Ingredient>>(
     () => Object.fromEntries(activeIngredients.map((ingredient) => [ingredient.id, ingredient])) as Record<string, Ingredient>,
@@ -103,7 +111,7 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
   }, [currentName, product?.id, product?.name]);
 
   async function handleImageFile(file?: File) {
-    if (!file || isPreparingImage) return;
+    if (!file || isPreparingImage || isSaving) return;
     setImageError(null);
     setIsPreparingImage(true);
     try {
@@ -133,9 +141,14 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSaving || isPreparingImage || checkingName || conflict || nameCheckError || currentName.length < 2) return;
+    if (isSaving || isPreparingImage || checkingName || conflict || nameCheckError) return;
+    const error=validateProductFields(currentName,values.currentPrice,values.categoryId,categories.map(c=>c.id));
+    if(error){setValidationError(error);return;}
+    setValidationError(null);
     onSubmit({
       ...values,
+      name:currentName,
+      currentPrice:values.currentPrice!,
       description: buildProductDescription(),
       isPromotion: selectedCategory?.slug === 'promos',
     });
@@ -149,15 +162,8 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
 
   return (
     <form onSubmit={handleSubmit} className="product-create-workspace min-w-0">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-4">
-        <p className="min-w-0 text-[13px] text-neutral-600">
-          {product ? <>Editando <strong className="font-semibold text-neutral-900">{product.name}</strong>. Los cambios se aplicarán a este producto.</>
-            : <>Estás dando de alta un <strong className="font-semibold text-neutral-900">producto nuevo</strong>. Para cambiar uno existente, utilizá «Editar» en el listado.</>}
-        </p>
-        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${product ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-800'}`}>
-          {product ? 'Modo edición' : 'Modo creación'}
-        </span>
-      </div>
+      {validationError&&<p role="alert" className="mb-3 text-xs text-red-700">{validationError}</p>}
+      <fieldset disabled={isSaving} className="min-w-0">
       <div className="grid min-w-0 items-start gap-y-6 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)_minmax(0,.94fr)] lg:gap-x-0">
         <section aria-labelledby="product-info-heading" className="min-w-0 lg:pr-5 xl:pr-7">
           <h3 id="product-info-heading" className="mb-4 text-[14px] font-semibold tracking-[-.02em] text-neutral-900">Información del producto</h3>
@@ -185,7 +191,7 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
                 variant="light"
                 value={values.categoryId}
                 options={categories.map((category) => ({ value: category.id, label: category.name }))}
-                onValueChange={(categoryId) => setValues({ ...values, categoryId })}
+                disabled={isSaving} onValueChange={(categoryId) => setValues({ ...values, categoryId })}
                 placeholder="Seleccionar categoría"
                 className="!h-10 !rounded-[10px] !border-neutral-200/80 !bg-[#f8f8f9] !text-[12px] !font-normal !shadow-none"
                 contentClassName="!rounded-[12px]"
@@ -196,7 +202,7 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
               <label htmlFor="product-price" className={labelClass}>Precio de venta <span className="text-red-500">*</span></label>
               <div className="relative">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-medium text-neutral-400">$</span>
-                <NumericInput id="product-price" className={fieldClass + ' !pl-7'} kind="money" min={0} value={values.currentPrice} onValueChange={(value) => setValues({ ...values, currentPrice: value ?? 0 })} placeholder="0" required />
+                <NumericInput id="product-price" className={fieldClass + ' !pl-7'} kind="money" min={0} max={9999999999.99} value={values.currentPrice} onValueChange={(value) => setValues({ ...values, currentPrice: value })} placeholder="Ej.: 12500,50" required />
               </div>
             </div>
             <div>
@@ -301,14 +307,14 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
                 <span className="text-[12px] font-medium text-neutral-700">{label}</span>
                 <span className="relative inline-flex h-6 w-11 shrink-0 items-center">
                   <input
-                    type="checkbox"
+                    type="checkbox" role="switch"
                     className="product-create-switch peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
                     checked={values[key]}
                     onChange={(event) => setValues({ ...values, [key]: event.target.checked })}
                     aria-label={label}
                   />
-                  <span aria-hidden="true" className="pointer-events-none h-6 w-11 rounded-full bg-neutral-200 transition-colors duration-200 peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
-                  <span aria-hidden="true" className="pointer-events-none absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-200 peer-checked:translate-x-5" />
+                  <span aria-hidden="true" className="pointer-events-none h-6 w-11 rounded-full bg-neutral-200 transition-colors duration-200 motion-reduce:transition-none peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
+                  <span aria-hidden="true" className="pointer-events-none absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none peer-checked:translate-x-5" />
                 </span>
               </label>
             ))}
@@ -316,9 +322,10 @@ export function ProductoForm({ product, categories, ingredients, isSaving, onSub
         </section>
       </div>
 
+      </fieldset>
       <div className="sticky bottom-[-14px] z-20 -mx-3.5 -mb-3.5 mt-4 flex items-center justify-end gap-2 border-t border-neutral-100 bg-white/95 px-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl sm:bottom-[-16px] sm:-mx-5 sm:-mb-4 sm:px-5 sm:pb-[calc(16px+env(safe-area-inset-bottom))]">
-        <Button type="button" variant="secondary" className="!h-9 !rounded-[10px] !border-neutral-200 !bg-[#f7f7f9] !px-4 !text-[12px] !font-medium !text-neutral-600 !shadow-none hover:!bg-neutral-100" onClick={onCancel} disabled={isSaving}>Cancelar</Button>
-        <Button type="submit" className="!h-9 !rounded-[10px] !bg-[#191b20] !px-4 !text-[12px] !font-medium !shadow-none hover:!bg-neutral-700" disabled={isSaving || isPreparingImage || checkingName || Boolean(conflict) || Boolean(nameCheckError)}>
+        <Button type="button" variant="secondary" className="!h-9 !rounded-[10px] !border-neutral-200 !bg-[#f7f7f9] !px-4 !text-[12px] !font-medium !text-neutral-600 !shadow-none hover:!bg-neutral-100" onClick={onCancel} disabled={isSaving||isPreparingImage}>Cancelar</Button>
+        <Button type="submit" className="!h-9 !rounded-[10px] !px-4 !text-[12px] !font-medium !shadow-none" disabled={isSaving || isPreparingImage || checkingName || Boolean(conflict) || Boolean(nameCheckError)}>
           {isPreparingImage ? 'Preparando foto...' : isSaving ? 'Guardando...' : product ? 'Guardar cambios' : 'Crear producto'}
         </Button>
       </div>

@@ -5,10 +5,15 @@ import type { Product } from '../types/producto.types';
 import type { Category } from '@/features/categorias/types/categoria.types';
 import type { Ingredient } from '@/features/ingredientes/types/ingrediente.types';
 import { formatCurrency } from '@/shared/utils/format.utils';
+import { ReportSortableHeader } from '@/features/reportes/components/ReportSortableHeader';
+import { Select } from '@/shared/components/ui/Select';
+import type { ProductSort,ProductSortKey } from '../utils/product-admin.utils';
 import { ProductImageMedia } from './ProductImageMedia';
 
 interface ProductoTableProps {
   products: Product[];
+  sort:ProductSort;
+  onSort:(key:ProductSortKey)=>void;
   categories: Category[];
   ingredients: Ingredient[];
   onEdit: (product: Product) => void;
@@ -29,7 +34,7 @@ function StatusPill({ active, label, inactiveLabel }: { active: boolean; label: 
   );
 }
 
-function ProductActions({ product, onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured, showEditAction = true }: { product: Product; showEditAction?: boolean } & Omit<ProductoTableProps, 'products' | 'categories' | 'ingredients'>) {
+function ProductActions({ product, onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured, showEditAction = true }: { product: Product; showEditAction?: boolean } & Omit<ProductoTableProps, 'products' | 'categories' | 'ingredients' | 'sort' | 'onSort'>) {
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
       <button type="button" aria-label={product.available ? 'Marcar como no disponible' : 'Marcar como disponible'} title={product.available ? 'Marcar como no disponible' : 'Marcar como disponible'} className={iconButtonClass} onClick={() => onToggleAvailable(product.id)}>
@@ -53,7 +58,7 @@ function ProductActions({ product, onEdit, onDelete, onToggleActive, onToggleAva
   );
 }
 
-export function ProductoTable({ products, categories, ingredients, onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured }: ProductoTableProps) {
+export function ProductoTable({ products, categories, ingredients, sort,onSort,onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured }: ProductoTableProps) {
   const categoryById = Object.fromEntries(categories.map((category) => [category.id, category.name]));
   const ingredientById = Object.fromEntries(ingredients.map((ingredient) => [ingredient.id, ingredient.name]));
   const actions = { onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured };
@@ -70,6 +75,7 @@ export function ProductoTable({ products, categories, ingredients, onEdit, onDel
 
   return (
     <section aria-label="Productos registrados" className="min-w-0">
+      <div className="mb-3 flex flex-wrap items-center gap-2 2xl:hidden"><span className="text-xs text-neutral-600">Ordenar por</span><div className="w-44"><Select aria-label="Ordenar productos" variant="light" value={sort.key} options={[{value:'name',label:'Producto'},{value:'category',label:'Categoría'},{value:'ingredients',label:'Ingredientes'},{value:'price',label:'Precio'},{value:'status',label:'Estado'}]} onValueChange={v=>onSort(v as ProductSortKey)}/></div><button type="button" onClick={()=>onSort(sort.key)} className="rounded-sm border border-neutral-200 bg-white px-3 py-2 text-xs focus-visible:outline-central-orange">{sort.descending?'Descendente ↓':'Ascendente ↑'}</button></div>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:hidden">
         {products.map((product) => {
           const categoryName = categoryById[product.categoryId] ?? 'Sin categoría';
@@ -121,8 +127,8 @@ export function ProductoTable({ products, categories, ingredients, onEdit, onDel
         })}
       </div>
 
-      <div className="hidden min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/75 bg-white shadow-soft 2xl:block">
-        <table className="w-full table-fixed text-left text-[12px] text-neutral-700">
+      <div className="hidden min-w-0 overflow-x-auto bg-white 2xl:block">
+        <table className="w-full min-w-[900px] table-fixed text-left text-[12px] text-neutral-700">
           <colgroup>
             <col className="w-[27%]" />
             <col className="w-[13%]" />
@@ -133,12 +139,12 @@ export function ProductoTable({ products, categories, ingredients, onEdit, onDel
           </colgroup>
           <thead className="border-b border-neutral-100 bg-[#f8f8f9] text-[10px] font-medium uppercase tracking-[.08em] text-neutral-500">
             <tr>
-              <th className="px-4 py-3.5 font-medium">Producto</th>
-              <th className="px-3 py-3.5 font-medium">Categoría</th>
-              <th className="px-3 py-3.5 font-medium">Ingredientes</th>
-              <th className="px-3 py-3.5 font-medium">Precio</th>
-              <th className="px-3 py-3.5 font-medium">Estado</th>
-              <th className="px-3 py-3.5 text-right font-medium">Acciones</th>
+              <ReportSortableHeader label="Producto" column="name" sort={sort} onSort={()=>onSort('name')} align="left"/>
+              <ReportSortableHeader label="Categoría" column="category" sort={sort} onSort={()=>onSort('category')} align="left"/>
+              <ReportSortableHeader label="Ingredientes" column="ingredients" sort={sort} onSort={()=>onSort('ingredients')} align="left"/>
+              <ReportSortableHeader label="Precio" column="price" sort={sort} onSort={()=>onSort('price')} align="right"/>
+              <ReportSortableHeader label="Estado" column="status" sort={sort} onSort={()=>onSort('status')} align="left"/>
+              <th scope="col" className="border-b border-neutral-200 px-3 py-3.5 text-right font-medium">Acciones</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
@@ -158,7 +164,7 @@ export function ProductoTable({ products, categories, ingredients, onEdit, onDel
                   </td>
                   <td className="px-3 py-3.5"><p className="truncate text-[11px] text-neutral-600" title={categoryName}>{categoryName}</p></td>
                   <td className="px-3 py-3.5"><p className="line-clamp-2 break-words text-[11px] leading-[18px] text-neutral-500" title={ingredientNames.join(', ') || 'Sin ingredientes'}>{ingredientNames.length > 0 ? ingredientNames.slice(0, 3).join(', ') : 'Sin ingredientes'}{ingredientNames.length > 3 ? ` +${ingredientNames.length - 3}` : ''}</p></td>
-                  <td className="px-3 py-3.5"><p className="truncate text-[12px] font-semibold tabular-nums text-neutral-900" title={formatCurrency(product.currentPrice)}>{formatCurrency(product.currentPrice)}</p></td>
+                  <td className="px-3 py-3.5 text-right"><p className="truncate text-[12px] font-semibold tabular-nums text-neutral-900" title={formatCurrency(product.currentPrice)}>{formatCurrency(product.currentPrice)}</p></td>
                   <td className="px-3 py-3.5">
                     <div className="flex flex-wrap gap-1">
                       <StatusPill active={product.active} label="Activo" inactiveLabel="Inactivo" />

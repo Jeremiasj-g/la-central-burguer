@@ -266,6 +266,7 @@ export interface Database {
       create_public_order_from_route: { Args: { payload: Json }; Returns: Json };
       create_public_order_with_payment_plan: { Args: { payload: Json }; Returns: Json };
       admin_create_mixed_counter_sale: { Args: { payload: Json }; Returns: Json };
+      admin_save_catalog_product: { Args: { p_id: string | null; p_payload: Json; p_ingredient_ids?: string[] | null }; Returns: Json };
       sync_product_ingredients: { Args: { target_product_id: string; ingredient_rows?: Json }; Returns: undefined };
       sync_product_recipe: { Args: { target_product_id: string; ingredient_rows?: Json; component_rows?: Json }; Returns: undefined };
       admin_backfill_product_recipe_costs: { Args: { target_product_id: string }; Returns: number };
