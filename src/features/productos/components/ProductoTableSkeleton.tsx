@@ -1,46 +1,9 @@
-export function ProductoTableSkeleton() {
-  return (
-    <div role="status" aria-label="Cargando productos" className="min-w-0 animate-pulse motion-reduce:animate-none">
-      <div className="grid gap-3 sm:grid-cols-2 2xl:hidden">
-        {Array.from({ length: 4 }, (_, index) => (
-          <div key={index} className="overflow-hidden rounded-[18px] border border-neutral-200/75 bg-white">
-            <div className="flex gap-3 p-4">
-              <div className="h-[76px] w-[76px] shrink-0 rounded-[13px] bg-neutral-100" />
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="h-3 w-2/5 rounded-lg bg-neutral-100" />
-                <div className="h-4 w-4/5 rounded-lg bg-neutral-100" />
-                <div className="h-5 w-1/2 rounded-lg bg-neutral-100" />
-              </div>
-            </div>
-            <div className="space-y-2 px-4">
-              <div className="h-3 w-full rounded-lg bg-neutral-100" />
-              <div className="h-3 w-3/4 rounded-lg bg-neutral-100" />
-              <div className="mt-4 flex gap-2 pb-3">
-                <div className="h-6 w-16 rounded-full bg-neutral-100" />
-                <div className="h-6 w-24 rounded-full bg-neutral-100" />
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-1.5 border-t border-neutral-100 bg-[#fafafa] px-4 py-3">
-              {Array.from({ length: 5 }, (_, itemIndex) => <div key={itemIndex} className="h-8 w-8 rounded-[9px] bg-neutral-100" />)}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="hidden overflow-hidden rounded-[20px] border border-neutral-200/75 bg-white 2xl:block">
-        <div className="grid grid-cols-6 gap-4 border-b border-neutral-100 bg-[#f8f8f9] px-5 py-4">
-          {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-3 w-20 max-w-full rounded-lg bg-neutral-100" />)}
-        </div>
-        {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="grid grid-cols-6 items-center gap-4 border-b border-neutral-100 px-5 py-5 last:border-b-0">
-            <div className="h-12 w-32 max-w-full rounded-lg bg-neutral-100" />
-            <div className="h-4 w-20 max-w-full rounded-lg bg-neutral-100" />
-            <div className="h-4 w-24 max-w-full rounded-lg bg-neutral-100" />
-            <div className="h-4 w-16 max-w-full rounded-lg bg-neutral-100" />
-            <div className="h-6 w-24 max-w-full rounded-full bg-neutral-100" />
-            <div className="h-9 w-full rounded-[10px] bg-neutral-100" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+import { PRODUCT_PAGE_SIZE } from '../utils/product-admin.utils';
+export function ProductoTableSkeleton(){
+ return <div role="status" aria-label="Cargando productos" className="min-w-0 animate-pulse motion-reduce:animate-none">
+ <div className="mb-3 h-10 w-64 max-w-full rounded-sm bg-neutral-100 2xl:hidden"/>
+ <div className="grid gap-3 sm:grid-cols-2 2xl:hidden">{Array.from({length:PRODUCT_PAGE_SIZE},(_,i)=><div key={i} className="overflow-hidden rounded-[18px] border border-neutral-200/75 bg-white"><div className="flex gap-3 p-4 pb-3"><div className="h-[76px] w-[76px] shrink-0 rounded-[13px] bg-neutral-100 sm:h-[82px] sm:w-[82px]"/><div className="flex-1 space-y-3"><div className="h-3 w-2/5 rounded bg-neutral-100"/><div className="h-4 w-4/5 rounded bg-neutral-100"/><div className="h-5 w-1/2 rounded bg-neutral-100"/></div></div><div className="space-y-2 px-4 pb-3"><div className="h-9 w-full rounded bg-neutral-100"/><div className="h-3 w-3/4 rounded bg-neutral-100"/><div className="h-6 w-2/3 rounded-full bg-neutral-100"/></div><div className="h-[61px] border-t border-neutral-100 bg-neutral-50 px-4 py-3"><div className="h-9 w-full rounded bg-neutral-100"/></div></div>)}</div>
+ <div className="hidden overflow-hidden rounded-[20px] border border-neutral-200/75 bg-white 2xl:block"><table className="w-full table-fixed text-left text-[12px]"><colgroup>{[27,13,15,11,15,19].map((w,i)=><col key={i} style={{width:w+'%'}}/>)}</colgroup><thead className="bg-[#f8f8f9] text-neutral-500"><tr>{['Producto','Categoría','Ingredientes','Precio','Estado','Acciones'].map((v,i)=><th key={v} scope="col" className={'border-b border-neutral-200 px-4 py-3 text-[10px] font-medium '+(i===3||i===5?'text-right':'')}>{v}</th>)}</tr></thead><tbody className="divide-y divide-neutral-100">{Array.from({length:PRODUCT_PAGE_SIZE},(_,i)=><tr key={i}>{Array.from({length:6},(_,j)=><td key={j} className="px-3 py-3.5">{j===0?<div className="flex items-center gap-3"><div className="h-12 w-12 shrink-0 rounded-[11px] bg-neutral-100"/><div className="h-8 flex-1 rounded bg-neutral-100"/></div>:<div className={(j===5?'h-9':j===4?'h-6':'h-4')+' rounded bg-neutral-100'}/>}</td>)}</tr>)}</tbody></table></div>
+ <div className="mt-1 h-14 rounded-b-xl bg-neutral-100"/>
+ </div>;
 }

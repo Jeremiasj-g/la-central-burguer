@@ -1,36 +1,9 @@
-export function CategoriaTableSkeleton() {
-  return (
-    <div role="status" aria-label="Cargando categorías" className="min-w-0 animate-pulse motion-reduce:animate-none">
-      <div className="grid gap-3 sm:grid-cols-2 xl:hidden">
-        {Array.from({ length: 4 }, (_, index) => (
-          <div key={index} className="rounded-[17px] border border-neutral-200/75 bg-white p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="h-9 w-9 rounded-[11px] bg-neutral-100" />
-              <div className="h-6 w-20 rounded-full bg-neutral-100" />
-            </div>
-            <div className="mt-4 h-4 w-32 rounded-lg bg-neutral-100" />
-            <div className="mt-2 h-3 w-48 max-w-full rounded-lg bg-neutral-100" />
-            <div className="mt-4 h-16 w-full rounded-[12px] bg-neutral-100" />
-            <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3">
-              <div className="h-4 w-24 rounded-lg bg-neutral-100" />
-              <div className="h-9 w-28 rounded-[10px] bg-neutral-100" />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="hidden overflow-hidden rounded-[20px] border border-neutral-200/75 bg-white xl:block">
-        <div className="flex gap-6 border-b border-neutral-100 bg-[#f8f8f9] px-5 py-4">
-          {Array.from({ length: 4 }, (_, index) => <div key={index} className="h-3 w-20 rounded-lg bg-neutral-100" />)}
-        </div>
-        {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="flex items-center justify-between gap-4 border-b border-neutral-100 px-5 py-5 last:border-b-0">
-            <div className="h-4 w-40 rounded-lg bg-neutral-100" />
-            <div className="h-4 w-16 rounded-lg bg-neutral-100" />
-            <div className="h-6 w-20 rounded-full bg-neutral-100" />
-            <div className="h-9 w-28 rounded-[10px] bg-neutral-100" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+import { CATEGORY_PAGE_SIZE } from '../utils/category-admin.utils';
+export function CategoriaTableSkeleton({rows=CATEGORY_PAGE_SIZE}:{rows?:number}){
+ return <div role="status" aria-label="Cargando categorías" className="min-w-0 animate-pulse motion-reduce:animate-none">
+  <div className="mb-3 h-10 w-64 rounded-sm bg-neutral-100 xl:hidden"/>
+  <div className="grid gap-3 sm:grid-cols-2 xl:hidden">{Array.from({length:rows},(_,i)=><div key={i} className="rounded-[17px] border border-neutral-200/75 bg-white p-4"><div className="flex justify-between"><div className="h-9 w-9 rounded-[11px] bg-neutral-100"/><div className="h-6 w-20 rounded-full bg-neutral-100"/></div><div className="mt-3 h-5 w-32 rounded bg-neutral-100"/><div className="mt-1 h-9 w-full rounded bg-neutral-100"/><div className="mt-4 flex items-center justify-between gap-3 border-t border-neutral-100 pt-3"><div className="h-9 w-20 rounded bg-neutral-100"/><div className="h-9 w-28 rounded bg-neutral-100"/></div></div>)}</div>
+  <div className="hidden overflow-hidden rounded-[20px] border border-neutral-200/75 bg-white xl:block"><table className="w-full table-fixed text-[12px]"><colgroup>{[35,13,14,15,23].map((w,i)=><col key={i} style={{width:w+'%'}}/>)}</colgroup><thead className="bg-[#f8f8f9] text-[11px] text-neutral-500"><tr>{['Categoría','Orden','Productos','Estado','Acciones'].map((label,i)=><th key={label} scope="col" className={'border-b border-neutral-200 px-4 py-3 font-medium '+([1,2,4].includes(i)?'text-right':'text-left')}>{label}</th>)}</tr></thead><tbody className="divide-y divide-neutral-100">{Array.from({length:rows},(_,i)=><tr key={i}>{Array.from({length:5},(_,j)=><td key={j} className="px-4 py-3.5">{j===0?<div className="space-y-1"><div className="h-4 w-32 max-w-full rounded bg-neutral-100"/><div className="h-3 w-48 max-w-full rounded bg-neutral-100"/></div>:<div className={'rounded bg-neutral-100 '+(j===4?'ml-auto h-9 w-28 max-w-full':j===3?'h-6 w-16 max-w-full':'ml-auto h-4 w-12 max-w-full')}/>}</td>)}</tr>)}</tbody></table></div>
+  <div className="h-14 rounded-b-xl bg-neutral-100"/>
+ </div>;
 }
