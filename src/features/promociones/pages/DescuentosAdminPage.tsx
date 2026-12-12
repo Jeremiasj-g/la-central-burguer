@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { BadgePercent, CalendarDays, Check, PauseCircle, PlayCircle, Plus, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, Check, Plus } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useCategorias } from '@/features/categorias/hooks/useCategorias';
 import { useProductos } from '@/features/productos/hooks/useProductos';
@@ -14,31 +14,21 @@ import { Input } from '@/shared/components/ui/Input';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { Modal } from '@/shared/components/ui/Modal';
 import { DataLoadError } from '@/shared/components/feedback/DataLoadError';
+import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
+import { adminTabClass,adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
+import { CampaignTable } from '../components/CampaignTable';
 import { useCategoryDiscounts } from '../hooks/useCategoryDiscounts';
-import type { CategoryDiscountCampaign, CategoryDiscountInput } from '../types/descuento.types';
-import { businessDate, campaignStatus } from '../utils/descuentos.utils';
+import type { CategoryDiscountCampaign } from '../types/descuento.types';
+import { businessDate,campaignStatus,discountedPrice,validateCampaign,campaignFingerprint,campaignTarget,sortCampaigns,normalizeCampaignText,statusLabels,CAMPAIGN_PAGE_SIZE,type CampaignDraft,type CampaignSort,type CampaignSortKey,type CampaignStatus } from '../utils/descuentos.utils';
 import { removeCategoryDiscount, saveCategoryDiscount, setCategoryDiscountEnabled } from '../services/descuentos.service';
 
-const control = '!h-10 !rounded-[11px] !border-neutral-300 !bg-white !text-[13px] !font-normal !text-neutral-900';
-const statusLabels = { active: 'Activa', scheduled: 'Programada', finished: 'Finalizada', paused: 'Pausada' };
-const statusColors = {
-  active: 'text-emerald-700 bg-emerald-50',
-  scheduled: 'text-amber-800 bg-amber-50',
-  finished: 'text-neutral-500 bg-neutral-100',
-  paused: 'text-neutral-500 bg-neutral-100',
-};
-
-function emptyForm(today: string): CategoryDiscountInput {
+const control = '!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[13px] !font-normal !text-neutral-900 !shadow-none focus:!border-central-orange/45 focus:!bg-white';
+function emptyForm(today: string): CampaignDraft {
   return { title: '', category_ids: [], product_id: null, product_ids: [], discount_percent: 25, starts_on: today, ends_on: today, enabled: true };
 }
-function displayDate(value: string) {
-  const [year, month, day] = value.split('-');
-  return `${day}/${month}/${year}`;
-}
-
 export function DescuentosAdminPage() {
-  const { categorias, error: categoriesError, refresh: refreshCategories } = useCategorias({ active: 'all' });
-  const { productos, error: productsError, refresh: refreshProducts } = useProductos({ active: 'all', available: 'all' });
+  const { categorias, isLoading:categoriesLoading,error: categoriesError, refresh: refreshCategories } = useCategorias({ active: 'all' });
+  const { productos, isLoading:productsLoading,error: productsError, refresh: refreshProducts } = useProductos({ active: 'all', available: 'all' });
   const { config } = useBusinessConfig();
   const { campaigns, loading, error, refresh } = useCategoryDiscounts();
   const [now, setNow] = useState(() => new Date());
@@ -51,22 +41,46 @@ export function DescuentosAdminPage() {
   const [editingId, setEditingId] = useState<string | undefined>();
   const [targetKind, setTargetKind] = useState<'category' | 'product'>('category');
   const [productSearch, setProductSearch] = useState('');
-  const [form, setForm] = useState<CategoryDiscountInput>(() => emptyForm(businessDate(new Date())));
+  const [form, setForm] = useState<CampaignDraft>(() => emptyForm(businessDate(new Date())));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<CategoryDiscountCampaign | null>(null);
+  const [toggling,setToggling]=useState<CategoryDiscountCampaign|null>(null);
+  const [confirmSave,setConfirmSave]=useState(false);
+  const [formError,setFormError]=useState<string|null>(null);
+  const [baseline,setBaseline]=useState('');
+  const [editingVersion,setEditingVersion]=useState<string|undefined>();
+  const [search,setSearch]=useState('');
+  const [statusFilter,setStatusFilter]=useState<CampaignStatus|'all'>('all');
+  const [sort,setSort]=useState<CampaignSort>({key:'start',descending:true});
+  const [page,setPage]=useState(1);
+  const busyRef=useRef(false);
+  const dirty=open&&baseline!==campaignFingerprint(form);
+  const requestNavigation=useAdminUnsavedChanges(dirty||saving);
+  function closeForm(){if(busyRef.current||confirmSave)return;requestNavigation(()=>{setOpen(false);setFormError(null);});}
 
   const categoriesById = new Map(categorias.map(c => [c.id, c.name]));
   const productsById = new Map(productos.map(p => [p.id, p]));
   const selectedProductIds = new Set(form.product_ids);
-  const normalizedSearch = productSearch.trim().toLocaleLowerCase('es');
+  const normalizedSearch = normalizeCampaignText(productSearch);
   const filteredProducts = productos
     .filter(p => p.active || selectedProductIds.has(p.id))
     .filter(p => !normalizedSearch ||
-      p.name.toLocaleLowerCase('es').includes(normalizedSearch) ||
-      (categoriesById.get(p.categoryId) ?? '').toLocaleLowerCase('es').includes(normalizedSearch))
+      normalizeCampaignText(p.name).includes(normalizedSearch) ||
+      normalizeCampaignText(categoriesById.get(p.categoryId)??'').includes(normalizedSearch))
     .sort((a, b) => Number(selectedProductIds.has(b.id)) - Number(selectedProductIds.has(a.id))
       || a.name.localeCompare(b.name, 'es'));
-  const validTarget = targetKind === 'product' ? form.product_ids.length > 0 : form.category_ids.length > 0;
+  const productNames=new Map(productos.map(p=>[p.id,p.name]));
+  const target=(c:CategoryDiscountCampaign)=>campaignTarget(c,categoriesById,productNames);
+  const missingCategories=form.category_ids.filter(id=>!categoriesById.has(id));
+  const missingProducts=form.product_ids.filter(id=>!productsById.has(id));
+  const term=normalizeCampaignText(search);
+  const filtered=sortCampaigns(campaigns.filter(c=>(statusFilter==='all'||campaignStatus(c,today)===statusFilter)&&normalizeCampaignText(c.title+' '+target(c)).includes(term)),sort,today,target);
+  const safePage=Math.min(page,Math.max(1,Math.ceil(filtered.length/CAMPAIGN_PAGE_SIZE)));
+  const hasFilters=!!term||statusFilter!=='all';
+  const busy=saving||confirmSave||!!deleting||!!toggling||open;
+  const dataLoading=loading||categoriesLoading||productsLoading;
+  const dataError=error||categoriesError||productsError;
+  function changeSort(key:CampaignSortKey){setSort(s=>({key,descending:s.key===key?!s.descending:['discount','start','end'].includes(key)}));setPage(1);}
   const activeCount = campaigns.filter(c => campaignStatus(c, today) === 'active').length;
   const futureCount = campaigns.filter(c => campaignStatus(c, today) === 'scheduled').length;
 
@@ -74,7 +88,7 @@ export function DescuentosAdminPage() {
     setEditingId(undefined);
     setProductSearch('');
     setTargetKind('category');
-    setForm(emptyForm(today));
+    const draft=emptyForm(today);setForm(draft);setBaseline(campaignFingerprint(draft));setEditingVersion(undefined);setFormError(null);
     setOpen(true);
   }
   function startEdit(c: CategoryDiscountCampaign) {
@@ -82,39 +96,37 @@ export function DescuentosAdminPage() {
     setProductSearch('');
     const productIds = c.product_ids?.length ? c.product_ids : (c.product_id ? [c.product_id] : []);
     setTargetKind(productIds.length ? 'product' : 'category');
-    setForm({ title: c.title, category_ids: c.category_ids, product_id: null, product_ids: productIds, discount_percent: Number(c.discount_percent),
-      starts_on: c.starts_on, ends_on: c.ends_on, enabled: c.enabled });
+    const draft={ title:c.title,category_ids:c.category_ids,product_id:null,product_ids:productIds,discount_percent:Number(c.discount_percent),starts_on:c.starts_on,ends_on:c.ends_on,enabled:c.enabled };setForm(draft);setBaseline(campaignFingerprint(draft));setEditingVersion(c.updated_at);setFormError(null);
     setOpen(true);
   }
-  async function save() {
-    if (saving || !validTarget || !form.starts_on || !form.ends_on || form.ends_on < form.starts_on) return;
-    setSaving(true);
-    try {
-      await saveCategoryDiscount(form, editingId);
-      await refresh();
-      setOpen(false);
-      toast.success(editingId ? 'Campaña actualizada.' : 'Campaña creada.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'No se pudo guardar la campaña.');
-    } finally { setSaving(false); }
+  function validateForm(){
+    const issue=validateCampaign(form);
+    if(issue)return issue;
+    if(dataLoading||dataError)return 'Actualizá el catálogo antes de guardar.';
+    if(form.category_ids.some(id=>!categoriesById.has(id))||form.product_ids.some(id=>!productsById.has(id)))return 'Quitá los productos o categorías que ya no están disponibles.';
+    return null;
   }
-  async function toggle(c: CategoryDiscountCampaign) {
-    try {
-      await setCategoryDiscountEnabled(c.id, !c.enabled);
-      await refresh();
-      toast.success(c.enabled ? 'Campaña pausada.' : 'Campaña habilitada.');
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'No se pudo cambiar el estado.'); }
+  async function save(){
+    if(busyRef.current)return;
+    const issue=validateForm();if(issue){setConfirmSave(false);setFormError(issue);return;}
+    busyRef.current=true;setSaving(true);
+    try{await saveCategoryDiscount({...form,discount_percent:form.discount_percent!},editingId,editingVersion);setConfirmSave(false);setOpen(false);await refresh();toast.success(editingId?'Campaña actualizada.':'Campaña creada.');}
+    catch(e){setConfirmSave(false);setFormError(e instanceof Error?e.message:'No se pudo guardar la campaña.');}
+    finally{busyRef.current=false;setSaving(false);}
   }
-  async function remove() {
-    if (!deleting) return;
-    setSaving(true);
-    try {
-      await removeCategoryDiscount(deleting.id);
-      await refresh();
-      setDeleting(null);
-      toast.success('Campaña eliminada.');
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'No se pudo eliminar.'); }
-    finally { setSaving(false); }
+  async function toggle(){
+    if(!toggling||busyRef.current)return;
+    const c=toggling;busyRef.current=true;setSaving(true);
+    try{await setCategoryDiscountEnabled(c.id,!c.enabled,c.updated_at);setToggling(null);await refresh();toast.success(c.enabled?'Campaña pausada.':'Campaña habilitada.');}
+    catch(e){toast.error(e instanceof Error?e.message:'No se pudo cambiar el estado.');setToggling(null);await refresh();}
+    finally{busyRef.current=false;setSaving(false);}
+  }
+  async function remove(){
+    if(!deleting||busyRef.current)return;
+    busyRef.current=true;setSaving(true);
+    try{await removeCategoryDiscount(deleting.id,deleting.updated_at);setDeleting(null);await refresh();toast.success('Campaña eliminada.');}
+    catch(e){toast.error(e instanceof Error?e.message:'No se pudo eliminar.');setDeleting(null);await refresh();}
+    finally{busyRef.current=false;setSaving(false);}
   }
 
   return (
@@ -122,89 +134,41 @@ export function DescuentosAdminPage() {
       <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[30px] font-semibold tracking-[-.045em] text-neutral-950">Ofertas y descuentos</h1>
-          <p className="mt-1 text-[13px] text-neutral-500">Aplicá promociones a categorías o a uno o varios productos.</p>
         </div>
-        <Button className="!h-10 !rounded-[11px] !bg-[#191b20] !px-4 !text-[12px] !font-medium" onClick={startNew}>
+        <Button className="!h-10 !rounded-[11px] !px-4 !text-[12px] !font-medium !shadow-none" disabled={busy||dataLoading||!!dataError} onClick={startNew}>
           <Plus size={16} /> Nueva campaña
         </Button>
       </header>
 
       <div className="mb-6 flex flex-wrap items-center gap-x-7 gap-y-2 border-b border-neutral-200 pb-5">
-        <div><p className="text-[11px] text-neutral-500">Campañas</p><p className="text-[27px] font-semibold tabular-nums text-neutral-950">{campaigns.length}</p></div>
-        <div><p className="text-[11px] text-neutral-500">Activas hoy</p><p className="text-[27px] font-semibold tabular-nums text-emerald-700">{activeCount}</p></div>
-        <div><p className="text-[11px] text-neutral-500">Próximas</p><p className="text-[27px] font-semibold tabular-nums text-amber-700">{futureCount}</p></div>
+        <div><p className="text-[11px] text-neutral-500">Campañas</p><p className="text-[27px] font-semibold tabular-nums text-neutral-950">{dataLoading||dataError?'—':campaigns.length}</p></div>
+        <div><p className="text-[11px] text-neutral-500">Activas hoy</p><p className="text-[27px] font-semibold tabular-nums text-emerald-700">{dataLoading||dataError?'—':activeCount}</p></div>
+        <div><p className="text-[11px] text-neutral-500">Próximas</p><p className="text-[27px] font-semibold tabular-nums text-amber-700">{dataLoading||dataError?'—':futureCount}</p></div>
         <span className="ml-auto flex items-center gap-1.5 text-[11px] text-neutral-500"><CalendarDays size={14} /> Fechas según el horario del local</span>
       </div>
 
-      {error || categoriesError || productsError ? (
-        <DataLoadError message={error ?? categoriesError ?? productsError ?? 'No se pudieron cargar los datos.'}
-          onRetry={async () => { await Promise.all([refresh(), refreshCategories(), refreshProducts()]); }} />
-      ) : (
-        <section className="overflow-hidden rounded-[20px] border border-neutral-200 bg-white">
-          <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4">
-            <h2 className="text-[15px] font-semibold text-neutral-900">Campañas programadas</h2>
-            <p className="text-[11px] text-neutral-400">No se acumulan las ofertas</p>
-          </div>
-          {loading ? <p className="px-5 py-10 text-[13px] text-neutral-500">Cargando campañas…</p> : campaigns.length === 0 ? (
-            <div className="px-5 py-14 text-center">
-              <BadgePercent size={29} className="mx-auto text-neutral-300" />
-              <p className="mt-3 text-[14px] font-medium text-neutral-800">Todavía no hay campañas</p>
-              <p className="mt-1 text-[12px] text-neutral-500">Elegí un producto o categorías, porcentaje y fechas.</p>
-            </div>
-          ) : campaigns.map(c => {
-            const status = campaignStatus(c, today);
-            return (
-              <div key={c.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-neutral-100 px-5 py-4 last:border-b-0">
-                <div className="min-w-[200px] flex-1">
-                  <p className="text-[13px] font-semibold text-neutral-900">{c.title}</p>
-                  <p className="mt-1 text-[11px] text-neutral-500">
-                    {c.product_ids?.length || c.product_id
-                      ? `Productos · ${(c.product_ids?.length ? c.product_ids : [c.product_id!]).map(id => productsById.get(id)?.name ?? 'Producto no disponible').join(' · ')}`
-                      : `Categorías · ${c.category_ids.map(id => categoriesById.get(id) ?? 'Categoría no disponible').join(' · ')}`}
-                  </p>
-                </div>
-                <div className="w-20">
-                  <p className="text-[20px] font-semibold tabular-nums tracking-tight text-[#bc7f2c]">-{Number(c.discount_percent).toLocaleString('es-AR')}%</p>
-                  <p className="text-[10px] text-neutral-400">Descuento</p>
-                </div>
-                <div className="min-w-[172px]">
-                  <p className="text-[12px] font-medium tabular-nums text-neutral-800">{displayDate(c.starts_on)} — {displayDate(c.ends_on)}</p>
-                  <p className="mt-1 text-[10px] text-neutral-400">Inicio y fin incluidos</p>
-                </div>
-                <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${statusColors[status]}`}>{statusLabels[status]}</span>
-                <div className="ml-auto flex shrink-0 items-center gap-1">
-                  <button type="button" title="Editar campaña" aria-label={`Editar ${c.title}`} onClick={() => startEdit(c)}
-                    className="grid h-9 w-9 place-items-center rounded-[9px] text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
-                    <Pencil size={16} />
-                  </button>
-                  <button type="button" title={c.enabled ? 'Pausar campaña' : 'Habilitar campaña'} aria-label={`${c.enabled ? 'Pausar' : 'Habilitar'} ${c.title}`} onClick={() => void toggle(c)}
-                    className="grid h-9 w-9 place-items-center rounded-[9px] text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
-                    {c.enabled ? <PauseCircle size={17} /> : <PlayCircle size={17} />}
-                  </button>
-                  <button type="button" title="Eliminar campaña" aria-label={`Eliminar ${c.title}`} onClick={() => setDeleting(c)}
-                    className="grid h-9 w-9 place-items-center rounded-[9px] text-neutral-400 hover:bg-red-50 hover:text-red-600">
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <label className="block min-w-0 flex-1 text-[11px] font-medium text-neutral-500 sm:max-w-[340px]">Buscar campaña<Input type="search" placeholder="Buscar campaña, producto o categoría" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} className={'mt-1.5 '+control+' !shadow-none'}/></label>
+        <div role="group" aria-label="Estado de campaña" className={adminTabListClass+' min-w-0'}>{(['all','active','scheduled','paused','finished'] as const).map(id=><button key={id} type="button" aria-pressed={statusFilter===id} onClick={()=>{setStatusFilter(id);setPage(1);}} className={adminTabClass(statusFilter===id)+' whitespace-nowrap focus-visible:outline-offset-[-3px]'}>{id==='all'?'Todas':statusLabels[id]}</button>)}</div>
+        {hasFilters&&<button type="button" className="text-xs font-medium text-central-ember hover:underline focus-visible:outline-central-orange" onClick={()=>{setSearch('');setStatusFilter('all');setPage(1);}}>Limpiar filtros</button>}
+      </div>
+      {dataError?<DataLoadError message={dataError} onRetry={async()=>{await Promise.all([refresh(),refreshCategories(),refreshProducts()]);}}/>:<CampaignTable rows={filtered.slice((safePage-1)*CAMPAIGN_PAGE_SIZE,safePage*CAMPAIGN_PAGE_SIZE)} total={filtered.length} page={safePage} onPageChange={setPage} sort={sort} onSort={changeSort} today={today} target={target} busy={busy} loading={dataLoading} filtered={hasFilters} onEdit={startEdit} onToggle={setToggling} onDelete={setDeleting}/>}
       <p className="mt-4 text-[11px] leading-5 text-neutral-500">Las ofertas respetan el horario local: inicio y fin incluidos. Si coinciden una oferta por producto y otra por categoría, se aplica solo la de mayor descuento.</p>
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeForm}
         title={editingId ? 'Editar campaña' : 'Nueva campaña'}
         size="md"
         theme="light"
-        panelClassName="!rounded-[18px] !border-neutral-200/80"
+        panelClassName="!rounded-[20px] !border-neutral-200/80 !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
         titleClassName="!text-[20px] !font-semibold !tracking-[-.035em]"
         closeButtonClassName="!rounded-[10px]"
       >
-        <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-4">
-          <label className="block text-[12px] font-medium text-neutral-700">
+        <form onSubmit={event=>{event.preventDefault();if(saving||confirmSave)return;const issue=validateForm();setFormError(issue);if(!issue)setConfirmSave(true);}} className="space-y-4">
+          {formError&&<p role="alert" className="text-xs text-red-700">{formError}</p>}
+          <fieldset disabled={saving||confirmSave} className="min-w-0 space-y-4">
+          <label className="block text-[11px] font-medium text-neutral-500">
             Nombre de la campaña
             <Input className={`mt-1.5 ${control}`} value={form.title} maxLength={100} required
               onChange={e => setForm(s => ({ ...s, title: e.target.value }))} placeholder="Ej.: Fin de semana burger" />
@@ -212,15 +176,15 @@ export function DescuentosAdminPage() {
 
           <fieldset>
             <legend className="mb-2 text-[12px] font-medium text-neutral-700">Aplicar oferta a</legend>
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Alcance del descuento">
+            <div className={adminTabListClass} role="group" aria-label="Alcance del descuento">
               <button type="button" aria-pressed={targetKind === 'category'}
                 onClick={() => { setTargetKind('category'); setForm(current => ({ ...current, product_id: null, product_ids: [] })); }}
-                className={`min-h-11 rounded-[11px] px-3 py-2 text-[12px] font-medium transition-colors duration-200 ${targetKind === 'category' ? 'bg-[#191b20] text-white' : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'}`}>
+                className={adminTabClass(targetKind === 'category')+' flex-1'}>
                 Categorías
               </button>
               <button type="button" aria-pressed={targetKind === 'product'}
                 onClick={() => { setTargetKind('product'); setForm(current => ({ ...current, category_ids: [], product_id: null })); }}
-                className={`min-h-11 rounded-[11px] px-3 py-2 text-[12px] font-medium transition-colors duration-200 ${targetKind === 'product' ? 'bg-[#191b20] text-white' : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'}`}>
+                className={adminTabClass(targetKind === 'product')+' flex-1'}>
                 Productos
               </button>
             </div>
@@ -230,7 +194,7 @@ export function DescuentosAdminPage() {
               <legend className="mb-2 text-[12px] font-medium text-neutral-700">Categorías incluidas</legend>
             <div className="grid max-h-[190px] grid-cols-1 gap-x-3 gap-y-1.5 overflow-y-auto sm:grid-cols-2">
               {categorias.map(c => (
-                <label key={c.id} className="group flex min-h-8 cursor-pointer items-center gap-2.5 rounded-[8px] px-1.5 py-1 text-[12px] font-normal text-neutral-700 transition-colors duration-200 hover:bg-neutral-50">
+                <label key={c.id} className="group flex min-h-8 cursor-pointer items-center gap-2.5 rounded-[8px] px-1.5 py-1 text-[12px] font-normal text-neutral-700 transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-50">
                   <span className="relative grid h-[16px] w-[16px] shrink-0 place-items-center">
                     <input
                       type="checkbox"
@@ -239,10 +203,10 @@ export function DescuentosAdminPage() {
                       onChange={e => setForm(s => ({ ...s, category_ids: e.target.checked
                         ? [...s.category_ids, c.id] : s.category_ids.filter(id => id !== c.id) }))}
                     />
-                    <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[4px] border border-neutral-300 bg-white transition-colors duration-200 peer-checked:border-central-orange peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
-                    <Check aria-hidden="true" size={12} strokeWidth={2.8} className="pointer-events-none relative text-white opacity-0 transition-opacity duration-150 peer-checked:opacity-100" />
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[4px] border border-neutral-300 bg-white transition-colors duration-200 motion-reduce:transition-none peer-checked:border-central-orange peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
+                    <Check aria-hidden="true" size={12} strokeWidth={2.8} className="pointer-events-none relative text-white opacity-0 transition-opacity duration-200 motion-reduce:transition-none peer-checked:opacity-100" />
                   </span>
-                  <span className="min-w-0">{c.name}</span>
+                  <span className="min-w-0">{c.name}{!c.active?' · Inactiva':''}</span>
                 </label>
               ))}
             </div>
@@ -250,8 +214,8 @@ export function DescuentosAdminPage() {
           ) : (
             <fieldset className="min-w-0">
               <legend className="mb-2 text-[12px] font-medium text-neutral-700">Productos incluidos</legend>
-              <Input
-                type="search"
+              <label className="mb-1 block text-[11px] text-neutral-500" htmlFor="campaign-product-search">Buscar productos</label><Input
+                id="campaign-product-search" type="search"
                 value={productSearch}
                 onChange={(event) => setProductSearch(event.target.value)}
                 placeholder="Buscar productos o categorías..."
@@ -264,7 +228,7 @@ export function DescuentosAdminPage() {
                 </span>
                 {form.product_ids.length > 0 ? (
                   <button type="button" onClick={() => setForm(current => ({ ...current, product_ids: [] }))}
-                    className="min-h-8 text-[11px] font-medium text-neutral-500 transition-colors duration-200 hover:text-red-600">
+                    className="min-h-8 text-[11px] font-medium text-neutral-500 transition-colors duration-200 motion-reduce:transition-none hover:text-red-600">
                     Limpiar selección
                   </button>
                 ) : null}
@@ -275,7 +239,7 @@ export function DescuentosAdminPage() {
                 ) : filteredProducts.map(product => {
                   const checked = selectedProductIds.has(product.id);
                   return (
-                    <label key={product.id} className={`group flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors duration-200 ${checked ? 'bg-central-orange/10' : 'hover:bg-neutral-50'}`}>
+                    <label key={product.id} className={`group flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors duration-200 motion-reduce:transition-none ${checked ? 'bg-central-orange/10' : 'hover:bg-neutral-50'}`}>
                       <span className="relative grid h-[18px] w-[18px] shrink-0 place-items-center">
                         <input
                           type="checkbox"
@@ -289,7 +253,7 @@ export function DescuentosAdminPage() {
                               : current.product_ids.filter(id => id !== product.id),
                           }))}
                         />
-                        <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[5px] border border-neutral-300 bg-white transition-colors duration-200 peer-checked:border-central-orange peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/30" />
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[5px] border border-neutral-300 bg-white transition-colors duration-200 motion-reduce:transition-none peer-checked:border-central-orange peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/30" />
                         <Check size={13} strokeWidth={2.8} aria-hidden="true" className="pointer-events-none relative text-white opacity-0 peer-checked:opacity-100" />
                       </span>
                       <span className="min-w-0 flex-1">
@@ -300,7 +264,7 @@ export function DescuentosAdminPage() {
                         {checked ? (
                           <>
                             <span className="block text-[10px] line-through">{formatCurrency(product.currentPrice)}</span>
-                            <span className="block font-semibold text-emerald-700">{formatCurrency(Math.round(product.currentPrice * (1 - form.discount_percent / 100)))}</span>
+                            <span className="block font-semibold text-emerald-700">{form.discount_percent!==undefined&&form.discount_percent>=0.01&&form.discount_percent<=99.99?formatCurrency(discountedPrice(product.currentPrice,form.discount_percent)):'—'}</span>
                           </>
                         ) : formatCurrency(product.currentPrice)}
                       </span>
@@ -313,10 +277,11 @@ export function DescuentosAdminPage() {
               </p>
             </fieldset>
           )}
+          {!dataLoading&&!dataError&&(missingCategories.length>0||missingProducts.length>0)&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3 text-xs text-amber-800"><span>Hay {missingCategories.length+missingProducts.length} referencias que ya no están disponibles.</span><button type="button" className="font-medium underline focus-visible:outline-central-orange" onClick={()=>setForm(s=>({...s,category_ids:s.category_ids.filter(id=>categoriesById.has(id)),product_ids:s.product_ids.filter(id=>productsById.has(id))}))}>Quitar referencias</button></div>}
           <label className="block text-[12px] font-medium text-neutral-700">
             Descuento (%)
             <NumericInput className={`mt-1.5 ${control}`} kind="decimal" maxDecimals={2} min={0.01} max={99.99} required
-              value={form.discount_percent} onValueChange={value => setForm(s => ({ ...s, discount_percent: value ?? 0 }))} />
+              placeholder="Ej.: 25,5" value={form.discount_percent} onValueChange={value => setForm(s => ({ ...s, discount_percent: value }))} />
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0">
@@ -324,7 +289,7 @@ export function DescuentosAdminPage() {
               <DatePickerField
                 value={form.starts_on}
                 ariaLabel="Fecha de inicio de la campaña"
-                allowClear={false}
+                allowClear={false} disabled={saving||confirmSave}
                 className={`mt-1.5 ${control} !px-3 !shadow-none`}
                 onChange={starts_on => setForm(s => ({
                   ...s,
@@ -340,7 +305,7 @@ export function DescuentosAdminPage() {
                 value={form.ends_on}
                 minDate={form.starts_on}
                 ariaLabel="Fecha de fin de la campaña (incluida)"
-                allowClear={false}
+                allowClear={false} disabled={saving||confirmSave}
                 className={`mt-1.5 ${control} !px-3 !shadow-none`}
                 onChange={ends_on => setForm(s => ({ ...s, ends_on }))}
               />
@@ -350,27 +315,30 @@ export function DescuentosAdminPage() {
             <span>Campaña habilitada</span>
             <span className="relative inline-flex h-6 w-11 shrink-0 items-center">
               <input
-                type="checkbox"
+                type="checkbox" role="switch"
                 className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
                 checked={form.enabled}
                 onChange={e => setForm(s => ({ ...s, enabled: e.target.checked }))}
                 aria-label="Campaña habilitada"
               />
-              <span aria-hidden="true" className="pointer-events-none h-6 w-11 rounded-full bg-neutral-200 transition-colors duration-200 peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
-              <span aria-hidden="true" className="pointer-events-none absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform duration-200 peer-checked:translate-x-5" />
+              <span aria-hidden="true" className="pointer-events-none h-6 w-11 rounded-full bg-neutral-200 transition-colors duration-200 motion-reduce:transition-none peer-checked:bg-central-orange peer-focus-visible:ring-2 peer-focus-visible:ring-central-orange/35 peer-focus-visible:ring-offset-2" />
+              <span aria-hidden="true" className="pointer-events-none absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full bg-white shadow-[0_1px_2px_rgba(17,16,15,.08)] transition-transform duration-200 motion-reduce:transition-none peer-checked:translate-x-5" />
             </span>
           </label>
+          </fieldset>
           <div className="flex justify-end gap-2 border-t border-neutral-100 pt-4">
-            <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={saving}
+            <Button type="button" variant="secondary" onClick={closeForm} disabled={saving||confirmSave}
               className="!h-9 !rounded-[10px] !border-neutral-200 !px-4 !text-[12px] !font-medium !shadow-none">Cancelar</Button>
-            <Button type="submit" disabled={saving || !validTarget || !form.title.trim() || !form.starts_on || !form.ends_on || form.ends_on < form.starts_on}
-              className="!h-9 !rounded-[10px] !bg-[#191b20] !px-4 !text-[12px] !font-medium !text-white !shadow-none hover:!bg-neutral-700">
+            <Button type="submit" disabled={saving||confirmSave}
+              className="!h-9 !rounded-[10px] !px-4 !text-[12px] !font-medium !shadow-none">
               {saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Crear campaña'}
             </Button>
           </div>
         </form>
       </Modal>
-      <ConfirmDialog open={Boolean(deleting)} onCancel={() => setDeleting(null)} onConfirm={remove}
+      <ConfirmDialog open={confirmSave} onCancel={()=>{if(!busyRef.current)setConfirmSave(false);}} onConfirm={save} title={editingId?'Guardar cambios':'Crear campaña'} description="Se aplicará el porcentaje elegido durante la vigencia indicada, si la campaña está habilitada." confirmLabel="Confirmar" theme="light" isLoading={saving}/>
+      <ConfirmDialog open={Boolean(toggling)} onCancel={()=>{if(!busyRef.current)setToggling(null);}} onConfirm={toggle} title={toggling?.enabled?'Pausar campaña':'Habilitar campaña'} description={toggling?.enabled?'La oferta dejará de aplicarse a nuevas ventas.':'La oferta se aplicará durante sus fechas de vigencia.'} confirmLabel={toggling?.enabled?'Pausar':'Habilitar'} theme="light" isLoading={saving}/>
+      <ConfirmDialog open={Boolean(deleting)} onCancel={() => {if(!busyRef.current)setDeleting(null);}} onConfirm={remove}
         title="Eliminar campaña" description="¿Eliminar esta campaña definitivamente? Los pedidos históricos conservarán el precio que se cobró."
         confirmLabel="Eliminar" tone="danger" theme="light" isLoading={saving} />
     </div>
