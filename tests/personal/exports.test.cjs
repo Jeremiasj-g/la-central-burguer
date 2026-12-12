@@ -42,6 +42,7 @@ describe('Exportación / movimientos de personal',()=>{
 });
 
 const reportMocks={
+  './report-dates.utils':loadSource('src/features/reportes/utils/report-dates.utils.ts'),
   './report-promotions.utils':{summarizePromotionSales:()=>({})},
   './product-margin.utils':{analyzeProductMargins:()=>({}),buildProductMarginExportRows:()=>[]},
   './reportes.utils':{
