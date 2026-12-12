@@ -1,0 +1,7 @@
+# Campañas de precio fijo
+- Modo percentage (existente) o fixed_price por productos. Los productos mantienen su current_price. Vigencia civil del local inclusiva; al pausar/vencer se vuelve al precio habitual u otra oferta.
+- Precio efectivo: menor importe final, nunca superior al habitual; no acumulación. Porcentaje redondeado al peso, precio fijo exacto a centavos. Empate: porcentaje nominal mayor, fecha de creación más antigua, id. El backend usa effective_product_campaign, los consumidores cliente usan effectiveProductOffer.
+- Costos de receta actuales, incluyendo compuestas; advertencias informativas para pérdida, equilibrio, margen reducido (20% editable en el formulario), costos incompletos y ausencia de rebaja. Se considera el menor precio posible por campañas superpuestas durante las fechas propuestas; no predice cambios futuros de costos/precios ni margen neto.
+- Se mantiene el alcance de los canales existentes: menú, carrito, checkout, edición de pedidos y venta mixta de mostrador. No se extiende a PedidosYa ni ventas simples de mostrador.
+- Snapshot existente registra campaña, título, precio original, precio cobrado y descuento efectivo. No se reescriben ventas anteriores. El historial de costos de recetas no se altera.
+- Reversión: pausar las campañas fijas y volver a la versión anterior del frontend; antes de restaurar las funciones SQL anteriores, exportar/archivar las campañas fijas y preservar los snapshots de ventas. No eliminar datos históricos ni columnas sin autorización.

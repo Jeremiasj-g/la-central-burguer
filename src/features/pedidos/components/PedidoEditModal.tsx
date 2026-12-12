@@ -9,7 +9,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { formatCurrency } from '@/shared/utils/format.utils';
 import { useProductos } from '@/features/productos/hooks/useProductos';
 import { useCategoryDiscounts } from '@/features/promociones/hooks/useCategoryDiscounts';
-import { businessDate, discountForProduct, discountedPrice } from '@/features/promociones/utils/descuentos.utils';
+import { businessDate, effectiveProductOffer } from '@/features/promociones/utils/descuentos.utils';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
 import { editPedidoItems } from '../services/pedidos.service';
 import type { Order } from '../types/pedido.types';
@@ -61,8 +61,7 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
     if (line.itemId) return line.unitPrice; // Precio histórico, no lo recalculamos.
     const product = productsById.get(line.productId);
     if (!product) return line.unitPrice;
-    const discount = discountForProduct(campaigns, product.id, product.categoryId, today);
-    return discountedPrice(product.currentPrice, discount);
+    return effectiveProductOffer(campaigns,product.id,product.categoryId,product.currentPrice,today).price;
   }
 
   const subtotal = lines.reduce((sum, line) => sum + currentUnitPrice(line) * line.quantity, 0);
@@ -218,7 +217,7 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
               {availableProducts.length === 0 ? (
                 <p className="py-5 text-center text-[12px] text-neutral-500">No hay productos que coincidan.</p>
               ) : availableProducts.map(product => {
-                const price = discountedPrice(product.currentPrice, discountForProduct(campaigns, product.id, product.categoryId, today));
+                const price = effectiveProductOffer(campaigns,product.id,product.categoryId,product.currentPrice,today).price;
                 return (
                   <div key={product.id} className="flex min-h-14 min-w-0 items-center justify-between gap-3 py-2">
                     <div className="min-w-0 flex-1">

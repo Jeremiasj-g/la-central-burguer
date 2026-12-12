@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Check, Plus } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useIngredientes } from '@/features/ingredientes/hooks/useIngredientes';
+import { useRecetas } from '@/features/recetas/hooks/useRecetas';
+import { buildProductRecipeCosts } from '@/features/recetas/utils/recipe-cost.utils';
+import { CampaignProfitability } from '../components/CampaignProfitability';
 import { useCategorias } from '@/features/categorias/hooks/useCategorias';
 import { useProductos } from '@/features/productos/hooks/useProductos';
 import { formatCurrency } from '@/shared/utils/format.utils';
@@ -19,16 +23,19 @@ import { adminTabClass,adminTabListClass } from '@/shared/components/ui/admin-ta
 import { CampaignTable } from '../components/CampaignTable';
 import { useCategoryDiscounts } from '../hooks/useCategoryDiscounts';
 import type { CategoryDiscountCampaign } from '../types/descuento.types';
-import { businessDate,campaignStatus,discountedPrice,validateCampaign,campaignFingerprint,campaignTarget,sortCampaigns,normalizeCampaignText,statusLabels,CAMPAIGN_PAGE_SIZE,type CampaignDraft,type CampaignSort,type CampaignSortKey,type CampaignStatus } from '../utils/descuentos.utils';
+import { businessDate,campaignStatus,campaignPrice,campaignOverlapPrice,campaignRisk,validateCampaign,campaignFingerprint,campaignTarget,sortCampaigns,normalizeCampaignText,statusLabels,CAMPAIGN_PAGE_SIZE,type CampaignDraft,type CampaignSort,type CampaignSortKey,type CampaignStatus } from '../utils/descuentos.utils';
 import { removeCategoryDiscount, saveCategoryDiscount, setCategoryDiscountEnabled } from '../services/descuentos.service';
 
 const control = '!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[13px] !font-normal !text-neutral-900 !shadow-none focus:!border-central-orange/45 focus:!bg-white';
 function emptyForm(today: string): CampaignDraft {
-  return { title: '', category_ids: [], product_id: null, product_ids: [], discount_percent: 25, starts_on: today, ends_on: today, enabled: true };
+  return { title: '', category_ids: [], product_id: null, product_ids: [], discount_percent: 25, mode:'percentage',fixed_price:null, starts_on: today, ends_on: today, enabled: true };
 }
 export function DescuentosAdminPage() {
   const { categorias, isLoading:categoriesLoading,error: categoriesError, refresh: refreshCategories } = useCategorias({ active: 'all' });
   const { productos, isLoading:productsLoading,error: productsError, refresh: refreshProducts } = useProductos({ active: 'all', available: 'all' });
+  const { ingredientes,isLoading:ingredientsLoading,error:ingredientsError }=useIngredientes({active:'all'});
+  const { recetas,isLoading:recipesLoading,error:recipesError }=useRecetas();
+  const costs=useMemo(()=>buildProductRecipeCosts(productos,new Map(recetas.map(r=>[r.productId,r])),new Map(ingredientes.map(i=>[i.id,i]))),[productos,recetas,ingredientes]);
   const { config } = useBusinessConfig();
   const { campaigns, loading, error, refresh } = useCategoryDiscounts();
   const [now, setNow] = useState(() => new Date());
@@ -61,6 +68,15 @@ export function DescuentosAdminPage() {
   const categoriesById = new Map(categorias.map(c => [c.id, c.name]));
   const productsById = new Map(productos.map(p => [p.id, p]));
   const selectedProductIds = new Set(form.product_ids);
+  const [marginReference,setMarginReference]=useState<number|undefined>(20);
+  const costReady=!ingredientsLoading&&!recipesLoading&&!ingredientsError&&!recipesError&&!productsLoading&&!productsError;
+  const affected=productos.filter(p=>targetKind==='product'?selectedProductIds.has(p.id):p.active&&form.category_ids.includes(p.categoryId));
+  const analysis=affected.map(p=>{const cost=costReady&&costs.get(p.id)?.complete?costs.get(p.id)!.cost:null;const own=campaignPrice(p.currentPrice,form);const price=campaignOverlapPrice(campaigns,form,p.id,p.categoryId,p.currentPrice,editingId);return {id:p.id,name:p.name,base:p.currentPrice,own,price,cost,...campaignRisk(price,cost,marginReference??20)};});
+  const risks=analysis.filter(p=>p.kind==='loss'||p.kind==='break_even');
+  const low=analysis.filter(p=>p.kind==='low');
+  const unknown=analysis.filter(p=>p.kind==='unknown');
+  const noBenefit=analysis.filter(p=>p.own!==null&&p.own>=p.base);
+  const overlap=analysis.filter(p=>p.own!==null&&p.price!==null&&p.price<p.own);
   const normalizedSearch = normalizeCampaignText(productSearch);
   const filteredProducts = productos
     .filter(p => p.active || selectedProductIds.has(p.id))
@@ -96,7 +112,7 @@ export function DescuentosAdminPage() {
     setProductSearch('');
     const productIds = c.product_ids?.length ? c.product_ids : (c.product_id ? [c.product_id] : []);
     setTargetKind(productIds.length ? 'product' : 'category');
-    const draft={ title:c.title,category_ids:c.category_ids,product_id:null,product_ids:productIds,discount_percent:Number(c.discount_percent),starts_on:c.starts_on,ends_on:c.ends_on,enabled:c.enabled };setForm(draft);setBaseline(campaignFingerprint(draft));setEditingVersion(c.updated_at);setFormError(null);
+    const draft:CampaignDraft={ mode:c.mode??'percentage',fixed_price:c.fixed_price??null,title:c.title,category_ids:c.category_ids,product_id:null,product_ids:productIds,discount_percent:c.discount_percent===null?undefined:Number(c.discount_percent),starts_on:c.starts_on,ends_on:c.ends_on,enabled:c.enabled };setForm(draft);setBaseline(campaignFingerprint(draft));setEditingVersion(c.updated_at);setFormError(null);
     setOpen(true);
   }
   function validateForm(){
@@ -110,7 +126,7 @@ export function DescuentosAdminPage() {
     if(busyRef.current)return;
     const issue=validateForm();if(issue){setConfirmSave(false);setFormError(issue);return;}
     busyRef.current=true;setSaving(true);
-    try{await saveCategoryDiscount({...form,discount_percent:form.discount_percent!},editingId,editingVersion);setConfirmSave(false);setOpen(false);await refresh();toast.success(editingId?'Campaña actualizada.':'Campaña creada.');}
+    try{await saveCategoryDiscount({...form,discount_percent:form.mode==='fixed_price'?null:form.discount_percent!,fixed_price:form.mode==='fixed_price'?form.fixed_price!:null},editingId,editingVersion);setConfirmSave(false);setOpen(false);await refresh();toast.success(editingId?'Campaña actualizada.':'Campaña creada.');}
     catch(e){setConfirmSave(false);setFormError(e instanceof Error?e.message:'No se pudo guardar la campaña.');}
     finally{busyRef.current=false;setSaving(false);}
   }
@@ -153,13 +169,13 @@ export function DescuentosAdminPage() {
         {hasFilters&&<button type="button" className="text-xs font-medium text-central-ember hover:underline focus-visible:outline-central-orange" onClick={()=>{setSearch('');setStatusFilter('all');setPage(1);}}>Limpiar filtros</button>}
       </div>
       {dataError?<DataLoadError message={dataError} onRetry={async()=>{await Promise.all([refresh(),refreshCategories(),refreshProducts()]);}}/>:<CampaignTable rows={filtered.slice((safePage-1)*CAMPAIGN_PAGE_SIZE,safePage*CAMPAIGN_PAGE_SIZE)} total={filtered.length} page={safePage} onPageChange={setPage} sort={sort} onSort={changeSort} today={today} target={target} busy={busy} loading={dataLoading} filtered={hasFilters} onEdit={startEdit} onToggle={setToggling} onDelete={setDeleting}/>}
-      <p className="mt-4 text-[11px] leading-5 text-neutral-500">Las ofertas respetan el horario local: inicio y fin incluidos. Si coinciden una oferta por producto y otra por categoría, se aplica solo la de mayor descuento.</p>
+      <p className="mt-4 text-[11px] leading-5 text-neutral-500">Las ofertas respetan el horario local: inicio y fin incluidos. Si coinciden una oferta por producto y otra por categoría, se aplica el menor precio final disponible, sin acumular ofertas.</p>
 
       <Modal
         open={open}
         onClose={closeForm}
         title={editingId ? 'Editar campaña' : 'Nueva campaña'}
-        size="md"
+        size="lg"
         theme="light"
         panelClassName="!rounded-[20px] !border-neutral-200/80 !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
         titleClassName="!text-[20px] !font-semibold !tracking-[-.035em]"
@@ -178,7 +194,7 @@ export function DescuentosAdminPage() {
             <legend className="mb-2 text-[12px] font-medium text-neutral-700">Aplicar oferta a</legend>
             <div className={adminTabListClass} role="group" aria-label="Alcance del descuento">
               <button type="button" aria-pressed={targetKind === 'category'}
-                onClick={() => { setTargetKind('category'); setForm(current => ({ ...current, product_id: null, product_ids: [] })); }}
+                onClick={() => { setTargetKind('category'); setForm(current => ({ ...current,mode:'percentage',discount_percent:current.discount_percent??25,fixed_price:null, product_id: null, product_ids: [] })); }}
                 className={adminTabClass(targetKind === 'category')+' flex-1'}>
                 Categorías
               </button>
@@ -222,10 +238,11 @@ export function DescuentosAdminPage() {
                 aria-label="Buscar productos para la oferta"
                 className={control}
               />
-              <div className="mt-2 flex min-h-8 items-center justify-between gap-3">
+              <div className="mt-2 flex min-h-8 flex-wrap items-center justify-between gap-2">
                 <span aria-live="polite" className="text-[11px] font-medium text-neutral-500">
                   {form.product_ids.length} {form.product_ids.length === 1 ? 'producto seleccionado' : 'productos seleccionados'}
                 </span>
+                {filteredProducts.some(p=>!selectedProductIds.has(p.id))&&<button type="button" className="min-h-8 text-[11px] font-medium text-central-ember focus-visible:outline-central-orange" onClick={()=>setForm(s=>({...s,product_ids:[...new Set([...s.product_ids,...filteredProducts.map(p=>p.id)])]}))}>Seleccionar resultados ({filteredProducts.length})</button>}
                 {form.product_ids.length > 0 ? (
                   <button type="button" onClick={() => setForm(current => ({ ...current, product_ids: [] }))}
                     className="min-h-8 text-[11px] font-medium text-neutral-500 transition-colors duration-200 motion-reduce:transition-none hover:text-red-600">
@@ -264,7 +281,7 @@ export function DescuentosAdminPage() {
                         {checked ? (
                           <>
                             <span className="block text-[10px] line-through">{formatCurrency(product.currentPrice)}</span>
-                            <span className="block font-semibold text-emerald-700">{form.discount_percent!==undefined&&form.discount_percent>=0.01&&form.discount_percent<=99.99?formatCurrency(discountedPrice(product.currentPrice,form.discount_percent)):'—'}</span>
+                            <span className="block font-semibold text-emerald-700">{campaignPrice(product.currentPrice,form)===null?'—':formatCurrency(campaignPrice(product.currentPrice,form)!)}</span>
                           </>
                         ) : formatCurrency(product.currentPrice)}
                       </span>
@@ -273,16 +290,14 @@ export function DescuentosAdminPage() {
                 })}
               </div>
               <p className="mt-2 text-[11px] leading-5 text-neutral-500">
-                Todos los productos marcados reciben el mismo porcentaje. Los demás conservan su precio, salvo que tengan otra oferta.
+                Los productos marcados reciben la misma modalidad de oferta. Nunca se aumenta el precio habitual.
               </p>
             </fieldset>
           )}
           {!dataLoading&&!dataError&&(missingCategories.length>0||missingProducts.length>0)&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 pt-3 text-xs text-amber-800"><span>Hay {missingCategories.length+missingProducts.length} referencias que ya no están disponibles.</span><button type="button" className="font-medium underline focus-visible:outline-central-orange" onClick={()=>setForm(s=>({...s,category_ids:s.category_ids.filter(id=>categoriesById.has(id)),product_ids:s.product_ids.filter(id=>productsById.has(id))}))}>Quitar referencias</button></div>}
-          <label className="block text-[12px] font-medium text-neutral-700">
-            Descuento (%)
-            <NumericInput className={`mt-1.5 ${control}`} kind="decimal" maxDecimals={2} min={0.01} max={99.99} required
-              placeholder="Ej.: 25,5" value={form.discount_percent} onValueChange={value => setForm(s => ({ ...s, discount_percent: value }))} />
-          </label>
+          {targetKind==='product'&&<fieldset><legend className="mb-2 text-[11px] font-medium text-neutral-500">Modalidad de oferta</legend><div role="group" aria-label="Modalidad de oferta" className={adminTabListClass}>{(['percentage','fixed_price'] as const).map(mode=><button key={mode} type="button" aria-pressed={(form.mode??'percentage')===mode} onClick={()=>setForm(s=>({...s,mode,discount_percent:mode==='percentage'?s.discount_percent??25:null,fixed_price:mode==='fixed_price'?s.fixed_price??undefined:null}))} className={adminTabClass((form.mode??'percentage')===mode)+' flex-1'}>{mode==='percentage'?'Porcentaje':'Precio fijo'}</button>)}</div></fieldset>}
+          {form.mode==='fixed_price'?<label className="block text-[11px] font-medium text-neutral-500">Precio promocional por producto<NumericInput key="fixed" className={`mt-1.5 ${control}`} kind="money" liveMoneyFormat min={0.01} max={9999999999.99} required placeholder="Ej.: $10.000,00" value={form.fixed_price??undefined} onValueChange={value=>setForm(s=>({...s,fixed_price:value}))}/></label>:<label className="block text-[11px] font-medium text-neutral-500">Descuento (%)<NumericInput key="percentage" className={`mt-1.5 ${control}`} kind="decimal" maxDecimals={2} min={0.01} max={99.99} required placeholder="Ej.: 25,5" value={form.discount_percent??undefined} onValueChange={value=>setForm(s=>({...s,discount_percent:value}))}/></label>}
+          <CampaignProfitability rows={analysis} loading={ingredientsLoading||recipesLoading} unavailable={!!(ingredientsError||recipesError)} threshold={marginReference} onThreshold={setMarginReference}/>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0">
               <span className="block text-[12px] font-medium text-neutral-700">Fecha de inicio</span>
@@ -336,8 +351,8 @@ export function DescuentosAdminPage() {
           </div>
         </form>
       </Modal>
-      <ConfirmDialog open={confirmSave} onCancel={()=>{if(!busyRef.current)setConfirmSave(false);}} onConfirm={save} title={editingId?'Guardar cambios':'Crear campaña'} description="Se aplicará el porcentaje elegido durante la vigencia indicada, si la campaña está habilitada." confirmLabel="Confirmar" theme="light" isLoading={saving}/>
-      <ConfirmDialog open={Boolean(toggling)} onCancel={()=>{if(!busyRef.current)setToggling(null);}} onConfirm={toggle} title={toggling?.enabled?'Pausar campaña':'Habilitar campaña'} description={toggling?.enabled?'La oferta dejará de aplicarse a nuevas ventas.':'La oferta se aplicará durante sus fechas de vigencia.'} confirmLabel={toggling?.enabled?'Pausar':'Habilitar'} theme="light" isLoading={saving}/>
+      <ConfirmDialog open={confirmSave} onCancel={()=>{if(!busyRef.current)setConfirmSave(false);}} onConfirm={save} title={editingId?'Guardar cambios':'Crear campaña'} description={["Se aplicará la oferta durante la vigencia indicada. El precio habitual no se modifica.",risks.length?"Sin margen bruto positivo: "+risks.map(p=>p.name).join(", ")+". Podés continuar igualmente.":"",low.length?"Margen reducido: "+low.map(p=>p.name).join(", ")+".":"",unknown.length?"Costo o margen no determinado: "+unknown.map(p=>p.name).join(", ")+".":"",noBenefit.length?"Sin rebaja en esta campaña: "+noBenefit.map(p=>p.name).join(", ")+".":"",overlap.length?"Otras campañas pueden aplicar un precio menor a: "+overlap.map(p=>p.name).join(", ")+".":""].filter(Boolean).join(" ")} cancelLabel="Seguir editando" confirmLabel="Confirmar" theme="light" isLoading={saving}/>
+      <ConfirmDialog open={Boolean(toggling)} onCancel={()=>{if(!busyRef.current)setToggling(null);}} onConfirm={toggle} title={toggling?.enabled?'Pausar campaña':'Habilitar campaña'} description={toggling?.enabled?'La oferta dejará de aplicarse a nuevas ventas.':toggling?['La oferta se aplicará durante sus fechas de vigencia.',...productos.filter(p=>toggling.product_id===p.id||toggling.product_ids.includes(p.id)||toggling.category_ids.includes(p.categoryId)).flatMap(p=>{const cost=costReady&&costs.get(p.id)?.complete?costs.get(p.id)!.cost:null;const price=campaignOverlapPrice(campaigns,toggling,p.id,p.categoryId,p.currentPrice,toggling.id);const risk=campaignRisk(price,cost,marginReference??20);return risk.kind==='loss'||risk.kind==='break_even'?[p.name+': precio igual o inferior al costo.']:risk.kind==='unknown'?[p.name+': costo sin determinar.']:risk.kind==='low'?[p.name+': margen reducido.']:[];}),'Podés habilitarla igualmente.'].join(' '):''} confirmLabel={toggling?.enabled?'Pausar':'Habilitar'} theme="light" isLoading={saving}/>
       <ConfirmDialog open={Boolean(deleting)} onCancel={() => {if(!busyRef.current)setDeleting(null);}} onConfirm={remove}
         title="Eliminar campaña" description="¿Eliminar esta campaña definitivamente? Los pedidos históricos conservarán el precio que se cobró."
         confirmLabel="Eliminar" tone="danger" theme="light" isLoading={saving} />

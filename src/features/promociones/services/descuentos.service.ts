@@ -16,7 +16,7 @@ export async function getCategoryDiscounts(): Promise<CategoryDiscountCampaign[]
 export async function saveCategoryDiscount(input: CategoryDiscountInput,id?:string,expectedUpdatedAt?:string):Promise<void>{
  requireSupabaseConfigured('guardar la campaña');
  const issue=validateCampaign(input);if(issue)throw new Error(issue);
- const payload={...input,title:input.title.trim(),product_id:input.product_id||null,product_ids:[...new Set(input.product_ids??[])],category_ids:[...new Set(input.category_ids)],updated_at:new Date().toISOString()};
+ const payload={...input,mode:input.mode??'percentage',discount_percent:input.mode==='fixed_price'?null:input.discount_percent,fixed_price:input.mode==='fixed_price'?input.fixed_price:null,title:input.title.trim(),product_id:input.product_id||null,product_ids:[...new Set(input.product_ids??[])],category_ids:[...new Set(input.category_ids)],updated_at:new Date().toISOString()};
  if(!id){const {error}=await table().insert(payload);if(error)throw new Error(error.message);return;}
  let query=table().update(payload).eq('id',id);
  if(expectedUpdatedAt)query=query.eq('updated_at',expectedUpdatedAt);
