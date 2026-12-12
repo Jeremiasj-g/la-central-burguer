@@ -21,6 +21,7 @@ import { SearchableSelect } from '@/shared/components/ui/SearchableSelect';
 import { Select } from '@/shared/components/ui/Select';
 import { Input } from '@/shared/components/ui/Input';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
@@ -257,24 +258,27 @@ export function RecetasAdminPage() {
         </div>
       </header>
 
-      <nav aria-label="Vistas de recetas y rentabilidad" className="mb-6 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[13px] border border-neutral-200/80 bg-white p-1">
-        <button
-          type="button"
-          aria-current={activeTab === 'overview' ? 'page' : undefined}
-          disabled={busy} onClick={() => {if(activeTab!=='overview')navigate(()=>setActiveTab('overview'));}}
-          className={cn('inline-flex h-10 items-center gap-2 rounded-[10px] px-3.5 text-[12px] font-semibold transition-colors duration-200 motion-reduce:transition-none sm:px-4', activeTab === 'overview' ? 'bg-[#191b20] text-white' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900')}
-        >
-          Análisis general
-        </button>
-        <button
-          type="button"
-          aria-current={activeTab === 'editor' ? 'page' : undefined}
-          disabled={busy} onClick={() => setActiveTab('editor')}
-          className={cn('inline-flex h-10 items-center gap-2 rounded-[10px] px-3.5 text-[12px] font-semibold transition-colors duration-200 motion-reduce:transition-none sm:px-4', activeTab === 'editor' ? 'bg-[#191b20] text-white' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900')}
-        >
-          Editor de recetas
-        </button>
-      </nav>
+      <div role="tablist" aria-label="Vistas de recetas y rentabilidad" className={adminTabListClass+' mb-6'} onKeyDown={event=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)||busy)return;
+        const tabs=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+        const index=tabs.indexOf(event.target as HTMLButtonElement);
+        if(index<0)return;
+        event.preventDefault();
+        const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+        tabs[next]?.focus();
+      }}>
+        {([['overview','Análisis general'],['editor','Editor de recetas']] as const).map(([id,label])=>(
+          <button key={id} type="button" role="tab" id={'recipe-tab-'+id}
+            aria-selected={activeTab===id} aria-controls="recipe-active-panel"
+            tabIndex={activeTab===id?0:-1} disabled={busy}
+            onClick={()=>{if(activeTab!==id)navigate(()=>setActiveTab(id));}}
+            className={adminTabClass(activeTab===id)+' disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-offset-[-3px]'}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div id="recipe-active-panel" role="tabpanel" aria-labelledby={'recipe-tab-'+activeTab} className="min-w-0">
 
       <section aria-label="Indicadores de rentabilidad" aria-busy={loading} className="mb-5 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <div className="relative flex min-h-[156px] min-w-0 flex-col justify-between overflow-hidden rounded-[20px] bg-[#191b20] p-5 text-white">
@@ -689,6 +693,7 @@ export function RecetasAdminPage() {
           )}
         </div>
       )}
+      </div>
       <ConfirmDialog
         open={confirmRecovery}
         title="Completar costos históricos"
