@@ -24,7 +24,7 @@ import { adminTabClass,adminTabListClass } from '@/shared/components/ui/admin-ta
 import { CampaignTable } from '../components/CampaignTable';
 import { useCategoryDiscounts } from '../hooks/useCategoryDiscounts';
 import type { CategoryDiscountCampaign } from '../types/descuento.types';
-import { businessDate,campaignStatus,campaignPrice,campaignOverlapPrice,campaignRisk,validateCampaign,campaignFingerprint,campaignTarget,sortCampaigns,normalizeCampaignText,statusLabels,CAMPAIGN_PAGE_SIZE,type CampaignDraft,type CampaignSort,type CampaignSortKey,type CampaignStatus } from '../utils/descuentos.utils';
+import { businessDate,campaignStatus,campaignPrice,campaignOverlapPrice,campaignRisk,validateCampaign,campaignFingerprint,campaignTarget,sortCampaigns,filterCampaignPickerProducts,normalizeCampaignText,statusLabels,CAMPAIGN_PAGE_SIZE,type CampaignDraft,type CampaignSort,type CampaignSortKey,type CampaignStatus } from '../utils/descuentos.utils';
 import { removeCategoryDiscount, saveCategoryDiscount, setCategoryDiscountEnabled } from '../services/descuentos.service';
 
 const control = '!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[13px] !font-normal !text-neutral-900 placeholder:!text-neutral-400 !shadow-none transition-colors duration-200 motion-reduce:transition-none focus:!border-central-orange/45 focus:!bg-white';
@@ -49,6 +49,7 @@ export function DescuentosAdminPage() {
   const [editingId, setEditingId] = useState<string | undefined>();
   const [targetKind, setTargetKind] = useState<'category' | 'product'>('category');
   const [productSearch, setProductSearch] = useState('');
+  const [originalProductIds,setOriginalProductIds]=useState<string[]>([]);
   const [form, setForm] = useState<CampaignDraft>(() => emptyForm(businessDate(new Date())));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<CategoryDiscountCampaign | null>(null);
@@ -66,7 +67,7 @@ export function DescuentosAdminPage() {
   const requestNavigation=useAdminUnsavedChanges(dirty||saving);
   function closeForm(){if(busyRef.current||confirmSave)return;requestNavigation(()=>{setOpen(false);setFormError(null);});}
 
-  const categoriesById = new Map(categorias.map(c => [c.id, c.name]));
+  const categoriesById = useMemo(()=>new Map(categorias.map(c => [c.id, c.name])),[categorias]);
   const productsById = new Map(productos.map(p => [p.id, p]));
   const selectedProductIds = new Set(form.product_ids);
   const [marginReference,setMarginReference]=useState<number|undefined>(20);
@@ -78,13 +79,7 @@ export function DescuentosAdminPage() {
   const unknown=analysis.filter(p=>p.kind==='unknown');
   const noBenefit=analysis.filter(p=>p.own!==null&&p.own>=p.base);
   const overlap=analysis.filter(p=>p.own!==null&&p.price!==null&&p.price<p.own);
-  const normalizedSearch = normalizeCampaignText(productSearch);
-  const filteredProducts = productos
-    .filter(p => p.active || selectedProductIds.has(p.id))
-    .filter(p => !normalizedSearch ||
-      normalizeCampaignText(p.name).includes(normalizedSearch) ||
-      normalizeCampaignText(categoriesById.get(p.categoryId)??'').includes(normalizedSearch))
-    .sort((a, b) => a.name.localeCompare(b.name, 'es-AR',{numeric:true,sensitivity:'base'}) || a.id.localeCompare(b.id));
+  const filteredProducts=useMemo(()=>filterCampaignPickerProducts(productos,categoriesById,productSearch,originalProductIds),[productos,categoriesById,productSearch,originalProductIds]);
   const productNames=new Map(productos.map(p=>[p.id,p.name]));
   const target=(c:CategoryDiscountCampaign)=>campaignTarget(c,categoriesById,productNames);
   const missingCategories=form.category_ids.filter(id=>!categoriesById.has(id));
@@ -102,6 +97,7 @@ export function DescuentosAdminPage() {
 
   function startNew() {
     setEditingId(undefined);
+    setOriginalProductIds([]);
     setProductSearch('');
     setTargetKind('category');
     const draft=emptyForm(today);setForm(draft);setBaseline(campaignFingerprint(draft));setEditingVersion(undefined);setFormError(null);
@@ -111,6 +107,7 @@ export function DescuentosAdminPage() {
     setEditingId(c.id);
     setProductSearch('');
     const productIds = c.product_ids?.length ? c.product_ids : (c.product_id ? [c.product_id] : []);
+    setOriginalProductIds([...productIds]);
     setTargetKind(productIds.length ? 'product' : 'category');
     const draft:CampaignDraft={ mode:c.mode??'percentage',fixed_price:c.fixed_price??null,title:c.title,category_ids:c.category_ids,product_id:null,product_ids:productIds,discount_percent:c.discount_percent===null?undefined:Number(c.discount_percent),starts_on:c.starts_on,ends_on:c.ends_on,enabled:c.enabled };setForm(draft);setBaseline(campaignFingerprint(draft));setEditingVersion(c.updated_at);setFormError(null);
     setOpen(true);

@@ -135,3 +135,15 @@ export function campaignOverlapPrice(campaigns:CategoryDiscountCampaign[],draft:
  }
  return price;
 }
+
+/** The selector's membership and order must never depend on the current checked state. */
+export function filterCampaignPickerProducts<T extends {id:string;name:string;active:boolean;categoryId:string}>(
+ products:readonly T[],categories:ReadonlyMap<string,string>,search:string,originalIds:readonly string[],
+):T[]{
+ const originallyIncluded=new Set(originalIds);
+ const term=normalizeCampaignText(search);
+ return products
+  .filter(p=>p.active||originallyIncluded.has(p.id))
+  .filter(p=>!term||normalizeCampaignText(p.name).includes(term)||normalizeCampaignText(categories.get(p.categoryId)??'').includes(term))
+  .sort((a,b)=>a.name.localeCompare(b.name,'es-AR',{numeric:true,sensitivity:'base'})||a.id.localeCompare(b.id));
+}
