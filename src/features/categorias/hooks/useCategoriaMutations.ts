@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef,useState } from 'react';
 import { toast } from 'react-toastify';
 import type { CreateCategoryInput, UpdateCategoryInput } from '../types/categoria.types';
 import { createCategoria, deleteCategoria, toggleCategoriaActive, updateCategoria } from '../services/categorias.service';
@@ -8,7 +8,10 @@ import { createCategoria, deleteCategoria, toggleCategoriaActive, updateCategori
 export function useCategoriaMutations(onSuccess?: () => void) {
   const [isSaving, setIsSaving] = useState(false);
 
+  const busy=useRef(false);
   async function run<T>(action: () => Promise<T>, successMessage: string) {
+    if(busy.current)throw new Error('Ya hay una operación en curso.');
+    busy.current=true;
     setIsSaving(true);
     try {
       const result = await action();
@@ -20,6 +23,7 @@ export function useCategoriaMutations(onSuccess?: () => void) {
       toast.error(message);
       throw err;
     } finally {
+      busy.current=false;
       setIsSaving(false);
     }
   }
