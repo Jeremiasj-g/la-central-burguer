@@ -331,7 +331,7 @@ export function RecetasAdminPage() {
             disabled={busy} onValueChange={v=>changeFilters(()=>setCategoryId(v))}
           />
         </div>
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-1 rounded-[11px] border border-neutral-200/80 bg-[#f6f6f7] p-1 sm:w-auto">
+        <div role="group" aria-label="Filtrar por estado de costeo" className={adminTabListClass+' w-full min-w-0 sm:w-auto'}>
           {([
             { id: 'all', label: 'Todos' },
             { id: 'complete', label: 'Costeados' },
@@ -339,7 +339,7 @@ export function RecetasAdminPage() {
           ] as const).map(option => (
             <button key={option.id} type="button" aria-pressed={costStatus === option.id}
               disabled={busy} onClick={() => {if(costStatus!==option.id)changeFilters(()=>setCostStatus(option.id));}}
-              className={cn('min-h-9 flex-1 rounded-[9px] px-3 text-[11px] font-semibold transition-[color,background-color,box-shadow] duration-200 sm:flex-none', costStatus === option.id ? 'bg-white text-neutral-900' : 'text-neutral-500 hover:text-neutral-800')}>
+              className={adminTabClass(costStatus === option.id)+' flex-1 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-offset-[-3px] sm:flex-none'}>
               {option.label}
             </button>
           ))}
