@@ -1,0 +1,19 @@
+.modalBody,.stableScroll,.tableViewport,.warningsViewport{scrollbar-gutter:stable;overflow-anchor:none}
+.selectionArea{min-height:380px}
+.tableViewport{height:288px}
+.warningsViewport{height:88px}
+.enter{animation:campaign-enter 200ms ease-out both}
+@keyframes campaign-enter{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.noticeSlot{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms ease,opacity 200ms ease}
+.noticeSlot[data-visible="true"]{grid-template-rows:1fr;opacity:1}
+.noticeSlot>div{min-height:0;overflow:hidden}
+@media(max-width:639px){.selectionArea{min-height:380px}.tableViewport{height:264px}.warningsViewport{height:108px}}
+@media(prefers-reduced-motion:reduce){.enter{animation:none}.noticeSlot{transition:none}}
+
+.switchSlot{display:grid;min-width:0}
+.switchLayer{grid-area:1/1;min-width:0;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(3px);transition:opacity 200ms ease,transform 200ms ease,visibility 0s linear 200ms}
+.switchLayer[data-active="true"]{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition:opacity 200ms ease,transform 200ms ease,visibility 0s}
+@media(prefers-reduced-motion:reduce){.switchLayer,.switchLayer[data-active="true"]{transition:none;transform:none}}
+
+.warningsViewport>p{animation:campaign-enter 200ms ease-out both}
+@media(prefers-reduced-motion:reduce){.warningsViewport>p{animation:none}}
