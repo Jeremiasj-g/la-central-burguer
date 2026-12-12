@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef,useState } from 'react';
 import { toast } from 'react-toastify';
 import type { CreateProductInput, UpdateProductInput } from '../types/producto.types';
 import { createProducto, deleteProducto, toggleProductoActive, toggleProductoAvailable, toggleProductoFeatured, updateProducto } from '../services/productos.service';
@@ -9,7 +9,10 @@ export function useProductoMutations(onSuccess?: () => void) {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const saving=useRef(false);
   async function run<T>(action: () => Promise<T>, successMessage: string) {
+    if(saving.current)throw new Error('Ya hay una operación en curso.');
+    saving.current=true;
     try {
       setIsSaving(true);
       setError(null);
@@ -23,6 +26,7 @@ export function useProductoMutations(onSuccess?: () => void) {
       toast.error(message);
       throw err;
     } finally {
+      saving.current=false;
       setIsSaving(false);
     }
   }

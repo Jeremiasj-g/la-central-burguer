@@ -1,7 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
+import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
+import { normalizeProductText,sortProducts,PRODUCT_PAGE_SIZE,type ProductSort,type ProductSortKey } from '../utils/product-admin.utils';
+import { TablePagination } from '@/shared/components/ui/TablePagination';
+import { isProductImagePlaceholder } from '../utils/productImage.utils';
 import { getProductoById } from '../services/productos.service';
 import { CheckCircle2, Eye, Package, Plus, RefreshCw, Search, Star, XCircle } from 'lucide-react';
 import type { Product } from '../types/producto.types';
@@ -21,10 +25,6 @@ import { DataLoadError } from '@/shared/components/feedback/DataLoadError';
 
 const UNCATEGORIZED_FILTER = 'without_category';
 
-/** Misma coincidencia con o sin acentos y sin distinguir mayúsculas. */
-function normalizeProductText(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').replace(/\s+/g, ' ').trim();
-}
 
 type ProductFormValues = {
   name: string;
@@ -55,6 +55,12 @@ type PendingAction = {
 
 export function ProductosAdminPage() {
   const [search, setSearch] = useState('');
+  const [page,setPage]=useState(1);
+  const [sort,setSort]=useState<ProductSort>({key:'name',descending:false});
+  const [dirty,setDirty]=useState(false);
+  const [preparing,setPreparing]=useState(false);
+  const requestNavigation=useAdminUnsavedChanges(dirty||preparing);
+  const actionRef=useRef(false);
   const [categoryId, setCategoryId] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'disabled' | 'unavailable'>('all');
   const [editing, setEditing] = useState<Product | null>(null);
@@ -80,9 +86,9 @@ export function ProductosAdminPage() {
   }
 
   async function confirmAction() {
-    if (!pendingAction) return;
-    await pendingAction.run();
-    setPendingAction(null);
+    if (!pendingAction || actionRef.current) return;
+    actionRef.current=true;
+    try { await pendingAction.run(); setPendingAction(null); } catch { /* mutation displays the error; retain confirmation for retry */ } finally { actionRef.current=false; }
   }
 
   function openCreateProduct() {
@@ -100,11 +106,8 @@ export function ProductosAdminPage() {
   }
 
   function closeProductForm() {
-    if (mutations.isSaving) return;
-    setModalOpen(false);
-    setEditing(null);
-    setPendingFormValues(null);
-    setFormError(null);
+    if (mutations.isSaving || preparing || pendingFormValues) return;
+    requestNavigation(()=>{setDirty(false);setModalOpen(false);setEditing(null);setPendingFormValues(null);setFormError(null);});
   }
 
   async function editExistingById(productId: string) {
@@ -120,22 +123,27 @@ export function ProductosAdminPage() {
   }
 
   async function confirmFormSave() {
-    if (!pendingFormValues || mutations.isSaving) return;
+    if (!pendingFormValues || mutations.isSaving || actionRef.current) return;
+    actionRef.current=true;
     const { targetId, values } = pendingFormValues;
     try {
       // La operación queda fijada al abrir la confirmación: no depende de
       // posibles cambios del modal mientras se envía la solicitud.
-      if (targetId) await mutations.update({ id: targetId, ...values });
+      if (targetId) {
+        const sameIngredients=JSON.stringify([...(editing?.ingredientIds??[])].sort())===JSON.stringify([...values.ingredientIds].sort());
+        await mutations.update({ id: targetId, ...values, ingredientIds:sameIngredients?undefined:values.ingredientIds });
+      }
       else await mutations.create(values);
 
       setPendingFormValues(null);
+      setDirty(false);
       setModalOpen(false);
       setEditing(null);
       setFormError(null);
     } catch (error) {
       setPendingFormValues(null);
       setFormError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios.');
-    }
+    } finally {actionRef.current=false;}
   }
 
   const categoryById = useMemo(
@@ -150,6 +158,7 @@ export function ProductosAdminPage() {
 
   // Inactivos incluye tanto desactivados como no disponibles.
   // Todas las condiciones se combinan; el buscador también considera la categoría.
+  const normalizedSearch=normalizeProductText(search);
   const filteredProducts = productos.filter((product) => {
     if (categoryId === UNCATEGORIZED_FILTER && !isWithoutCategory(product)) return false;
     if (categoryId !== 'all' && categoryId !== UNCATEGORIZED_FILTER && product.categoryId !== categoryId) return false;
@@ -157,7 +166,7 @@ export function ProductosAdminPage() {
     if (statusFilter === 'inactive' && product.active && product.available) return false;
     if (statusFilter === 'disabled' && product.active) return false;
     if (statusFilter === 'unavailable' && product.available) return false;
-    const term = normalizeProductText(search);
+    const term = normalizedSearch;
     return !term || [product.name, product.description, categoryById.get(product.categoryId) ?? '']
       .some((text) => normalizeProductText(text).includes(term));
   });
@@ -165,8 +174,12 @@ export function ProductosAdminPage() {
   const availableCount = filteredProducts.filter((product) => product.available).length;
   const featuredCount = filteredProducts.filter((product) => product.featured).length;
   const withoutRecipeCount = filteredProducts.filter((product) => !(product.ingredientIds?.length)).length;
-  const withoutImageCount = filteredProducts.filter((product) => !product.imageUrl?.trim()).length;
+  const withoutImageCount = filteredProducts.filter((product) => isProductImagePlaceholder(product.imageUrl)).length;
   const withoutCategoryCount = filteredProducts.filter(isWithoutCategory).length;
+  const sorted=sortProducts(filteredProducts,sort,categoryById);
+  const safePage=Math.min(page,Math.max(1,Math.ceil(sorted.length/PRODUCT_PAGE_SIZE)));
+  const visible=sorted.slice((safePage-1)*PRODUCT_PAGE_SIZE,safePage*PRODUCT_PAGE_SIZE);
+  function changeSort(key:ProductSortKey){setSort(s=>({key,descending:s.key===key?!s.descending:key==='price'||key==='ingredients'}));setPage(1);}
   const hasFilters = Boolean(search.trim()) || categoryId !== 'all' || statusFilter !== 'all';
 
   return (
@@ -174,9 +187,7 @@ export function ProductosAdminPage() {
       <div className="mb-6 flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-[28px] font-semibold leading-tight tracking-[-.045em] text-neutral-950 sm:text-[34px]">Gestión de productos</h1>
-          <p className="mt-1 text-[13px] leading-5 text-neutral-500">
-            Administrá tu catálogo, precios y disponibilidad desde un mismo lugar.
-          </p>
+          
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -191,7 +202,7 @@ export function ProductosAdminPage() {
           </button>
           <Button
             size="sm"
-            className="!h-9 !rounded-[11px] !bg-[#191b20] !px-3 !text-[12px] !font-medium !shadow-none transition duration-200 hover:!bg-neutral-700 active:scale-[.98]"
+            className="!h-9 !rounded-[11px] !px-3 !text-[12px] !font-medium !shadow-none transition duration-200 active:scale-[.98]"
             onClick={openCreateProduct}
           >
             <Plus size={16} strokeWidth={1.9} /> Nuevo producto
@@ -199,7 +210,7 @@ export function ProductosAdminPage() {
         </div>
       </div>
 
-      <section aria-label="Resumen del catálogo" className="relative mb-5 flex min-w-0 flex-col overflow-hidden rounded-[23px] bg-[#191b20] p-5 text-white shadow-soft sm:p-6 xl:flex-row xl:items-end xl:justify-between">
+      <section aria-label="Resumen del catálogo" className="relative mb-5 flex min-w-0 flex-col overflow-hidden rounded-[23px] bg-[#191b20] p-5 text-white shadow-[0_2px_8px_rgba(17,16,15,.07)] sm:p-6 xl:flex-row xl:items-end xl:justify-between">
         <span className="pointer-events-none absolute -right-14 -top-16 h-56 w-56 rounded-full bg-central-orange/10 blur-[60px]" aria-hidden="true" />
         <div className="relative min-w-0">
           <div className="flex items-center gap-2">
@@ -219,7 +230,7 @@ export function ProductosAdminPage() {
             { label: 'Activos', value: activeCount, icon: CheckCircle2, color: 'text-[#c7f0d7]' },
             { label: 'Disponibles', value: availableCount, icon: Eye, color: 'text-white/85' },
             { label: 'Destacados', value: featuredCount, icon: Star, color: 'text-white/85' },
-            { label: 'Sin receta', value: withoutRecipeCount, icon: null, color: 'text-amber-200' },
+            { label: 'Sin ingredientes', value: withoutRecipeCount, icon: null, color: 'text-amber-200' },
             { label: 'Sin imagen', value: withoutImageCount, icon: null, color: 'text-amber-200' },
             { label: 'Sin categoría', value: withoutCategoryCount, icon: null, color: 'text-amber-200' },
           ] as const).map(({ label, value, icon: Icon, color }) => (
@@ -236,10 +247,10 @@ export function ProductosAdminPage() {
         </div>
       </section>
 
-      <section aria-label="Filtros de productos" className="mb-5 min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 shadow-soft sm:p-5">
+      <section aria-label="Filtros de productos" className="mb-5 min-w-0 rounded-[20px] border border-neutral-200/70 bg-white p-4 sm:p-5">
         <div className="mb-4">
           <h2 className="text-[15px] font-semibold tracking-[-.025em] text-neutral-900">Encontrá un producto</h2>
-          <p className="mt-0.5 text-[11px] leading-5 text-neutral-500">Buscá por nombre o filtrá por categoría y estado.</p>
+          
         </div>
         <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_220px_200px]">
           <label className="min-w-0 md:col-span-2 xl:col-span-1">
@@ -249,7 +260,7 @@ export function ProductosAdminPage() {
               <Input
                 className="!h-10 !w-full !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !pl-10 !pr-3 !text-[12px] !font-normal !text-neutral-900 !shadow-none placeholder:!text-neutral-400 focus:!border-central-orange/45 focus:!bg-white"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {setSearch(event.target.value);setPage(1);}}
                 placeholder="Buscar producto"
               />
             </span>
@@ -265,9 +276,9 @@ export function ProductosAdminPage() {
                 { value: UNCATEGORIZED_FILTER, label: 'Sin categoría' },
                 ...categorias.map((category) => ({ value: category.id, label: category.name })),
               ]}
-              onValueChange={setCategoryId}
+              onValueChange={v=>{setCategoryId(v);setPage(1);}}
               className="!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[12px] !font-normal !shadow-none"
-              contentClassName="!rounded-[13px]"
+              contentClassName="!rounded-[13px] !shadow-[0_4px_14px_rgba(17,16,15,.08)]"
             />
           </div>
           <div className="min-w-0">
@@ -283,9 +294,9 @@ export function ProductosAdminPage() {
                 { value: 'disabled', label: 'Solo desactivados' },
                 { value: 'unavailable', label: 'Solo no disponibles' },
               ]}
-              onValueChange={(value) => setStatusFilter(value as 'all' | 'active' | 'inactive' | 'disabled' | 'unavailable')}
+              onValueChange={(value) => {setStatusFilter(value as 'all' | 'active' | 'inactive' | 'disabled' | 'unavailable');setPage(1);}}
               className="!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[12px] !font-normal !shadow-none"
-              contentClassName="!rounded-[13px]"
+              contentClassName="!rounded-[13px] !shadow-[0_4px_14px_rgba(17,16,15,.08)]"
             />
           </div>
         </div>
@@ -299,9 +310,9 @@ export function ProductosAdminPage() {
           </p>
         </div>
         {!isLoading && hasFilters ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-central-orange/10 px-3 py-1.5 text-[11px] font-medium text-central-ember">
-            <XCircle size={12} strokeWidth={1.7} /> Filtros activos
-          </span>
+          <button type="button" onClick={()=>{setSearch('');setCategoryId('all');setStatusFilter('all');setPage(1);}} className="inline-flex items-center gap-1.5 rounded-full bg-central-orange/10 px-3 py-1.5 text-[11px] font-medium text-central-ember focus-visible:outline-central-orange">
+            <XCircle size={12} strokeWidth={1.7} /> Limpiar filtros
+          </button>
         ) : null}
       </div>
 
@@ -312,8 +323,8 @@ export function ProductosAdminPage() {
             await Promise.all([refresh(), refreshCategories(), refreshIngredients()]);
           }}
         />
-      ) : isLoading ? <ProductoTableSkeleton /> : <ProductoTable
-        products={filteredProducts}
+      ) : isLoading ? <ProductoTableSkeleton /> : <div className="min-w-0 2xl:overflow-hidden 2xl:rounded-[20px] 2xl:border 2xl:border-neutral-200/75 2xl:bg-white"><ProductoTable
+        products={visible} sort={sort} onSort={changeSort}
         categories={categorias}
         ingredients={ingredientes}
         onEdit={openEditProduct}
@@ -321,7 +332,7 @@ export function ProductosAdminPage() {
         onToggleActive={(id) => requestAction({ title: 'Cambiar estado del producto', description: '¿Seguro que querés activar o desactivar este producto?', confirmLabel: 'Confirmar cambio', run: () => mutations.toggleActive(id) })}
         onToggleAvailable={(id) => requestAction({ title: 'Cambiar disponibilidad', description: '¿Seguro que querés cambiar la disponibilidad de este producto en el menú?', confirmLabel: 'Confirmar cambio', run: () => mutations.toggleAvailable(id) })}
         onToggleFeatured={(id) => requestAction({ title: 'Cambiar destacado', description: '¿Seguro que querés modificar si este producto aparece como recomendado?', confirmLabel: 'Confirmar cambio', run: () => mutations.toggleFeatured(id) })}
-      />}
+      /><TablePagination page={safePage} pageSize={PRODUCT_PAGE_SIZE} totalItems={sorted.length} onPageChange={setPage}/></div>}
 
       <Modal
         open={modalOpen}
@@ -329,7 +340,7 @@ export function ProductosAdminPage() {
         title={editing ? 'Editar producto' : 'Crear producto'}
         size="xl"
         theme="light"
-        panelClassName="product-create-modal !max-w-[1480px] !rounded-[18px] !border-neutral-200/70 !bg-white"
+        panelClassName="product-create-modal !max-w-[1480px] !rounded-[18px] !border-neutral-200/70 !bg-white !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
       >
         {formError ? (
           <div role="alert" className="mb-4 rounded-[12px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12px] leading-5 text-red-700">
@@ -341,9 +352,10 @@ export function ProductosAdminPage() {
           product={editing}
           categories={categorias}
           ingredients={ingredientes}
-          isSaving={mutations.isSaving}
+          isSaving={mutations.isSaving || Boolean(pendingFormValues)}
+          onDirtyChange={setDirty} onPreparingChange={setPreparing}
           onCancel={closeProductForm}
-          onEditExisting={(productId) => { void editExistingById(productId); }}
+          onEditExisting={(productId) => { requestNavigation(()=>{setDirty(false);void editExistingById(productId);}); }}
           onSubmit={(values) => {
             setFormError(null);
             setPendingFormValues({

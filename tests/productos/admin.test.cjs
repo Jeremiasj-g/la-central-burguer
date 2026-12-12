@@ -1,0 +1,13 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const ts=require('typescript');
+const fs=require('node:fs');
+const path=require('node:path');
+const Module=require('node:module');
+const previous=Module._extensions['.ts'];
+Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,p);
+const {normalizeProductText,sortProducts,validateProductFields}=require(path.resolve(__dirname,'../../src/features/productos/utils/product-admin.utils.ts'));
+if(previous)Module._extensions['.ts']=previous;else delete Module._extensions['.ts'];
+test('búsqueda normalizada',()=>assert.equal(normalizeProductText('  CLÁSICA  '),'clasica'));
+test('precio vacío, negativo, precisión y categoría',()=>{assert.ok(validateProductFields('Burger',undefined,'a',['a']));assert.ok(validateProductFields('Burger',-1,'a',['a']));assert.ok(validateProductFields('Burger',1.234,'a',['a']));assert.ok(validateProductFields('Burger',1,'b',['a']));assert.equal(validateProductFields('Burger',0,'a',['a']),null);assert.equal(validateProductFields('Burger',1200.5,'a',['a']),null);});
+test('orden numérico, empate estable, categoría desconocida al final',()=>{const p=[{id:'b',name:'B',currentPrice:20,categoryId:'x'},{id:'a',name:'A',currentPrice:20,categoryId:'a'},{id:'c',name:'C',currentPrice:100,categoryId:'b'}];assert.deepEqual(sortProducts(p,{key:'price',descending:true},new Map()).map(x=>x.id),['c','a','b']);assert.deepEqual(sortProducts(p,{key:'category',descending:true},new Map([['a','A'],['b','B']])).map(x=>x.id),['c','a','b']);});

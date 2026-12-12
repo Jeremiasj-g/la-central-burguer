@@ -5,6 +5,7 @@ import type {
   ProductRow,
   UpdateProductInput,
 } from '../types/producto.types';
+import type { Json } from '@/lib/supabase/database.types';
 import { mapProductRowToProduct } from '../mappers/producto.mapper';
 import { isSupabaseConfigured, requireSupabaseConfigured } from '@/lib/config/env';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -186,18 +187,12 @@ export async function getProductoById(id: string): Promise<Product | null> {
   };
 }
 
-async function syncProductIngredients(productId: string, ingredientIds: string[]) {
-  const { error } = await getSupabaseBrowserClient().rpc('sync_product_ingredients', {
-    target_product_id: productId,
-    ingredient_rows: ingredientIds.map((ingredientId, index) => ({
-      ingredientId,
-      quantity: null,
-      unit: null,
-      displayOrder: index,
-    })),
-  });
-
-  if (error) throw new Error(error.message);
+async function saveCatalogProduct(id:string|null,payload:Json,ingredientIds?:string[]){
+ const {data,error}=await getSupabaseBrowserClient().rpc('admin_save_catalog_product',{p_id:id,p_payload:payload,p_ingredient_ids:ingredientIds??null});
+ if(error)throw getProductSaveError(error);
+ if(!data)throw new Error('No se recibió el producto guardado.');
+ const row=data as unknown as ProductRow;
+ return {...mapProductRowToProduct(row),ingredientIds:row.ingredient_ids??[]};
 }
 
 export async function createProducto(input: CreateProductInput): Promise<Product> {
@@ -214,40 +209,14 @@ export async function createProducto(input: CreateProductInput): Promise<Product
     slug,
   );
 
-  const { data, error } = await getSupabaseBrowserClient()
-    .from('products')
-    .insert({
-      category_id: input.categoryId,
-      name: input.name,
-      description: input.description,
-      image_url: image.imageUrl,
-      image_path: image.imagePath,
-      current_price: input.currentPrice,
-      active: input.active ?? true,
-      available: input.available ?? true,
-      featured: input.featured ?? false,
-      is_promotion: input.isPromotion ?? false,
-    })
-    .select('*')
-    .single();
-
-  if (error) {
-    await removeStoredProductImage(image.imagePath);
-    throw getProductSaveError(error);
-  }
-
   try {
-    await syncProductIngredients(data.id, input.ingredientIds ?? []);
-  } catch (syncError) {
-    await getSupabaseBrowserClient().from('products').delete().eq('id', data.id);
+    return await saveCatalogProduct(null,{
+      category_id:input.categoryId,name:input.name,description:input.description,image_url:image.imageUrl,image_path:image.imagePath,current_price:input.currentPrice,active:input.active??true,available:input.available??true,featured:input.featured??false,is_promotion:input.isPromotion??false,
+    },input.ingredientIds??[]);
+  } catch(error) {
     await removeStoredProductImage(image.imagePath);
-    throw syncError;
+    throw error;
   }
-
-  return {
-    ...mapProductRowToProduct(data as ProductRow),
-    ingredientIds: input.ingredientIds ?? [],
-  };
 }
 
 export async function updateProducto(input: UpdateProductInput): Promise<Product> {
@@ -291,30 +260,11 @@ export async function updateProducto(input: UpdateProductInput): Promise<Product
     ...(input.isPromotion !== undefined ? { is_promotion: input.isPromotion } : {}),
   };
 
-  const { data, error } = await getSupabaseBrowserClient()
-    .from('products')
-    .update(payload)
-    .eq('id', input.id)
-    .select('*')
-    .single();
-
-  if (error) {
-    if (imagePath) await removeStoredProductImage(imagePath);
-    throw getProductSaveError(error);
-  }
-
-  if (input.ingredientIds !== undefined) {
-    await syncProductIngredients(input.id, input.ingredientIds);
-  }
-
-  if (imagePath && currentRow.image_path && currentRow.image_path !== imagePath) {
-    await removeStoredProductImage(currentRow.image_path);
-  }
-
-  return {
-    ...mapProductRowToProduct(data as ProductRow),
-    ingredientIds: input.ingredientIds ?? current.ingredientIds ?? [],
-  };
+  let saved:Product;
+  try {saved=await saveCatalogProduct(input.id,payload,input.ingredientIds);}
+  catch(error){if(imagePath)await removeStoredProductImage(imagePath);throw error;}
+  if(imagePath&&currentRow.image_path&&currentRow.image_path!==imagePath)await removeStoredProductImage(currentRow.image_path);
+  return saved;
 }
 
 export async function deleteProducto(id: string): Promise<void> {
