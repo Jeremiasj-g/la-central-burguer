@@ -1,6 +1,6 @@
 -- DEV only; all fixtures and links are rolled back.
 begin;
-do $$ declare a uuid; b uuid; admin uuid; k text; o1 uuid; o2 uuid; o3 uuid; rid uuid; code text; bad text; r jsonb; i int; begin
+do $$ declare a uuid; b uuid; admin uuid; k text; o1 uuid; o2 uuid; o3 uuid; o4 uuid; rid uuid; repeat_id uuid; code text; bad text; r jsonb; i int; begin
  select user_id into a from public.customer_accounts limit 1;
  select user_id into b from public.customer_accounts where user_id<>a limit 1;
  select p.id into admin from public.profiles p join public.user_roles ur on ur.user_id=p.id join public.roles ro on ro.id=ur.role_id where ro.code='admin' and p.active and p.archived_at is null and ro.active limit 1;
@@ -34,7 +34,22 @@ do $$ declare a uuid; b uuid; admin uuid; k text; o1 uuid; o2 uuid; o3 uuid; rid
  r:=public.verify_customer_history_code(rid,code);
  if not (r->>'ok')::boolean or (r->'request'->>'linkedCount')::int<>2 then raise exception 'historical link mismatch';end if;
  if not exists(select 1 from public.customer_order_links where order_id=o1 and user_id=a) or not exists(select 1 from public.customer_order_links where order_id=o2 and user_id=a) or not exists(select 1 from public.customer_order_links where order_id=o3 and user_id=b) then raise exception 'ownership mismatch';end if;
- if (public.request_customer_history()->>'status')<>'verified' then raise exception 'repeat recovery not idempotent';end if;
+ r:=public.request_customer_history();
+ if r->>'status'<>'pending' or (r->>'id')::uuid=rid then raise exception 'repeat recovery did not create a new request';end if;
+ if (public.request_customer_history()->>'id') is distinct from (r->>'id') then raise exception 'duplicate active request';end if;
+ if (public.my_customer_history_request()->>'id') is distinct from (r->>'id') then raise exception 'latest active request not visible';end if;
+ repeat_id:=(r->>'id')::uuid;
+ insert into public.orders(order_code,customer_name,customer_phone,delivery_method,payment_method,subtotal,source)
+ values('QA-'||gen_random_uuid(),'QA recovery','+549'||k,'retiro_local','efectivo',400,'web') returning id into o4;
+ if exists(select 1 from public.customer_order_links where order_id=o4) then raise exception 'guest purchase linked before approval';end if;
+ perform set_config('request.jwt.claim.sub',admin::text,true);
+ r:=public.admin_customer_history_action(repeat_id,'approve','QA verified via independent WhatsApp contact');
+ if (r->>'linkedCount')::int<>1 or r->>'status'<>'verified' then raise exception 'repeat recovery did not link exactly one new order';end if;
+ if (select linked_count from private.customer_history_requests where id=rid)<>2 then raise exception 'previous recovery changed';end if;
+ if not exists(select 1 from public.customer_order_links where order_id=o4 and user_id=a) then raise exception 'new order not linked';end if;
+ if (select count(*) from private.customer_history_phone_owners where phone_key=k and user_id=a)<>1 then raise exception 'phone reservation duplicated';end if;
+ perform set_config('request.jwt.claim.sub',a::text,true);
+ if (public.my_customer_history_request()->>'id')::uuid<>repeat_id then raise exception 'latest verification not visible';end if;
  perform set_config('request.jwt.claim.sub',b::text,true);
  r:=public.request_customer_history();rid:=(r->>'id')::uuid;
  perform set_config('request.jwt.claim.sub',admin::text,true);
