@@ -22,6 +22,9 @@ import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
+import { useCategoryDiscounts } from '@/features/promociones/hooks/useCategoryDiscounts';
+import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
+import { businessDate,effectiveProductOffer } from '@/features/promociones/utils/descuentos.utils';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
 import { getProductos, subscribeToProducts } from '@/features/productos/services/productos.service';
 import type { Product } from '@/features/productos/types/producto.types';
@@ -52,6 +55,11 @@ export function VentaMostradorPage() {
 
 function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean)=>void}) {
   const isPedidosYa=channel==='pedidosya';
+  const {campaigns,loading:campaignsLoading,error:campaignsError}=useCategoryDiscounts();
+  const {config}=useBusinessConfig();
+  const [now,setNow]=useState(()=>new Date());
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60000);return ()=>window.clearInterval(timer);},[]);
+  const today=businessDate(now,config?.timezone);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -76,7 +84,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
   const [cancelTarget, setCancelTarget] = useState<CounterSaleListItem | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
-  useEffect(()=>{onLock(submitting||cancelling||cart.length>0||Boolean(editingSale)||Boolean(cancelTarget));return ()=>onLock(false);},[submitting,cancelling,cart.length,editingSale,cancelTarget,onLock]);
+    useEffect(()=>{onLock(submitting||cancelling||cart.length>0||Boolean(editingSale)||Boolean(cancelTarget));return ()=>onLock(false);},[submitting,cancelling,cart.length,editingSale,cancelTarget,onLock]);
 
   async function loadProducts(background = false) {
     if (!background) setLoading(true);
@@ -166,10 +174,12 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
   }, [products, query, selectedCategoryId]);
 
   const itemCount = cart.reduce((total, line) => total + line.quantity, 0);
-  const total = cart.reduce((sum, line) => sum + line.product.currentPrice * line.quantity, 0);
+  const mixedCampaignPricing=!isPedidosYa&&!editingSale&&paymentMethod==='combinado';
+  const priceFor=(p:Product)=>mixedCampaignPricing?effectiveProductOffer(campaigns,p.id,p.categoryId,products.find(item=>item.id===p.id)?.currentPrice??p.currentPrice,today).price:p.currentPrice;
+  const total = cart.reduce((sum, line) => sum + priceFor(line.product) * line.quantity, 0);
   const parsedTransferAmount = transferAmount ?? NaN;
   const validMixedSplit = paymentMethod !== 'combinado' || (
-    !editingSale && Number.isFinite(parsedTransferAmount) && parsedTransferAmount > 0
+    !editingSale && !campaignsLoading&&!campaignsError && Number.isFinite(parsedTransferAmount) && parsedTransferAmount > 0
     && Math.abs(parsedTransferAmount * 100 - Math.round(parsedTransferAmount * 100)) < 0.000001
     && parsedTransferAmount < total
   );
@@ -465,7 +475,7 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                         </span>
                       </div>
                       <div className="mt-3 flex items-end justify-between gap-2">
-                        <p className="text-lg font-semibold text-central-carbon">{formatCurrency(product.currentPrice)}</p>
+                        <p className="text-lg font-semibold text-central-carbon">{formatCurrency(priceFor(product))}</p>
                         {quantity > 0 ? (
                           <span className="rounded-sm border border-[color:var(--sales-accent)]/20 bg-white/80 px-2 py-1 text-[10px] font-semibold text-[color:var(--sales-accent)]">{quantity} en venta</span>
                         ) : null}
@@ -545,7 +555,8 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                     onValueChange={value => { setTransferAmount(value); saleRequestKey.current = null; }} placeholder="Ej.: $10.000,00"
                     className="h-10 w-full rounded-[11px] border border-neutral-200 bg-white px-3 text-[13px] outline-none focus:border-[color:var(--sales-accent)]/50"/>
                   <div className="flex justify-between text-xs text-neutral-600"><span>Efectivo recibido</span><strong>{Number.isFinite(parsedTransferAmount) ? formatCurrency(Math.max(0,total-parsedTransferAmount)) : '—'}</strong></div>
-                  {!validMixedSplit ? <p className="text-[11px] text-red-600">La transferencia debe ser mayor a cero y menor que el total.</p> : null}
+                  {mixedCampaignPricing&&(campaignsLoading||campaignsError)?<p role="status" className="text-xs text-amber-800">{campaignsError?'No se pudieron verificar las campañas. Actualizá la pantalla antes de cobrar.':'Consultando ofertas vigentes…'}</p>:null}
+                  {!validMixedSplit&&!campaignsLoading&&!campaignsError ? <p className="text-[11px] text-red-600">La transferencia debe ser mayor a cero y menor que el total.</p> : null}
                   <p className="text-[11px] text-neutral-500">Confirmá los dos importes solo cuando hayas recibido el dinero.</p>
                 </div>
               ) : null}
@@ -558,14 +569,14 @@ function SalesForm({channel,onLock}:{channel:SalesChannel;onLock:(locked:boolean
                     <div key={line.product.id} className="flex min-w-0 items-center gap-3">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-central-carbon">{line.product.name}</p>
-                        <p className="mt-0.5 text-xs text-neutral-500">{formatCurrency(line.product.currentPrice)} c/u</p>
+                        <p className="mt-0.5 text-xs text-neutral-500">{formatCurrency(priceFor(line.product))} c/u</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1 rounded-[10px] bg-[#f1f1f3] p-1">
                         <button type="button" onClick={() => changeQuantity(line.product.id, -1)} className={`grid h-7 w-7 place-items-center rounded-sm transition-colors duration-200 ${isPedidosYa?'text-[#EA044E] hover:bg-[#FFF0F5] hover:text-[#D90445] focus-visible:outline-2 focus-visible:outline-[#EA044E]':'text-neutral-500 hover:bg-white hover:text-central-carbon'}`} aria-label={`Quitar una unidad de ${line.product.name}`}><Minus size={13} /></button>
                         <span className="w-7 text-center text-xs font-semibold">{line.quantity}</span>
                         <button type="button" onClick={() => changeQuantity(line.product.id, 1)} className={`grid h-7 w-7 place-items-center rounded-sm transition-colors duration-200 ${isPedidosYa?'text-[#EA044E] hover:bg-[#FFF0F5] hover:text-[#D90445] focus-visible:outline-2 focus-visible:outline-[#EA044E]':'text-neutral-500 hover:bg-white hover:text-central-carbon'}`} aria-label={`Agregar una unidad de ${line.product.name}`}><Plus size={13} /></button>
                       </div>
-                      <p className="w-20 shrink-0 text-right text-sm font-semibold text-central-carbon">{formatCurrency(line.product.currentPrice * line.quantity)}</p>
+                      <p className="w-20 shrink-0 text-right text-sm font-semibold text-central-carbon">{formatCurrency(priceFor(line.product) * line.quantity)}</p>
                       <button type="button" onClick={() => removeProduct(line.product.id)} className="grid h-8 w-8 shrink-0 place-items-center rounded-sm text-red-500 hover:bg-red-50" aria-label={`Eliminar ${line.product.name}`}><Trash2 size={14} /></button>
                     </div>
                   ))}

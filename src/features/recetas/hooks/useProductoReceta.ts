@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProductRecipe } from '../types/receta.types';
 import { getRecetaByProductoId } from '../services/recetas.service';
 
@@ -9,27 +9,29 @@ export function useProductoReceta(productId?: string) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const request=useRef(0);
   const refresh = useCallback(async () => {
+    const id=++request.current;
     if (!productId) {
       setRecipe(null);
-      setError(null);
+      setError(null);setIsLoading(false);
       return;
     }
 
     try {
       setIsLoading(true);
       setError(null);
-      setRecipe(await getRecetaByProductoId(productId));
+      const row=await getRecetaByProductoId(productId);if(id===request.current)setRecipe(row);
     } catch (err) {
-      setRecipe(null);
-      setError(err instanceof Error ? err.message : 'No se pudo cargar la composición.');
+      if(id===request.current)setRecipe(null);
+      if(id===request.current)setError(err instanceof Error ? err.message : 'No se pudo cargar la composición.');
     } finally {
-      setIsLoading(false);
+      if(id===request.current)setIsLoading(false);
     }
   }, [productId]);
 
   useEffect(() => {
-    void refresh();
+    void refresh();return ()=>{request.current++;};
   }, [refresh]);
 
   return { recipe, isLoading, error, refresh };

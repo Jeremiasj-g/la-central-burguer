@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BadgeDollarSign,
@@ -15,58 +15,28 @@ import {
 import { toast } from 'react-toastify';
 import { useProductos } from '@/features/productos/hooks/useProductos';
 import { useIngredientes } from '@/features/ingredientes/hooks/useIngredientes';
-import type { Ingredient, IngredientUnit } from '@/features/ingredientes/types/ingrediente.types';
+import type { IngredientUnit } from '@/features/ingredientes/types/ingrediente.types';
 import { useCategorias } from '@/features/categorias/hooks/useCategorias';
 import { SearchableSelect } from '@/shared/components/ui/SearchableSelect';
 import { Select } from '@/shared/components/ui/Select';
 import { Input } from '@/shared/components/ui/Input';
 import { NumericInput } from '@/shared/components/ui/NumericInput';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { Button } from '@/shared/components/ui/Button';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
+import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { DataLoadError } from '@/shared/components/feedback/DataLoadError';
 import { formatCurrency } from '@/shared/utils/format.utils';
 import { cn } from '@/shared/utils/cn';
 import { useRecetas } from '../hooks/useRecetas';
 import { updateProductoReceta, recoverMissingProductCosts } from '../services/recetas.service';
 import type { RecipeIngredient, RecipeProductComponent } from '../types/receta.types';
-import { buildProductRecipeCosts, draftRecipeCost, wouldCreateRecipeCycle } from '../utils/recipe-cost.utils';
+import { buildProductRecipeCosts, draftRecipeCost, wouldCreateRecipeCycle,ingredientLineCost,compatibleUnits,convertRecipeQuantity,validRecipeQuantity,validateRecipeDraft,recipeFingerprint,normalizeRecipeSearch } from '../utils/recipe-cost.utils';
 import { RentabilidadOverview } from '../components/RentabilidadOverview';
 import styles from './RecetasAdminPage.module.css';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 
 const adminInputClass = '!h-10 !rounded-[11px] !border-neutral-300 !bg-white !px-3 !text-[13px] !font-normal !text-neutral-800 !shadow-none !placeholder:text-neutral-400 transition-all duration-200 hover:!border-neutral-400 focus:!border-[#d99536] focus:!bg-white focus:!ring-2 focus:!ring-[#d99536]/10';
-
-function compatibleUnits(unit: IngredientUnit): IngredientUnit[] {
-  if (unit === 'kg' || unit === 'gr') return ['kg', 'gr'];
-  if (unit === 'litro' || unit === 'ml') return ['litro', 'ml'];
-  return [unit];
-}
-
-function quantityInBaseUnit(quantity: number, recipeUnit: IngredientUnit, baseUnit: IngredientUnit) {
-  if (recipeUnit === baseUnit) return quantity;
-  if (baseUnit === 'kg' && recipeUnit === 'gr') return quantity / 1000;
-  if (baseUnit === 'gr' && recipeUnit === 'kg') return quantity * 1000;
-  if (baseUnit === 'litro' && recipeUnit === 'ml') return quantity / 1000;
-  if (baseUnit === 'ml' && recipeUnit === 'litro') return quantity * 1000;
-  return null;
-}
-
-function ingredientLineCost(row: RecipeIngredient, ingredient?: Ingredient) {
-  if (!ingredient || row.quantity <= 0 || ingredient.unitCost < 0) return null;
-  const baseQuantity = quantityInBaseUnit(row.quantity, row.unit, ingredient.unit);
-  return baseQuantity === null ? null : baseQuantity * ingredient.unitCost;
-}
-
-function recipeCost(rows: RecipeIngredient[], ingredientById: Map<string, Ingredient>) {
-  return rows.reduce((total, row) => total + (ingredientLineCost(row, ingredientById.get(row.ingredientId)) ?? 0), 0);
-}
-
-function isRecipeCostComplete(rows: RecipeIngredient[], ingredientById: Map<string, Ingredient>) {
-  return rows.length > 0 && rows.every((row) => {
-    const ingredient = ingredientById.get(row.ingredientId);
-    return Boolean(ingredient && row.quantity > 0 && ingredient.unitCost > 0 && ingredientLineCost(row, ingredient) !== null);
-  });
-}
 
 function profitability(price: number, cost: number) {
   const grossProfit = price - cost;
@@ -82,7 +52,7 @@ function percent(value: number) {
 
 function targetPrice(cost: number, targetMargin: number) {
   if (cost <= 0 || targetMargin >= 100) return 0;
-  return cost / (1 - targetMargin / 100);
+  return Math.ceil(cost / (1 - targetMargin / 100));
 }
 
 export function RecetasAdminPage() {
@@ -98,10 +68,16 @@ export function RecetasAdminPage() {
   const [saving, setSaving] = useState(false);
   const [confirmRecovery, setConfirmRecovery] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const busyRef=useRef(false);
+  const [baseline,setBaseline]=useState({id:'',fingerprint:recipeFingerprint([],[])});
+  const [editorPage,setEditorPage]=useState(1);
+  const [overviewPage,setOverviewPage]=useState(1);
+  const [overviewSort,setOverviewSort]=useState<{key:import('../components/RentabilidadOverview').SortKey;direction:'asc'|'desc'}>({key:'name',direction:'asc'});
+  const [targetMargin,setTargetMargin]=useState<number|undefined>(20);
 
   const { productos, isLoading: productsLoading, error: productsError, refresh: refreshProducts } = useProductos({ active: 'all', available: 'all' });
   const { ingredientes, isLoading: ingredientsLoading, error: ingredientsError, refresh: refreshIngredients } = useIngredientes({ active: 'all' });
-  const { categorias, error: categoriesError, refresh: refreshCategories } = useCategorias({ active: 'all' });
+  const { categorias, isLoading:categoriesLoading,error: categoriesError, refresh: refreshCategories } = useCategorias({ active: 'all' });
   const { recetas, isLoading: recipesLoading, error: recipesError, refresh: refreshRecipes } = useRecetas();
 
   const ingredientById = useMemo(() => new Map(ingredientes.map((item) => [item.id, item])), [ingredientes]);
@@ -114,7 +90,7 @@ export function RecetasAdminPage() {
   );
 
   const filteredProducts = useMemo(() => {
-    const normalized = search.trim().toLocaleLowerCase('es');
+    const normalized = normalizeRecipeSearch(search);
     return productos.filter((product) => {
       if (categoryId !== 'all' && product.categoryId !== categoryId) return false;
       const complete = productCostById.get(product.id)?.complete ?? false;
@@ -122,37 +98,45 @@ export function RecetasAdminPage() {
       if (costStatus === 'pending' && complete) return false;
       if (!normalized) return true;
       const category = categoryById.get(product.categoryId)?.name ?? '';
-      return [product.name, product.description, category].some((value) => value.toLocaleLowerCase('es').includes(normalized));
+      return [product.name, product.description, category].some((value) => normalizeRecipeSearch(value??'').includes(normalized));
     });
   }, [categoryById, categoryId, costStatus, productCostById, productos, search]);
 
-  useEffect(() => {
-    if (!productId && filteredProducts[0]) setProductId(filteredProducts[0].id);
-    if (productId && !filteredProducts.some((product) => product.id === productId)) setProductId(filteredProducts[0]?.id ?? '');
-  }, [filteredProducts, productId, productos]);
+  const selectedProduct = productById.get(productId) ?? null;
+  const selectedRecipe = recipeByProductId.get(productId);
+  const savedRows=useMemo(()=>selectedRecipe?.ingredients??(selectedProduct?.ingredientIds??[]).map(ingredientId=>({id:productId+'-'+ingredientId,productId,ingredientId,quantity:0,unit:ingredientById.get(ingredientId)?.unit??'unidad' as IngredientUnit})),[selectedRecipe,selectedProduct,productId,ingredientById]);
+  const savedComponents=useMemo(()=>selectedRecipe?.components??[],[selectedRecipe]);
+  const savedFingerprint=recipeFingerprint(savedRows,savedComponents);
+  const draftFingerprint=recipeFingerprint(draftIngredients,draftComponents);
+  const hasRecipeChanges=baseline.id===productId&&baseline.fingerprint!==draftFingerprint;
+  const externalChange=hasRecipeChanges&&baseline.fingerprint!==savedFingerprint;
+  const requestNavigation=useAdminUnsavedChanges(hasRecipeChanges||saving||recovering);
+  const ready=!productsLoading&&!ingredientsLoading&&!recipesLoading&&!categoriesLoading&&!productsError&&!ingredientsError&&!recipesError&&!categoriesError;
 
-  const selectedProduct = productos.find((product) => product.id === productId) ?? null;
-  const selectedRecipe = productId ? recipeByProductId.get(productId) : undefined;
-
-  useEffect(() => {
-    if (!selectedProduct) {
-      setDraftIngredients([]);
-      setDraftComponents([]);
-      return;
-    }
-    setDraftComponents((selectedRecipe?.components ?? []).map(item => ({ ...item })));
-    if (selectedRecipe) {
-      setDraftIngredients(selectedRecipe.ingredients.map(item => ({ ...item })));
-      return;
-    }
-    setDraftIngredients((selectedProduct.ingredientIds ?? []).map((ingredientId) => ({
-      id: `${selectedProduct.id}-${ingredientId}`,
-      productId: selectedProduct.id,
-      ingredientId,
-      quantity: 0,
-      unit: ingredientById.get(ingredientId)?.unit ?? 'unidad',
-    })));
-  }, [ingredientById, selectedProduct, selectedRecipe]);
+  useEffect(()=>{
+    if(!ready||hasRecipeChanges||busyRef.current)return;
+    if(!productId||!selectedProduct||!filteredProducts.some(p=>p.id===productId))setProductId(filteredProducts[0]?.id??'');
+  },[ready,productId,selectedProduct,filteredProducts,hasRecipeChanges]);
+  useEffect(()=>{
+    if(!ready||busyRef.current||hasRecipeChanges)return;
+    if(baseline.id===productId&&baseline.fingerprint===savedFingerprint)return;
+    setDraftIngredients(savedRows.map(row=>({...row})));
+    setDraftComponents(savedComponents.map(row=>({...row})));
+    setBaseline({id:productId,fingerprint:savedFingerprint});
+    setIngredientToAdd('');setComponentToAdd('');
+  },[ready,productId,baseline,savedRows,savedComponents,savedFingerprint,hasRecipeChanges]);
+  function discardDraft(){
+    setDraftIngredients(savedRows.map(row=>({...row})));setDraftComponents(savedComponents.map(row=>({...row})));
+    setBaseline({id:productId,fingerprint:savedFingerprint});setIngredientToAdd('');setComponentToAdd('');
+  }
+  function navigate(action:()=>void){
+    if(busyRef.current)return;
+    requestNavigation(()=>{discardDraft();action();});
+  }
+  function changeFilters(action:()=>void){
+    navigate(()=>{action();setOverviewPage(1);setEditorPage(1);});
+  }
+  const safeEditorPage=Math.min(editorPage,Math.max(1,Math.ceil(filteredProducts.length/10)));
 
   const productAnalytics = useMemo(() => productos.map((product) => {
     const savedCost = productCostById.get(product.id) ?? { cost: 0, complete: false };
@@ -162,32 +146,19 @@ export function RecetasAdminPage() {
   }), [productos, recipeByProductId, productCostById]);
 
   const analyticsByProductId = useMemo(() => new Map(productAnalytics.map((item) => [item.product.id, item])), [productAnalytics]);
-  const filteredProductIds = useMemo(() => new Set(filteredProducts.map((product) => product.id)), [filteredProducts]);
+  const filteredProductIds = useMemo(() => new Set(filteredProducts.slice((safeEditorPage-1)*10,safeEditorPage*10).map((product) => product.id)), [filteredProducts]);
   const overviewRows = useMemo(() => productAnalytics.filter(({ product }) => filteredProductIds.has(product.id)), [productAnalytics, filteredProductIds]);
   const completeAnalytics = productAnalytics.filter((item) => item.complete);
+  const pricedAnalytics=completeAnalytics.filter(item=>item.product.currentPrice>0);
   const incompleteRecipes = productAnalytics.filter((item) => !item.complete).length;
-  const averageMargin = completeAnalytics.length ? completeAnalytics.reduce((sum, item) => sum + item.marginPercent, 0) / completeAnalytics.length : 0;
-  const averageFoodCost = completeAnalytics.length ? completeAnalytics.reduce((sum, item) => sum + item.foodCostPercent, 0) / completeAnalytics.length : 0;
-  const bestMargin = completeAnalytics.length ? [...completeAnalytics].sort((a, b) => b.marginPercent - a.marginPercent)[0] : null;
+  const averageMargin = pricedAnalytics.length ? pricedAnalytics.reduce((sum, item) => sum + item.marginPercent, 0) / pricedAnalytics.length : 0;
+  const averageFoodCost = pricedAnalytics.length ? pricedAnalytics.reduce((sum, item) => sum + item.foodCostPercent, 0) / pricedAnalytics.length : 0;
+  const bestMargin = pricedAnalytics.length ? [...pricedAnalytics].sort((a, b) => b.marginPercent - a.marginPercent)[0] : null;
 
   const currentCostResult = draftRecipeCost(draftIngredients, draftComponents, ingredientById, productCostById);
   const currentCost = currentCostResult.cost;
   const currentComplete = currentCostResult.complete;
   const currentProfitability = profitability(selectedProduct?.currentPrice ?? 0, currentCost);
-  const savedRows = selectedRecipe?.ingredients ?? (selectedProduct?.ingredientIds ?? []).map(id => ({
-    ingredientId: id, quantity: 0, unit: ingredientById.get(id)?.unit ?? 'unidad' as IngredientUnit,
-  }));
-  const fingerprint = (ingredients: { ingredientId: string; quantity: number; unit: IngredientUnit }[],
-    components: { componentProductId: string; quantity: number }[]) =>
-    JSON.stringify({
-      ingredients: ingredients.map(row => ({ ingredientId: row.ingredientId, quantity: row.quantity, unit: row.unit }))
-        .sort((a,b) => a.ingredientId.localeCompare(b.ingredientId)),
-      components: components.map(row => ({ componentProductId: row.componentProductId, quantity: row.quantity }))
-        .sort((a,b) => a.componentProductId.localeCompare(b.componentProductId)),
-    });
-  const hasRecipeChanges = Boolean(selectedProduct &&
-    fingerprint(draftIngredients,draftComponents) !== fingerprint(savedRows,selectedRecipe?.components ?? []));
-  const requestNavigation = useAdminUnsavedChanges(hasRecipeChanges);
   const selectedIngredientIds = new Set(draftIngredients.map(item => item.ingredientId));
   const addableIngredients = ingredientes.filter(item => item.active && !selectedIngredientIds.has(item.id));
   const selectedComponentIds = new Set(draftComponents.map(item => item.componentProductId));
@@ -203,7 +174,7 @@ export function RecetasAdminPage() {
   }
 
   function addIngredient() {
-    if (!selectedProduct || !ingredientToAdd) return;
+    if (busyRef.current||!selectedProduct || !addableIngredients.some(i=>i.id===ingredientToAdd)) return;
     const ingredient = ingredientById.get(ingredientToAdd);
     if (!ingredient) return;
     setDraftIngredients((current) => [...current, {
@@ -222,7 +193,7 @@ export function RecetasAdminPage() {
   }
 
   function addProductComponent() {
-    if (!selectedProduct || !componentToAdd ||
+    if (busyRef.current||!selectedProduct || !componentToAdd ||
         !addableProducts.some(item => item.id === componentToAdd)) return;
     setDraftComponents(current => [...current, {
       id: crypto.randomUUID(), productId: selectedProduct.id,
@@ -232,12 +203,11 @@ export function RecetasAdminPage() {
   }
 
   async function saveRecipe() {
-    if (!selectedProduct || !hasRecipeChanges || saving) return;
-    if (draftComponents.some(row => !Number.isFinite(row.quantity) || row.quantity <= 0)) {
-      toast.warning('Cada producto de la receta debe tener una cantidad mayor que cero.');
-      return;
-    }
-    setSaving(true);
+    if(!selectedProduct||!hasRecipeChanges||busyRef.current||!ready)return;
+    if(externalChange){toast.error('La receta cambió en otro lugar. Descartá el borrador y revisá los datos antes de guardar.');return;}
+    const issue=validateRecipeDraft(draftIngredients,draftComponents,ingredientById);
+    if(issue){toast.warning(issue);return;}
+    busyRef.current=true;setSaving(true);
     try {
       await updateProductoReceta({
         productId: selectedProduct.id,
@@ -246,17 +216,19 @@ export function RecetasAdminPage() {
         packagingCost: 0,
         extraCost: 0,
       });
+      setBaseline({id:productId,fingerprint:draftFingerprint});
       await refreshRecipes();
       toast.success('Receta y costos actualizados correctamente.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar la receta.');
     } finally {
-      setSaving(false);
+      busyRef.current=false;setSaving(false);
     }
   }
 
   async function recoverCosts() {
-    if (!selectedProduct || !currentComplete || hasRecipeChanges || recovering) return;
+    if (!selectedProduct || !currentComplete || hasRecipeChanges || busyRef.current||!ready) return;
+    busyRef.current=true;
     try {
       setRecovering(true);
       const count = await recoverMissingProductCosts(selectedProduct.id);
@@ -267,11 +239,13 @@ export function RecetasAdminPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudieron recuperar los costos.');
     } finally {
-      setRecovering(false);
+      busyRef.current=false;setRecovering(false);
     }
   }
 
-  const loading = productsLoading || ingredientsLoading || recipesLoading;
+  const loading = productsLoading || ingredientsLoading || recipesLoading||categoriesLoading;
+  const busy=saving||recovering;
+  const validPrice=Boolean(selectedProduct&&selectedProduct.currentPrice>0);
   const error = productsError ?? ingredientsError ?? categoriesError ?? recipesError;
 
   return (
@@ -281,37 +255,33 @@ export function RecetasAdminPage() {
           <h1 className="text-[28px] font-semibold leading-tight tracking-[-.045em] text-neutral-950 sm:text-[34px]">
             Costos y rentabilidad
           </h1>
-          <p className="mt-2 max-w-2xl text-[13px] leading-5 text-neutral-500">
-            Gestioná las cantidades de cada receta y analizá sus costos frente al precio de venta.
-          </p>
-        </div>
-        <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-neutral-200/80 bg-white px-3 py-2 text-[11px] font-medium text-neutral-500 shadow-[0_2px_8px_rgba(17,24,39,.025)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-          Análisis por producto
         </div>
       </header>
 
-      <nav aria-label="Vistas de recetas y rentabilidad" className="mb-6 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-[13px] border border-neutral-200/80 bg-white p-1 shadow-[0_3px_12px_rgba(17,24,39,.035)]">
-        <button
-          type="button"
-          aria-current={activeTab === 'overview' ? 'page' : undefined}
-          onClick={() => requestNavigation(() => setActiveTab('overview'))}
-          className={cn('inline-flex h-10 items-center gap-2 rounded-[10px] px-3.5 text-[12px] font-semibold transition-colors duration-200 sm:px-4', activeTab === 'overview' ? 'bg-[#191b20] text-white shadow-[0_3px_8px_rgba(0,0,0,.12)]' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900')}
-        >
-          Análisis general
-        </button>
-        <button
-          type="button"
-          aria-current={activeTab === 'editor' ? 'page' : undefined}
-          onClick={() => setActiveTab('editor')}
-          className={cn('inline-flex h-10 items-center gap-2 rounded-[10px] px-3.5 text-[12px] font-semibold transition-colors duration-200 sm:px-4', activeTab === 'editor' ? 'bg-[#191b20] text-white shadow-[0_3px_8px_rgba(0,0,0,.12)]' : 'text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900')}
-        >
-          Editor de recetas
-        </button>
-      </nav>
+      <div role="tablist" aria-label="Vistas de recetas y rentabilidad" className={adminTabListClass+' mb-6'} onKeyDown={event=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)||busy)return;
+        const tabs=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+        const index=tabs.indexOf(event.target as HTMLButtonElement);
+        if(index<0)return;
+        event.preventDefault();
+        const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+        tabs[next]?.focus();
+      }}>
+        {([['overview','Análisis general'],['editor','Editor de recetas']] as const).map(([id,label])=>(
+          <button key={id} type="button" role="tab" id={'recipe-tab-'+id}
+            aria-selected={activeTab===id} aria-controls="recipe-active-panel"
+            tabIndex={activeTab===id?0:-1} disabled={busy}
+            onClick={()=>{if(activeTab!==id)navigate(()=>setActiveTab(id));}}
+            className={adminTabClass(activeTab===id)+' disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-offset-[-3px]'}>
+            {label}
+          </button>
+        ))}
+      </div>
 
-      <section aria-label="Indicadores de rentabilidad" className="mb-5 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="relative flex min-h-[156px] min-w-0 flex-col justify-between overflow-hidden rounded-[20px] bg-[#191b20] p-5 text-white shadow-[0_12px_30px_rgba(17,24,39,.10)]">
+      <div id="recipe-active-panel" role="tabpanel" aria-labelledby={'recipe-tab-'+activeTab} className="min-w-0">
+
+      <section aria-label="Indicadores de rentabilidad" aria-busy={loading} className="mb-5 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="relative flex min-h-[156px] min-w-0 flex-col justify-between overflow-hidden rounded-[20px] bg-[#191b20] p-5 text-white">
           <div className="pointer-events-none absolute -right-14 -top-16 h-48 w-48 rounded-full bg-[#e9a349]/[.13] blur-[38px]" aria-hidden="true" />
           <div className="relative flex items-start justify-between gap-3">
             <p className="text-[12px] font-medium text-white/60">Margen bruto promedio</p>
@@ -321,15 +291,15 @@ export function RecetasAdminPage() {
           </div>
           <div className="relative mt-3">
             <p className="break-words text-[clamp(2rem,3vw,2.5rem)] font-semibold leading-none tracking-[-.055em] tabular-nums">
-              {completeAnalytics.length ? percent(averageMargin) : '—'}
+              {!loading&&!error&&pricedAnalytics.length ? percent(averageMargin) : '—'}
             </p>
             <p className="mt-2 text-[11px] leading-4 text-white/45">Precio de venta menos costo de ingredientes</p>
           </div>
         </div>
-        <MetricCard label="Recetas incompletas" value={String(incompleteRecipes)} helper="Sin receta válida o con costos pendientes" icon={AlertCircle} />
-        <MetricCard label="Productos costeados" value={String(completeAnalytics.length) + ' / ' + String(productos.length)} helper="Con cantidades y costos completos" icon={CheckCircle2} />
-        <MetricCard label="Food cost promedio" value={completeAnalytics.length ? percent(averageFoodCost) : '—'} helper="Participación de ingredientes en el precio" icon={Beef} />
-        <MetricCard label="Mejor margen" value={bestMargin ? percent(bestMargin.marginPercent) : '—'} helper={bestMargin?.product.name ?? 'Sin recetas completas'} icon={BadgeDollarSign} />
+        <MetricCard label="Recetas incompletas" value={loading||error?'—':String(incompleteRecipes)} helper="Sin receta válida o con costos pendientes" icon={AlertCircle} />
+        <MetricCard label="Productos costeados" value={loading||error?'—':String(completeAnalytics.length) + ' / ' + String(productos.length)} helper="Con cantidades y costos completos" icon={CheckCircle2} />
+        <MetricCard label="Food cost promedio" value={!loading&&!error&&pricedAnalytics.length ? percent(averageFoodCost) : '—'} helper="Participación de ingredientes en el precio" icon={Beef} />
+        <MetricCard label="Mejor margen" value={!loading&&!error&&bestMargin ? percent(bestMargin.marginPercent) : '—'} helper={bestMargin?.product.name ?? 'Sin recetas completas'} icon={BadgeDollarSign} />
       </section>
 
       <div className="mb-6 flex items-start gap-2.5 rounded-[13px] border border-[#eedfc6] bg-[#fbf7ef] px-3.5 py-3 text-[#806135] sm:px-4">
@@ -341,13 +311,13 @@ export function RecetasAdminPage() {
       </div>
 
       <div className="mb-5 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative min-w-0 flex-1 sm:max-w-[440px]">
+        <div className="relative min-w-0 flex-1 sm:max-w-[440px]"><label htmlFor="recipe-product-search" className="sr-only">Buscar producto</label>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-neutral-400" size={17} strokeWidth={1.8} />
           <Input
-            aria-label="Buscar producto"
+            id="recipe-product-search" aria-label="Buscar producto"
             className={adminInputClass + ' !pl-10'}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            disabled={busy} onChange={(event) => {const value=event.target.value;changeFilters(()=>setSearch(value));}}
             placeholder="Buscar productos..."
           />
         </div>
@@ -358,45 +328,43 @@ export function RecetasAdminPage() {
             className="!h-10 !rounded-[11px] !border-neutral-300 !bg-white !text-[13px] !font-normal !shadow-none"
             value={categoryId}
             options={[{ value: 'all', label: 'Todas las categorías' }, ...categorias.map((category) => ({ value: category.id, label: category.name }))]}
-            onValueChange={setCategoryId}
+            disabled={busy} onValueChange={v=>changeFilters(()=>setCategoryId(v))}
           />
         </div>
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-1 rounded-[11px] border border-neutral-200/80 bg-[#f6f6f7] p-1 sm:w-auto">
+        <div role="group" aria-label="Filtrar por estado de costeo" className={adminTabListClass+' w-full min-w-0 sm:w-auto'}>
           {([
             { id: 'all', label: 'Todos' },
             { id: 'complete', label: 'Costeados' },
             { id: 'pending', label: 'Pendientes' },
           ] as const).map(option => (
             <button key={option.id} type="button" aria-pressed={costStatus === option.id}
-              onClick={() => setCostStatus(option.id)}
-              className={cn('min-h-9 flex-1 rounded-[9px] px-3 text-[11px] font-semibold transition-[color,background-color,box-shadow] duration-200 sm:flex-none', costStatus === option.id ? 'bg-white text-neutral-900 shadow-[0_1px_6px_rgba(0,0,0,.08)]' : 'text-neutral-500 hover:text-neutral-800')}>
+              disabled={busy} onClick={() => {if(costStatus!==option.id)changeFilters(()=>setCostStatus(option.id));}}
+              className={adminTabClass(costStatus === option.id)+' flex-1 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-offset-[-3px] sm:flex-none'}>
               {option.label}
             </button>
           ))}
         </div>
       </div>
 
+      {(search||categoryId!=='all'||costStatus!=='all')&&<button type="button" disabled={busy} className="mb-3 text-xs font-medium text-central-ember underline-offset-2 hover:underline focus-visible:outline-central-orange" onClick={()=>changeFilters(()=>{setSearch('');setCategoryId('all');setCostStatus('all');})}>Limpiar filtros</button>}
       {error ? (
         <DataLoadError
           message={error}
           onRetry={async () => { await Promise.all([refreshProducts(), refreshIngredients(), refreshCategories(), refreshRecipes()]); }}
         />
       ) : loading ? (
-        <div className={cn('grid min-w-0 gap-4', activeTab === 'editor' && 'xl:grid-cols-[330px_minmax(0,1fr)]')}>
-          <div className="h-[390px] animate-pulse rounded-[20px] border border-neutral-200/70 bg-white/80" />
-          {activeTab === 'editor' ? <div className="h-[540px] animate-pulse rounded-[20px] border border-neutral-200/70 bg-white/80" /> : null}
-        </div>
+        <RecipeLoadingSkeleton editor={activeTab==='editor'}/>
       ) : activeTab === 'overview' ? (
         <RentabilidadOverview
-          items={overviewRows}
+          items={overviewRows} page={overviewPage} onPageChange={setOverviewPage} sort={overviewSort} onSortChange={setOverviewSort} targetMargin={targetMargin} onMarginChange={setTargetMargin}
           categoryById={categoryById}
           onEdit={(id) => {
-            requestNavigation(() => { setProductId(id); setActiveTab('editor'); });
+            navigate(() => { setProductId(id);setEditorPage(Math.max(1,Math.floor(filteredProducts.findIndex(p=>p.id===id)/10)+1)); setActiveTab('editor'); });
           }}
         />
       ) : (
         <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[330px_minmax(0,1fr)] 2xl:grid-cols-[350px_minmax(0,1fr)]">
-          <section aria-label="Listado de productos" className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-[0_8px_24px_rgba(15,23,42,.035)]">
+          <section aria-label="Listado de productos" className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white">
             <div className="flex items-center justify-between gap-2 border-b border-neutral-100 px-4 py-4 sm:px-5">
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold tracking-[-.025em] text-neutral-900">Productos</h2>
@@ -412,7 +380,7 @@ export function RecetasAdminPage() {
                 const active = product.id === productId;
                 return (
                   <button key={product.id} type="button" aria-pressed={active}
-                    onClick={() => requestNavigation(() => setProductId(product.id))}
+                    disabled={busy} onClick={() => {if(product.id!==productId)navigate(()=>setProductId(product.id));}}
                     className={cn(
                       'group relative block w-full min-w-0 rounded-[13px] px-3 py-3 text-left outline-offset-2 transition-[background-color,box-shadow] duration-200 focus-visible:outline-2 focus-visible:outline-[#d99536]',
                       active ? 'bg-[#fcf5e9]' : 'hover:bg-[#f7f7f8]',
@@ -431,13 +399,13 @@ export function RecetasAdminPage() {
                             <span className={cn('h-1.5 w-1.5 rounded-full', analytics?.complete ? 'bg-emerald-500' : 'bg-amber-400')} />
                             {analytics?.complete ? 'Costeado' : 'Pendiente'}
                           </span>
-                          {analytics?.complete ? <span className="text-[10px] font-medium text-neutral-500">Margen {percent(analytics.marginPercent)}</span> : null}
+                          {analytics?.complete&&product.currentPrice>0 ? <span className="text-[10px] font-medium text-neutral-500">Margen {percent(analytics.marginPercent)}</span> : null}
                         </div>
                       </div>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 border-t border-neutral-200/60 pt-2.5">
                       <SmallValue label="Precio de venta" value={formatCurrency(product.currentPrice)} />
-                      <SmallValue label="Costo receta" value={analytics?.cost ? formatCurrency(analytics.cost) : '—'} />
+                      <SmallValue label="Costo receta" value={analytics?.complete ? formatCurrency(analytics.cost) : analytics?.cost ? 'Parcial '+formatCurrency(analytics.cost) : '—'} />
                     </div>
                   </button>
                 );
@@ -448,11 +416,11 @@ export function RecetasAdminPage() {
                   <p className="mt-1 text-[11px] text-neutral-400">Probá con otro nombre o categoría.</p>
                 </div>
               )}
-            </div>
+            </div><TablePagination page={safeEditorPage} pageSize={10} totalItems={filteredProducts.length} onPageChange={setEditorPage}/>
           </section>
 
-          {selectedProduct ? (
-            <section aria-label="Editor de rentabilidad de receta" className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white shadow-[0_8px_24px_rgba(15,23,42,.035)]">
+          {selectedProduct && baseline.id===productId ? (
+            <section aria-label="Editor de rentabilidad de receta" className="min-w-0 overflow-hidden rounded-[20px] border border-neutral-200/70 bg-white">
               <div className="flex min-w-0 flex-col gap-4 border-b border-neutral-100 px-4 py-4 sm:px-6 sm:py-5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 items-center gap-3.5">
                   <div className="h-[58px] w-[58px] shrink-0 overflow-hidden rounded-[13px] bg-neutral-100">
@@ -468,27 +436,28 @@ export function RecetasAdminPage() {
                 <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                   {selectedProduct.isPromotion && currentComplete && !hasRecipeChanges ? (
                     <Button type="button" variant="secondary" onClick={() => setConfirmRecovery(true)}
-                      disabled={recovering}
+                      disabled={busy||!ready}
                       className="!h-10 !w-full !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-medium !shadow-none sm:!w-auto">
                       Completar costos históricos
                     </Button>
                   ) : null}
-                  <Button type="button" onClick={() => void saveRecipe()} disabled={saving || !hasRecipeChanges}
-                    className="!h-10 !w-full !rounded-[11px] !bg-[#eaa42f] !px-4 !text-[12px] !font-semibold !text-[#211a12] !shadow-none hover:!bg-[#f0b64d] sm:!w-auto">
+                  <Button type="submit" form="recipe-editor-form" disabled={busy || !hasRecipeChanges || externalChange||!ready}
+                    className="!h-10 !w-full !rounded-[11px] !px-4 !text-[12px] !font-semibold !shadow-none sm:!w-auto">
                     <Save size={15} strokeWidth={1.9} /> {saving ? 'Guardando...' : 'Guardar receta'}
                   </Button>
                 </div>
               </div>
 
+              {externalChange&&<div role="alert" className="px-5 py-3 text-xs text-amber-800">La receta guardada cambió mientras editabas. <button type="button" className="underline" onClick={()=>navigate(()=>{})}>Descartar borrador y cargar la última versión</button>.</div>}
               <div className="grid min-w-0 grid-cols-2 gap-px border-b border-neutral-100 bg-neutral-100 md:grid-cols-3 2xl:grid-cols-5">
                 <ProfitCell label="Precio de venta" value={formatCurrency(selectedProduct.currentPrice)} />
                 <ProfitCell label="Costo receta" value={formatCurrency(currentCost)} helper={currentComplete ? 'Costo completo' : 'Parcial · faltan datos'} />
-                <ProfitCell label="Ganancia bruta / u." value={currentComplete ? formatCurrency(currentProfitability.grossProfit) : "—"} />
-                <ProfitCell label="Margen bruto" value={currentComplete ? percent(currentProfitability.marginPercent) : '—'} highlight />
-                <ProfitCell label="Food cost" value={currentComplete ? percent(currentProfitability.foodCostPercent) : '—'} helper={currentComplete && currentProfitability.markup ? currentProfitability.markup.toFixed(2) + 'x sobre costo' : undefined} />
+                <ProfitCell label="Ganancia bruta / u." value={currentComplete&&validPrice ? formatCurrency(currentProfitability.grossProfit) : "—"} />
+                <ProfitCell label="Margen bruto" value={currentComplete&&validPrice ? percent(currentProfitability.marginPercent) : '—'} highlight />
+                <ProfitCell label="Food cost" value={currentComplete&&validPrice ? percent(currentProfitability.foodCostPercent) : '—'} helper={currentComplete && validPrice && currentProfitability.markup ? currentProfitability.markup.toFixed(2) + 'x sobre costo' : undefined} />
               </div>
 
-              <div className="px-4 py-5 sm:px-6 sm:py-6">
+              <form id="recipe-editor-form" onSubmit={event=>{event.preventDefault();void saveRecipe();}}><fieldset disabled={busy} className="min-w-0 px-4 py-5 sm:px-6 sm:py-6">
                 <div className="mb-4 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                   <div className="min-w-0">
                     <h3 className="text-[15px] font-semibold tracking-[-.025em] text-neutral-900">Ingredientes de la receta</h3>
@@ -507,7 +476,7 @@ export function RecetasAdminPage() {
                         emptyMessage="No quedan ingredientes disponibles."
                       />
                     </div>
-                    <Button type="button" variant="secondary" onClick={addIngredient} disabled={!ingredientToAdd}
+                    <Button type="button" variant="secondary" onClick={addIngredient} disabled={busy||!ingredientToAdd}
                       className="!h-10 !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-medium !shadow-none">
                       <Plus size={15} strokeWidth={1.9} /> Agregar
                     </Button>
@@ -528,15 +497,17 @@ export function RecetasAdminPage() {
                       {draftIngredients.map((row) => {
                         const ingredient = ingredientById.get(row.ingredientId);
                         const lineCost = ingredientLineCost(row, ingredient);
-                        const unitOptions = compatibleUnits(ingredient?.unit ?? row.unit).map((unit) => ({ value: unit, label: unit }));
+                        const allowed=compatibleUnits(ingredient?.unit??row.unit);
+                        const unitOptions=[...(!allowed.includes(row.unit)?[{value:row.unit,label:row.unit+' (incompatible)',disabled:true}]:[]),...allowed.map(unit=>({value:unit,label:unit}))];
                         const ingredientName = ingredient?.name ?? 'Ingrediente no disponible';
+                        const incompatible=!!ingredient&&!compatibleUnits(ingredient.unit).includes(row.unit);
 
                         return (
                           <div key={row.id} className={styles.recipeRow}>
                             <div className={styles.ingredient}>
                               <p className={styles.ingredientName} title={ingredientName}>{ingredientName}</p>
                               <p className={styles.ingredientHint}>
-                                {ingredient ? formatCurrency(ingredient.unitCost) + ' / ' + ingredient.unit : 'Sin costo base'}
+                                {incompatible?'Unidad incompatible · corregir':ingredient&&ingredient.unitCost>0 ? formatCurrency(ingredient.unitCost) + ' / ' + ingredient.unit : 'Sin costo base'}
                               </p>
                             </div>
 
@@ -545,10 +516,10 @@ export function RecetasAdminPage() {
                                 <span className={styles.fieldLabel}>Cantidad</span>
                                 <NumericInput
                                   aria-label={'Cantidad de ' + ingredientName}
-                                  kind="decimal" min={0} maxDecimals={4}
+                                  kind="decimal" disabled={busy} min={0} max={99999999.9999} maxDecimals={4}
                                   value={row.quantity}
                                   onValueChange={(value) => updateDraftIngredient(row.id, { quantity: value ?? 0 })}
-                                  placeholder="0"
+                                  placeholder="Ej.: 1,5"
                                   className={adminInputClass + ' !h-9 !bg-white'}
                                 />
                               </label>
@@ -556,9 +527,9 @@ export function RecetasAdminPage() {
                                 <span className={styles.fieldLabel}>Unidad</span>
                                 <Select
                                   aria-label={'Unidad para ' + ingredientName}
-                                  variant="light" value={row.unit} options={unitOptions}
+                                  variant="light" disabled={busy} value={row.unit} options={unitOptions}
                                   className="!h-9 !rounded-[10px] !border-neutral-300 !bg-white !text-[12px] !font-normal !shadow-none"
-                                  onValueChange={(unit) => updateDraftIngredient(row.id, { unit: unit as IngredientUnit })}
+                                  onValueChange={unit=>{const next=unit as IngredientUnit;const converted=convertRecipeQuantity(row.quantity,row.unit,next);if(converted!==null&&!validRecipeQuantity(converted,4,true)){toast.warning('La cantidad no se puede representar con esa unidad y cuatro decimales. Conservá la unidad actual.');return;}const quantity=converted??0;updateDraftIngredient(row.id,{unit:next,quantity});if(row.quantity>0&&converted===null)toast.warning('Ingresá la cantidad correspondiente a la nueva unidad.');}}
                                 />
                               </div>
                               <div className={styles.baseCostField}>
@@ -570,7 +541,7 @@ export function RecetasAdminPage() {
                               <div className={styles.lineCostField}>
                                 <span className={styles.fieldLabel}>Costo en receta</span>
                                 <p className={cn(styles.lineCostValue, !(lineCost !== null && lineCost > 0) && styles.pendingCost)}>
-                                  {lineCost !== null && lineCost > 0 ? formatCurrency(lineCost) : ingredient ? (
+                                  {incompatible?'Unidad incompatible':row.quantity<=0?'Cantidad pendiente':lineCost !== null && lineCost > 0 ? formatCurrency(lineCost) : ingredient ? (
                                     <a href={`/admin/ingredientes?editar=${encodeURIComponent(ingredient.id)}`} target="_blank" rel="noopener noreferrer"
                                       title={`Abrir ${ingredient.name} para definir su costo`}
                                       className="inline-flex items-center rounded-[5px] underline decoration-current/40 underline-offset-2 transition-colors hover:text-[#9c5b10] hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d99536]">
@@ -582,7 +553,7 @@ export function RecetasAdminPage() {
                             </div>
 
                             <button type="button"
-                              onClick={() => setDraftIngredients((current) => current.filter((item) => item.id !== row.id))}
+                              disabled={busy} onClick={() => setDraftIngredients((current) => current.filter((item) => item.id !== row.id))}
                               aria-label={'Quitar ' + ingredientName}
                               title={'Quitar ' + ingredientName}
                               className={styles.removeButton}>
@@ -618,7 +589,7 @@ export function RecetasAdminPage() {
                         />
                       </div>
                       <Button type="button" variant="secondary" onClick={addProductComponent}
-                        disabled={!componentToAdd || !addableProducts.some(p => p.id === componentToAdd)}
+                        disabled={busy||!componentToAdd || !addableProducts.some(p => p.id === componentToAdd)}
                         className="!h-10 !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-medium !shadow-none">
                         <Plus size={15} strokeWidth={1.9} /> Agregar
                       </Button>
@@ -650,10 +621,10 @@ export function RecetasAdminPage() {
                                   <span className={styles.fieldLabel}>Cantidad</span>
                                   <NumericInput
                                     aria-label={'Unidades de ' + name}
-                                    kind="decimal" min={0.001} maxDecimals={3}
+                                    kind="decimal" disabled={busy} min={0.001} max={999999999.999} maxDecimals={3}
                                     value={row.quantity}
                                     onValueChange={value => updateDraftComponent(row.id, value ?? 0)}
-                                    placeholder="0"
+                                    placeholder="Ej.: 1,5"
                                     className={adminInputClass + ' !h-9 !bg-white'}
                                   />
                                 </label>
@@ -673,7 +644,7 @@ export function RecetasAdminPage() {
                                 </div>
                               </div>
                               <button type="button"
-                                onClick={() => setDraftComponents(current => current.filter(item => item.id !== row.id))}
+                                disabled={busy} onClick={() => setDraftComponents(current => current.filter(item => item.id !== row.id))}
                                 aria-label={'Quitar ' + name}
                                 title={'Quitar ' + name}
                                 className={styles.removeButton}>
@@ -711,7 +682,7 @@ export function RecetasAdminPage() {
                     ))}
                   </div>
                 </div>
-              </div>
+              </fieldset></form>
             </section>
           ) : (
             <div className="rounded-[20px] border border-neutral-200/70 bg-white px-6 py-14 text-center">
@@ -722,6 +693,7 @@ export function RecetasAdminPage() {
           )}
         </div>
       )}
+      </div>
       <ConfirmDialog
         open={confirmRecovery}
         title="Completar costos históricos"
@@ -739,7 +711,7 @@ export function RecetasAdminPage() {
 
 function MetricCard({ label, value, helper, icon: Icon }: { label: string; value: string; helper: string; icon: React.ComponentType<{ size?: number; className?: string }> }) {
   return (
-    <article className="flex min-h-[156px] min-w-0 flex-col justify-between rounded-[20px] border border-neutral-200/70 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,.035)]">
+    <article className="flex min-h-[156px] min-w-0 flex-col justify-between rounded-[20px] border border-neutral-200/70 bg-white p-5">
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 text-[12px] font-medium text-neutral-500">{label}</p>
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-[#f6f6f7] text-[#b47a31]">
@@ -771,4 +743,15 @@ function ProfitCell({ label, value, helper, highlight = false }: { label: string
       {helper ? <p className="mt-1 text-[10px] leading-4 text-neutral-400">{helper}</p> : null}
     </div>
   );
+}
+
+function RecipeLoadingSkeleton({editor}:{editor:boolean}){
+  if(editor)return <div role="status" aria-label="Cargando editor de recetas" className="grid min-w-0 animate-pulse gap-4 motion-reduce:animate-none xl:grid-cols-[330px_minmax(0,1fr)] 2xl:grid-cols-[350px_minmax(0,1fr)]">
+    <div className="rounded-[20px] border border-neutral-200/70 bg-white p-4"><div className="mb-4 h-5 w-28 rounded bg-neutral-100"/>{Array.from({length:5},(_,i)=><div key={i} className="mb-3 border-b border-neutral-100 pb-3"><div className="flex gap-3"><div className="h-12 w-12 rounded-[11px] bg-neutral-100"/><div className="flex-1 space-y-2"><div className="h-4 w-3/4 rounded bg-neutral-100"/><div className="h-3 w-1/2 rounded bg-neutral-100"/></div></div><div className="mt-3 h-6 rounded bg-neutral-100"/></div>)}</div>
+    <div className="rounded-[20px] border border-neutral-200/70 bg-white p-4 sm:p-6"><div className="flex gap-3"><div className="h-[58px] w-[58px] rounded-[13px] bg-neutral-100"/><div className="flex-1 space-y-2"><div className="h-4 w-24 rounded bg-neutral-100"/><div className="h-5 w-2/3 rounded bg-neutral-100"/></div></div><div className="my-5 grid grid-cols-2 gap-2 md:grid-cols-5">{Array.from({length:5},(_,i)=><div key={i} className="h-16 rounded bg-neutral-100"/>)}</div><div className="mb-4 h-5 w-48 rounded bg-neutral-100"/>{Array.from({length:5},(_,i)=><div key={i} className="mb-2 h-16 rounded bg-neutral-100"/>)}</div>
+  </div>;
+  return <div role="status" aria-label="Cargando análisis de rentabilidad" className="min-w-0 animate-pulse space-y-4 motion-reduce:animate-none">
+    <div className="rounded-[20px] border border-neutral-200/70 bg-white p-5"><div className="h-5 w-44 rounded bg-neutral-100"/><div className="mt-4 flex gap-2">{Array.from({length:5},(_,i)=><div key={i} className="h-8 w-12 rounded-full bg-neutral-100"/>)}</div><div className="mt-4 h-4 w-4/5 rounded bg-neutral-100"/></div>
+    <div className="overflow-x-auto rounded-[20px] border border-neutral-200/70 bg-white"><div className="border-b border-neutral-100 p-4"><div className="h-5 w-40 rounded bg-neutral-100"/></div><table className="w-full min-w-[1100px] text-left"><thead className="bg-neutral-50"><tr>{['Producto','Estado','Costo receta','Precio venta','Ganancia/u.','Margen','Food cost','Precio objetivo','Diferencia','Acción'].map((label,i)=><th key={label} scope="col" className={'px-3 py-3 text-[10px] font-medium text-neutral-500 '+(i>1?'text-right':'')}>{label}</th>)}</tr></thead><tbody>{Array.from({length:10},(_,i)=><tr key={i} className="border-b border-neutral-100">{Array.from({length:10},(_,j)=><td key={j} className="px-3 py-3">{j===0?<div className="flex gap-2"><div className="h-10 w-10 rounded-[10px] bg-neutral-100"/><div className="flex-1 space-y-2"><div className="h-4 rounded bg-neutral-100"/><div className="h-3 w-2/3 rounded bg-neutral-100"/></div></div>:<div className={'rounded bg-neutral-100 '+(j===9?'h-8':'h-4')}/>}</td>)}</tr>)}</tbody></table><div className="h-14 bg-neutral-50"/></div>
+  </div>;
 }
