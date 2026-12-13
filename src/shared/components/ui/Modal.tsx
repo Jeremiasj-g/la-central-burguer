@@ -23,6 +23,8 @@ interface ModalProps {
   closeButtonClassName?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   theme?: 'light' | 'dark';
+  /** Limit automatic mobile scrolling to text-entry controls. */
+  focusScrollMode?: 'default' | 'text-entry';
 }
 
 const sizes = {
@@ -36,7 +38,7 @@ function isFormControl(element: Element | null): element is HTMLElement {
   return Boolean(element?.matches('input, textarea, select, [role="combobox"], [contenteditable="true"]'));
 }
 
-export function Modal({ open, title, children, footer, footerClassName, onClose, className, panelClassName, headerClassName, titleClassName, bodyClassName, closeButtonClassName, size = 'md', theme = 'light' }: ModalProps) {
+export function Modal({ open, title, children, footer, footerClassName, onClose, className, panelClassName, headerClassName, titleClassName, bodyClassName, closeButtonClassName, size = 'md', theme = 'light', focusScrollMode = 'default' }: ModalProps) {
   const viewport = useSmartModalViewport(16);
   const mounted = useAnimatedPresence(open);
   const panelRef = useRef<HTMLElement>(null);
@@ -62,7 +64,10 @@ export function Modal({ open, title, children, footer, footerClassName, onClose,
       const element = target instanceof Element ? target : document.activeElement;
       const scrollArea = scrollAreaRef.current;
 
+      // Cancel a queued scroll when the user moves to a different control.
+      if (focusScrollMode === 'text-entry') window.clearTimeout(timeout);
       if (!isFormControl(element) || !scrollArea?.contains(element)) return;
+      if (focusScrollMode === 'text-entry' && !element.matches('textarea, [contenteditable="true"], input:not([type]), input:is([type="text"],[type="search"],[type="email"],[type="number"],[type="tel"],[type="url"],[type="password"])')) return;
 
       const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
       if (viewportWidth > 768) return;
@@ -71,15 +76,17 @@ export function Modal({ open, title, children, footer, footerClassName, onClose,
       timeout = window.setTimeout(() => {
         const currentScrollArea = scrollAreaRef.current;
         if (!currentScrollArea?.contains(element)) return;
+        if (focusScrollMode === 'text-entry' && document.activeElement !== element) return;
 
         const areaRect = currentScrollArea.getBoundingClientRect();
         const controlRect = element.getBoundingClientRect();
         const safeOffset = 18;
+        if (focusScrollMode === 'text-entry' && controlRect.top >= areaRect.top && controlRect.bottom <= areaRect.bottom) return;
         const nextTop = currentScrollArea.scrollTop + controlRect.top - areaRect.top - safeOffset;
 
         currentScrollArea.scrollTo({
           top: Math.max(0, nextTop),
-          behavior: 'smooth',
+          behavior: focusScrollMode === 'text-entry' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
         });
       }, 180);
     }
@@ -92,18 +99,22 @@ export function Modal({ open, title, children, footer, footerClassName, onClose,
       keepFocusedControlVisible();
     }
 
+    function cancelPendingScroll() { window.clearTimeout(timeout); }
+
     const panel = panelRef.current;
     panel?.addEventListener('focusin', onFocusIn);
+    if (focusScrollMode === 'text-entry') panel?.addEventListener('pointerdown', cancelPendingScroll, true);
     window.visualViewport?.addEventListener('resize', onViewportChange);
-    window.visualViewport?.addEventListener('scroll', onViewportChange);
+    if (focusScrollMode === 'default') window.visualViewport?.addEventListener('scroll', onViewportChange);
 
     return () => {
       window.clearTimeout(timeout);
       panel?.removeEventListener('focusin', onFocusIn);
+      panel?.removeEventListener('pointerdown', cancelPendingScroll, true);
       window.visualViewport?.removeEventListener('resize', onViewportChange);
       window.visualViewport?.removeEventListener('scroll', onViewportChange);
     };
-  }, [open]);
+  }, [open, focusScrollMode]);
 
   if (!mounted || typeof document === 'undefined') return null;
 

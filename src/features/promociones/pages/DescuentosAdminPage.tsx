@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { CalendarDays, Check, Plus } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { useIngredientes } from '@/features/ingredientes/hooks/useIngredientes';
@@ -28,6 +28,16 @@ import { businessDate,campaignStatus,campaignPrice,campaignOverlapPrice,campaign
 import { removeCategoryDiscount, saveCategoryDiscount, setCategoryDiscountEnabled } from '../services/descuentos.service';
 
 const control = '!h-10 !rounded-[11px] !border-neutral-200/80 !bg-[#f7f7f9] !text-[13px] !font-normal !text-neutral-900 placeholder:!text-neutral-400 !shadow-none transition-colors duration-200 motion-reduce:transition-none focus:!border-central-orange/45 focus:!bg-white';
+// Keep native checkbox activation and keyboard navigation, but avoid browser
+// auto-scrolling a nested list when focus comes from a pointer click.
+function focusPickerControl(event:MouseEvent<HTMLLabelElement|HTMLButtonElement>){
+  if(event.button!==0||event.defaultPrevented)return;
+  const control=event.currentTarget instanceof HTMLButtonElement
+    ?event.currentTarget:event.currentTarget.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if(!control||control.disabled||control.matches(':disabled'))return;
+  event.preventDefault();
+  control.focus({preventScroll:true});
+}
 function emptyForm(today: string): CampaignDraft {
   return { title: '', category_ids: [], product_id: null, product_ids: [], discount_percent: 25, mode:'percentage',fixed_price:null, starts_on: today, ends_on: today, enabled: true };
 }
@@ -174,6 +184,7 @@ export function DescuentosAdminPage() {
         title={editingId ? 'Editar campaña' : 'Nueva campaña'}
         size="xl"
         theme="light"
+        focusScrollMode="text-entry"
         panelClassName="!max-w-[1180px] h-[min(88dvh,900px)] !rounded-[20px] !border-neutral-200/80 !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
         bodyClassName={styles.modalBody+" sm:!px-6"}
         footerClassName="border-t border-neutral-100 bg-white px-4 py-3 sm:px-6"
@@ -213,7 +224,7 @@ export function DescuentosAdminPage() {
               <legend className="mb-2 text-[12px] font-medium text-neutral-700">Categorías incluidas</legend>
             <div className="grid h-[224px] content-start grid-cols-1 gap-x-3 gap-y-1.5 overflow-y-auto sm:grid-cols-2">
               {categorias.map(c => (
-                <label key={c.id} className="group flex min-h-8 cursor-pointer items-center gap-2.5 rounded-[8px] px-1.5 py-1 text-[12px] font-normal text-neutral-700 transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-50">
+                <label key={c.id} onMouseDown={focusPickerControl} className="group flex min-h-8 cursor-pointer items-center gap-2.5 rounded-[8px] px-1.5 py-1 text-[12px] font-normal text-neutral-700 transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-50">
                   <span className="relative grid h-[16px] w-[16px] shrink-0 place-items-center">
                     <input
                       type="checkbox"
@@ -245,8 +256,8 @@ export function DescuentosAdminPage() {
                 <span aria-live="polite" className="text-[11px] font-medium text-neutral-500">
                   {form.product_ids.length} {form.product_ids.length === 1 ? 'producto seleccionado' : 'productos seleccionados'}
                 </span>
-                <button type="button" disabled={!filteredProducts.some(p=>!selectedProductIds.has(p.id))} className="min-h-8 text-[11px] font-medium text-central-ember focus-visible:outline-central-orange disabled:opacity-40" onClick={()=>setForm(s=>({...s,product_ids:[...new Set([...s.product_ids,...filteredProducts.map(p=>p.id)])]}))}>Seleccionar resultados ({filteredProducts.length})</button>
-                <button type="button" disabled={form.product_ids.length===0} onClick={() => setForm(current => ({ ...current, product_ids: [] }))}
+                <button type="button" onMouseDown={focusPickerControl} disabled={!filteredProducts.some(p=>!selectedProductIds.has(p.id))} className="min-h-8 text-[11px] font-medium text-central-ember focus-visible:outline-central-orange disabled:opacity-40" onClick={()=>setForm(s=>({...s,product_ids:[...new Set([...s.product_ids,...filteredProducts.map(p=>p.id)])]}))}>Seleccionar resultados ({filteredProducts.length})</button>
+                <button type="button" onMouseDown={focusPickerControl} disabled={form.product_ids.length===0} onClick={() => setForm(current => ({ ...current, product_ids: [] }))}
                     className="min-h-8 text-[11px] font-medium text-neutral-500 transition-colors duration-200 motion-reduce:transition-none hover:text-red-600 disabled:opacity-40">
                     Limpiar
                   </button>
@@ -257,7 +268,7 @@ export function DescuentosAdminPage() {
                 ) : filteredProducts.map(product => {
                   const checked = selectedProductIds.has(product.id);
                   return (
-                    <label key={product.id} className={`group flex h-14 cursor-pointer items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors duration-200 motion-reduce:transition-none ${checked ? 'bg-central-orange/10' : 'hover:bg-neutral-50'}`}>
+                    <label key={product.id} onMouseDown={focusPickerControl} className={`group flex h-14 cursor-pointer items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors duration-200 motion-reduce:transition-none ${checked ? 'bg-central-orange/10' : 'hover:bg-neutral-50'}`}>
                       <span className="relative grid h-[18px] w-[18px] shrink-0 place-items-center">
                         <input
                           type="checkbox"

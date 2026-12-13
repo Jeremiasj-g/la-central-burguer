@@ -17,3 +17,8 @@
 
 .warningsViewport>p{animation:campaign-enter 200ms ease-out both}
 @media(prefers-reduced-motion:reduce){.warningsViewport>p{animation:none}}
+
+/* This modal keeps pointer selection independent of keyboard viewport assistance.
+   Reset the shared keyboard spacers, which otherwise affect checkbox focus too. */
+.modalBody:global(.keyboard-aware-scroll){scroll-padding:0;scroll-behavior:auto}
+.modalBody:global(.keyboard-aware-scroll) :is(input,textarea,select,[role="combobox"],[contenteditable="true"]){scroll-margin:0}
