@@ -236,6 +236,9 @@ export interface Database {
       };
     };
     Functions: {
+      admin_save_counter_sale: { Args: {payload:Json}; Returns: Json };
+      admin_counter_sales_page: { Args: {p_search?:string;p_status?:string;p_payment?:string;p_mode?:string;p_sort?:string;p_desc?:boolean;p_page?:number};Returns:Json };
+      admin_orders_page: { Args: { p_search?: string; p_status?: string; p_delivery?: string; p_sort?: string; p_desc?: boolean; p_page?: number }; Returns: Json };
       admin_save_pedidosya_sale: { Args: { payload: Json }; Returns: Json };
       my_customer_account: {Args: Record<PropertyKey, never>; Returns: Json};
       save_my_customer_account: {Args:{new_name:string;new_phone:string;new_address:string};Returns:undefined};

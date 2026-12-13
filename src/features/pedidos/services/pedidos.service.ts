@@ -1,4 +1,4 @@
-import type { Order, OrderFilters, OrderStatus } from '../types/pedido.types';
+import type { Order, OrderFilters, OrderStatus, OrderListFilters, OrderListPage } from '../types/pedido.types';
 import { getSupabaseBrowserClient as getCustomerSupabase } from '@/lib/supabase/client';
 import { mapHistoryRow, mapOrderItemRow, mapOrderRow } from '../mappers/pedido.mapper';
 import { isSupabaseConfigured, requireSupabaseConfigured } from '@/lib/config/env';
@@ -74,6 +74,14 @@ export async function getPedidos(filters: OrderFilters = {}): Promise<Order[]> {
   return hydrateOrders((data ?? []) as OrderRow[]);
 }
 
+export async function getPedidosPage(filters:OrderListFilters={}):Promise<OrderListPage>{
+ requireSupabaseConfigured('consultar los pedidos');
+ const {data,error}=await getSupabaseBrowserClient().rpc('admin_orders_page',{p_search:filters.search?.trim()??'',p_status:filters.status??'all',p_delivery:filters.delivery??'all',p_sort:filters.sort??'date',p_desc:filters.descending??true,p_page:filters.page??1});
+ if(error)throw new Error(error.message);
+ const result=data as unknown as {rows:{order:OrderRow;items:OrderItemRow[]}[];total:number;accepted:number;cancelled:number;page:number};
+ if(!result||!Array.isArray(result.rows))throw new Error('No se pudo recuperar el listado de pedidos.');
+ return {...result,rows:result.rows.map(row=>mapOrderRow(row.order,row.items.map(mapOrderItemRow)))};
+}
 export async function getPedidoByCode(code: string): Promise<Order | null> {
   requireSupabaseConfigured('buscar un pedido');
 
@@ -165,8 +173,13 @@ export async function editPedidoItems(
   };
 }
 
-export function cancelPedido(id: string) {
-  return updatePedidoStatus(id, 'cancelado');
+export async function cancelPedido(id:string,expectedUpdatedAt?:string){
+ requireSupabaseConfigured('cancelar el pedido');
+ let query=getSupabaseBrowserClient().from('orders').update({status:'cancelado'}).eq('id',id).neq('status','cancelado');
+ if(expectedUpdatedAt)query=query.eq('updated_at',expectedUpdatedAt);
+ const {data,error}=await query.select('id').maybeSingle();
+ if(error)throw new Error(error.message);
+ if(!data)throw new Error('El pedido cambió o ya fue cancelado. Actualizá el listado antes de continuar.');
 }
 
 const subscribeOrdersRealtime = createSharedRealtimeSubscription(
