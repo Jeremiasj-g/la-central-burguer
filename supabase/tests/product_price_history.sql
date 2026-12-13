@@ -1,0 +1,30 @@
+begin;
+do $test$
+declare actor uuid; pid uuid; original numeric; events jsonb; before_id bigint; n int; latest jsonb; baseline_count int;
+begin
+ select ur.user_id into actor from public.user_roles ur join public.roles r on r.id=ur.role_id join public.profiles p on p.id=ur.user_id where lower(r.code)='admin' and r.active and p.active and p.archived_at is null limit 1;
+ select id,current_price into pid,original from public.products where deleted_at is null and name::text='Chicago Doble';
+ if actor is null or pid is null then raise exception 'Missing fixture';end if;
+ perform set_config('request.jwt.claim.sub',actor::text,true);
+ events:=public.admin_product_price_history(pid,null,null,null);
+ if jsonb_array_length(events)<1 then raise exception 'Missing historical events';end if;
+ baseline_count:=jsonb_array_length(events);
+ select max(id) into before_id from public.audit_logs;
+ perform public.admin_save_catalog_product(pid,jsonb_build_object('current_price',original+1),null);
+ perform public.admin_save_catalog_product(pid,jsonb_build_object('current_price',original),null);
+ perform public.admin_save_catalog_product(pid,jsonb_build_object('current_price',original),null);
+ events:=public.admin_product_price_history(pid,null,null,null);
+ if jsonb_array_length(events)<>baseline_count+2 then raise exception 'Unexpected event count';end if;
+ latest:=events->0;
+ if (latest->>'newPrice')::numeric<>original or (latest->>'previousPrice')::numeric<>original+1 or latest->>'actorName' is null then raise exception 'Price or author mismatch';end if;
+ if jsonb_array_length(public.admin_product_price_history(pid,null,null,before_id+1))<>baseline_count then raise exception 'Cursor mismatch';end if;
+ if jsonb_array_length(public.admin_product_price_history(pid,'1900-01-01','1900-01-02',null))<>0 then raise exception 'Date filter mismatch';end if;
+ if exists(select 1 from jsonb_array_elements(public.admin_product_price_history(pid,null,null,null)) x where x->>'productId'<>pid::text) then raise exception 'Product filter mismatch';end if;
+ if jsonb_array_length(public.admin_product_price_history(null,null,null,null))<>21 then raise exception 'General pagination mismatch';end if;
+ begin perform public.admin_product_price_history(pid,'2026-12-31','2026-01-01',null);raise exception 'Invalid date accepted';
+ exception when raise_exception then if sqlerrm not like 'La fecha desde%' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub','',true);
+ begin perform public.admin_product_price_history(null,null,null,null);raise exception 'Anonymous access accepted';exception when insufficient_privilege then null;end;
+end $test$;
+rollback;
+select 'PASS: historical rows, price updates, no-op exclusion, author, date and product filters, pagination, access, rollback' result;
