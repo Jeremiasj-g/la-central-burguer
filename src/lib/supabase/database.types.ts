@@ -268,6 +268,9 @@ export interface Database {
       admin_create_mixed_counter_sale: { Args: { payload: Json }; Returns: Json };
       admin_save_catalog_product: { Args: { p_id: string | null; p_payload: Json; p_ingredient_ids?: string[] | null }; Returns: Json };
       sync_product_ingredients: { Args: { target_product_id: string; ingredient_rows?: Json }; Returns: undefined };
+      admin_product_price_history: { Args: { p_product?: string | null; p_from?: string | null; p_to?: string | null; p_before?: string | null }; Returns: Json };
+      admin_recipe_versions: { Args: { p_product: string; p_before?: string | null }; Returns: Json };
+      admin_restore_recipe_version: { Args: { p_product: string; p_version: string; p_expected_current: string }; Returns: string };
       sync_product_recipe: { Args: { target_product_id: string; ingredient_rows?: Json; component_rows?: Json }; Returns: undefined };
       admin_backfill_product_recipe_costs: { Args: { target_product_id: string }; Returns: number };
       get_public_best_sellers: { Args: Record<PropertyKey, never>; Returns: { product_id: string; units_sold: number }[] };
