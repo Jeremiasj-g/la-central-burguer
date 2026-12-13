@@ -1,6 +1,6 @@
 'use client';
 
-import { Edit3, Eye, EyeOff, Package, Power, Star, Trash2 } from 'lucide-react';
+import { Edit3, Eye, EyeOff, History, Package, Power, Star, Trash2 } from 'lucide-react';
 import type { Product } from '../types/producto.types';
 import type { Category } from '@/features/categorias/types/categoria.types';
 import type { Ingredient } from '@/features/ingredientes/types/ingrediente.types';
@@ -17,6 +17,7 @@ interface ProductoTableProps {
   categories: Category[];
   ingredients: Ingredient[];
   onEdit: (product: Product) => void;
+  onHistory?: (product: Product) => void;
   onDelete: (id: string) => void;
   onToggleActive: (id: string) => void;
   onToggleAvailable: (id: string) => void;
@@ -34,7 +35,7 @@ function StatusPill({ active, label, inactiveLabel }: { active: boolean; label: 
   );
 }
 
-function ProductActions({ product, onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured, showEditAction = true }: { product: Product; showEditAction?: boolean } & Omit<ProductoTableProps, 'products' | 'categories' | 'ingredients' | 'sort' | 'onSort'>) {
+function ProductActions({ product, onEdit, onHistory, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured, showEditAction = true }: { product: Product; showEditAction?: boolean } & Omit<ProductoTableProps, 'products' | 'categories' | 'ingredients' | 'sort' | 'onSort'>) {
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-1.5">
       <button type="button" aria-label={product.available ? 'Marcar como no disponible' : 'Marcar como disponible'} title={product.available ? 'Marcar como no disponible' : 'Marcar como disponible'} className={iconButtonClass} onClick={() => onToggleAvailable(product.id)}>
@@ -46,6 +47,7 @@ function ProductActions({ product, onEdit, onDelete, onToggleActive, onToggleAva
       <button type="button" aria-label={product.active ? 'Desactivar producto' : 'Activar producto'} title={product.active ? 'Desactivar producto' : 'Activar producto'} className={iconButtonClass} onClick={() => onToggleActive(product.id)}>
         <Power size={15} strokeWidth={1.8} />
       </button>
+      {onHistory && <button type="button" aria-label="Historial de precios" title="Historial de precios" className={iconButtonClass} onClick={()=>onHistory(product)}><History size={15} strokeWidth={1.8}/></button>}
       {showEditAction ? (
         <button type="button" aria-label="Editar producto" title="Editar producto" className={iconButtonClass} onClick={() => onEdit(product)}>
           <Edit3 size={15} strokeWidth={1.8} />
@@ -58,10 +60,10 @@ function ProductActions({ product, onEdit, onDelete, onToggleActive, onToggleAva
   );
 }
 
-export function ProductoTable({ products, categories, ingredients, sort,onSort,onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured }: ProductoTableProps) {
+export function ProductoTable({ products, categories, ingredients, sort,onSort,onEdit,onHistory, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured }: ProductoTableProps) {
   const categoryById = Object.fromEntries(categories.map((category) => [category.id, category.name]));
   const ingredientById = Object.fromEntries(ingredients.map((ingredient) => [ingredient.id, ingredient.name]));
-  const actions = { onEdit, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured };
+  const actions = { onEdit, onHistory, onDelete, onToggleActive, onToggleAvailable, onToggleFeatured };
 
   if (products.length === 0) {
     return (
