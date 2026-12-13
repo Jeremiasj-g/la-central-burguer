@@ -244,6 +244,8 @@ export interface Database {
       save_my_customer_account: {Args:{new_name:string;new_phone:string;new_address:string};Returns:undefined};
       my_customer_orders: {Args:Record<PropertyKey, never>;Returns:Json};
       claim_my_customer_order: {Args:{claim_token:string};Returns:boolean};
+      admin_customer_directory_page: {Args:{p_kind:string;p_search?:string;p_activity?:string;p_sort?:string;p_desc?:boolean;p_page?:number};Returns:Json};
+      admin_customer_crm: {Args:{p_kind:string;p_id:string;p_status?:string;p_order_page?:number;p_order_sort?:string;p_order_desc?:boolean;p_product_page?:number;p_product_sort?:string;p_product_desc?:boolean};Returns:Json};
       admin_customer_directory: {Args:Record<PropertyKey, never>;Returns:Json};
       admin_create_customer: {Args:{new_name:string;new_phone:string;new_address:string};Returns:string};
       admin_delete_customer_without_orders: {Args:{target_id:string};Returns:undefined};

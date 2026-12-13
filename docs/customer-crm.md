@@ -1,0 +1,16 @@
+# Clientes: ficha comercial (CRM)
+
+- El directorio administrativo obtiene páginas de 10 registros, con búsqueda literal sin tildes, filtros de actividad y orden estable. Usa el número real de pedidos vinculados, no el contador histórico desnormalizado. No modifica ese contador ni los pedidos.
+- Cuentas registradas: customer_accounts.user_id → customer_order_links.order_id. Clientes comerciales: customers.id → orders.customer_id. Los clientes comerciales se agrupan por clave telefónica normalizada de Corrientes; las cuentas registradas no se unifican por nombre, teléfono ni correo. Un mismo pedido puede existir en ambas perspectivas, que no deben sumarse.
+- Métricas: pedidos aceptados y estados posteriores, excluyendo pendiente y cancelado; importe histórico total (incluye envío), promedio por pedido, unidades, primera/última compra y favorito por unidades. No son cobros confirmados ni ganancias. Recurrencia = dos o más pedidos válidos, sin ventana temporal. El ranking agrupa por identificador y nombre histórico, por lo que un cambio de nombre puede aparecer separado.
+- Historial: todos los estados visibles, detalle de productos y precios históricos, filtros de estado, orden y paginación. Productos: orden por nombre, unidades, número de pedidos e importe sin envío.
+- Seguridad: RPC administrativas con autorización explícita auth.uid() + private.is_admin(), search_path vacío y EXECUTE restringido a authenticated. No se cambia el acceso público a perfiles ni pedidos. No hay tablas nuevas ni backfill.
+- Reversión: restaurar frontend anterior; las dos RPC de lectura pueden permanecer sin uso o retirarse mediante migración, sin alterar historial.
+
+## Identidad telefónica comercial
+
+- Solo se normalizan números completos de 10 dígitos que comienzan por 3794 o 3795, con prefijo vacío, 0, 54, 549, 0054 o 00549. Se eliminan caracteres no numéricos como antes. Otros números conservan todos sus dígitos, no se agrupan por sufijo parcial ni por nombre.
+- `private.customer_phone_key` calcula la clave y `private.customer_phone_groups` agrupa las filas físicas. Se elige como representante la fila con clave ya canónica, o la más antigua, con ID como desempate. El directorio y la ficha suman los pedidos vinculados a todos los miembros sin duplicarlos. La búsqueda también consulta nombres y teléfonos históricos del grupo.
+- El trigger BEFORE INSERT/UPDATE de customers reutiliza la clave única almacenada del representante antes del ON CONFLICT de checkout y mostrador. Las nuevas identidades usan la clave canónica; las claves físicas antiguas no se reescriben. El lock transaccional por clave serializa altas equivalentes. Las ediciones que cambiarían el número de un grupo histórico y las eliminaciones individuales del grupo se rechazan. No se cambian order_id, customer_id, snapshots, teléfonos de pedidos históricos, ni vínculos de cuentas.
+- Es una identidad comercial por teléfono, no prueba de identidad personal: dos personas que comparten número aparecen juntas. No otorga acceso a pedidos ajenos en Mi cuenta. No se infieren números incompletos o prefijos desconocidos.
+- Reversión: retirar el trigger, restaurar las tres RPC anteriores desde la migración previa/definición original y luego retirar la vista y helpers privados, sin modificar registros históricos. No deshacer altas legítimas realizadas posteriormente.
