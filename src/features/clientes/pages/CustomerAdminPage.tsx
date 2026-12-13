@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, RefreshCw, Search, Trash2, Eye } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { AdminHistoryRequests } from '../components/AdminHistoryRequests';
 import { CustomerCrmModal } from '../components/CustomerCrmModal';
 import { useCustomerQuery } from '../hooks/useCustomerQuery';
 import { getDirectoryPage,validateCustomerDraft,type CustomerKind,type CustomerActivity,type CustomerSortKey,type CustomerCrmEntry } from '../services/customer-crm.service';
@@ -34,6 +35,7 @@ type View={search:string;activity:CustomerActivity;sort:{key:CustomerSortKey;des
 const initialView=():View=>({search:'',activity:'all',sort:{key:'createdAt',descending:true},page:1});
 export function CustomerAdminPage(){
  const [tab,setTab]=useState<CustomerKind>('registered');
+ const [historyOpen,setHistoryOpen]=useState(false);
  const [views,setViews]=useState<Record<CustomerKind,View>>(()=>({registered:initialView(),commercial:initialView()}));
  const view=views[tab];
  const [debounced,setDebounced]=useState({kind:tab,search:''});
@@ -57,7 +59,7 @@ export function CustomerAdminPage(){
  const [formError,setFormError]=useState('');
  const dirty=Boolean(editing&&original&&(JSON.stringify(editing)!==JSON.stringify(original)||(creating&&password.length>0)));
  const requestNavigation=useAdminUnsavedChanges(dirty||busy);
- const switchTab=(next:CustomerKind)=>{if(!lock.current&&next!==tab)requestNavigation(()=>{setEditing(null);setOriginal(null);setCreating(false);setPassword('');setFormError('');setTab(next);});};
+ const switchTab=(next:CustomerKind)=>{if(!lock.current&&(next!==tab||historyOpen))requestNavigation(()=>{setHistoryOpen(false);setEditing(null);setOriginal(null);setCreating(false);setPassword('');setFormError('');setTab(next);});};
  const sortBy=(key:string)=>setView({sort:{key:key as CustomerSortKey,descending:view.sort.key===key?!view.sort.descending:['createdAt','orders','amount','lastOrder'].includes(key)},page:1});
  function edit(row?:EditableCustomer){
   if(lock.current)return;
@@ -96,10 +98,11 @@ export function CustomerAdminPage(){
  return <main className="w-full min-w-0 space-y-5">
   <div className="flex flex-wrap items-center justify-between gap-3">
    <h1 className="text-[27px] font-semibold tracking-tight text-neutral-950">Clientes</h1>
-   <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" size="sm" disabled={waiting||busy} onClick={()=>void refresh()} className="!shadow-none"><RefreshCw size={14}/>Actualizar</Button><Button type="button" size="sm" disabled={busy} onClick={()=>edit()} className="!shadow-none"><Plus size={15}/>Crear cuenta</Button></div>
+   {!historyOpen&&<div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" size="sm" disabled={waiting||busy} onClick={()=>void refresh()} className="!shadow-none"><RefreshCw size={14}/>Actualizar</Button><Button type="button" size="sm" disabled={busy} onClick={()=>edit()} className="!shadow-none"><Plus size={15}/>Crear cuenta</Button></div>}
   </div>
-  <div role="tablist" aria-label="Tipo de cliente" className={adminTabListClass}>{([{id:'registered',label:'Cuentas registradas'},{id:'commercial',label:'Clientes de pedidos'}] as const).map(item=><button key={item.id} type="button" role="tab" id={'customer-tab-'+item.id} aria-controls="customer-directory-panel" aria-selected={tab===item.id} disabled={busy} onClick={()=>switchTab(item.id)} className={adminTabClass(tab===item.id)}>{item.label} <span className="ml-1 text-[11px] tabular-nums text-neutral-400">{(data??previousData)?.[item.id]??'—'}</span></button>)}</div>
-  <section role="tabpanel" id="customer-directory-panel" aria-labelledby={'customer-tab-'+tab} className="min-w-0 space-y-3">
+  <div role="tablist" aria-label="Tipo de cliente" className={adminTabListClass}>{([{id:'registered',label:'Cuentas registradas'},{id:'commercial',label:'Clientes de pedidos'}] as const).map(item=><button key={item.id} type="button" role="tab" id={'customer-tab-'+item.id} aria-controls="customer-directory-panel" aria-selected={!historyOpen&&tab===item.id} disabled={busy} onClick={()=>switchTab(item.id)} className={adminTabClass(!historyOpen&&tab===item.id)}>{item.label} <span className="ml-1 text-[11px] tabular-nums text-neutral-400">{(data??previousData)?.[item.id]??'—'}</span></button>)}<button type="button" role="tab" id="customer-tab-history" aria-controls="customer-history-panel" aria-selected={historyOpen} disabled={busy} className={adminTabClass(historyOpen)} onClick={()=>{if(!lock.current)requestNavigation(()=>{setEditing(null);setOriginal(null);setCreating(false);setPassword('');setHistoryOpen(true);});}}>Solicitudes de historial</button></div>
+  {historyOpen&&<section role="tabpanel" id="customer-history-panel" aria-labelledby="customer-tab-history"><AdminHistoryRequests onChanged={()=>void refresh()}/></section>}
+  <section hidden={historyOpen} role="tabpanel" id="customer-directory-panel" aria-labelledby={'customer-tab-'+tab} className="min-w-0 space-y-3">
    <div className="flex flex-wrap items-end justify-between gap-3"><label className="min-w-[220px] flex-1 text-[11px] font-medium text-neutral-500">Buscar cliente<div className="mt-1 flex items-center gap-2 rounded-[11px] border border-neutral-200 bg-white px-3 focus-within:border-central-orange"><Search size={15} className="text-neutral-400"/><Input value={view.search} maxLength={200} onChange={e=>setView({search:e.target.value,page:1})} placeholder="Nombre, correo, teléfono o dirección" className="!h-10 !border-0 !bg-transparent !px-0 !text-[13px] !text-neutral-900 !shadow-none !ring-0 placeholder:!text-neutral-400"/></div></label><div className="w-full sm:w-52"><p className="mb-1 text-[11px] font-medium text-neutral-500">Actividad de compra</p><Select aria-label="Actividad de compra" variant="light" value={view.activity} options={[{value:'all',label:'Todos'},{value:'none',label:'Sin compras'},{value:'one',label:'Una compra'},{value:'repeat',label:'Recurrentes (2 o más)'}]} onValueChange={v=>setView({activity:v as CustomerActivity,page:1})} className={control} contentClassName="!shadow-[0_4px_14px_rgba(17,16,15,.08)]"/></div><button type="button" disabled={!view.search&&view.activity==='all'} className="min-h-10 text-xs font-medium text-central-ember hover:underline focus-visible:outline-central-orange disabled:opacity-40" onClick={()=>{setView({search:'',activity:'all',page:1});setDebounced({kind:tab,search:''});}}>Limpiar filtros</button></div>
    <p className="min-h-4 text-xs text-neutral-500">{waiting?'Consultando clientes…':error?'No disponible':(data?.total??0).toLocaleString('es-AR')+' resultados'}</p>
    {error&&<p role="alert" className="text-xs text-red-700">{error} <button type="button" onClick={()=>void refresh()} className="font-medium underline">Reintentar</button></p>}
@@ -110,7 +113,7 @@ export function CustomerAdminPage(){
      <td className="px-4 py-3"><p className="break-words font-medium text-neutral-900">{row.name||'Sin nombre'}</p><p className="mt-1 truncate text-[11px] text-neutral-500" title={row.email??''}>{row.email||'Sin correo'}</p>{tab==='commercial'&&row.groupSize>1&&<p className="mt-1 text-[11px] text-neutral-500">{row.groupSize} registros agrupados</p>}</td><td className="break-words px-4 py-3 text-neutral-600">{row.phone||'—'}</td><td className="truncate px-4 py-3 text-neutral-600" title={row.address??''}>{row.address||'—'}</td><td className="px-4 py-3 text-right tabular-nums">{row.orders}</td><td className="px-4 py-3 text-right tabular-nums">{formatCurrency(row.amount)}</td><td className="px-4 py-3 text-neutral-600">{row.lastOrder?formatDateTime(row.lastOrder):'—'}</td>
      <td className="px-3 py-3"><div className="flex flex-wrap justify-end gap-1.5"><Button type="button" size="sm" variant="secondary" onClick={()=>{setProfile({customer:row,kind:tab});setProfileVersion(v=>v+1);setProfileOpen(true);}} className="!h-8 !px-2 !text-[11px] !shadow-none"><Eye size={14}/>Ficha</Button><Button type="button" size="sm" variant="secondary" onClick={()=>edit(row)} className="!h-8 !px-2 !text-[11px] !shadow-none">Editar</Button>{tab==='commercial'&&row.orders===0&&row.groupSize===1&&<Button type="button" size="sm" variant="danger" aria-label={'Eliminar '+row.name} title="Eliminar cliente sin historial" onClick={()=>setDeleting(row)} className="!h-8 !px-2 !shadow-none"><Trash2 size={14}/></Button>}</div></td></tr>)}</tbody>
     </table></div><TablePagination page={data?.page??view.page} pageSize={10} totalItems={data?.total??0} onPageChange={v=>setView({page:v})}/></div>
-   <p className="text-[11px] leading-5 text-neutral-500">Importes de pedidos aceptados y posteriores, no cobros. Los clientes de pedidos se agrupan por teléfono normalizado de Corrientes. Las cuentas registradas siguen siendo independientes y no se vinculan por teléfono.</p>
+   <p className="text-[11px] leading-5 text-neutral-500">Importes de pedidos aceptados y posteriores, no cobros. Los clientes de pedidos se agrupan por teléfono normalizado de Corrientes. Las cuentas registradas solo recuperan pedidos históricos mediante una solicitud de verificación.</p>
   </section>
   {profile&&<CustomerCrmModal key={profile.kind+profile.customer.id+profileVersion} open={profileOpen} customer={profile.customer} kind={profile.kind} onClose={()=>setProfileOpen(false)}/>}
   <Modal open={editing!==null} onClose={close} theme="light" title={creating?'Crear cuenta de cliente':'Editar cliente'} size="sm" focusScrollMode="text-entry" panelClassName="!rounded-[20px] !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
