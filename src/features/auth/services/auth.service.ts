@@ -57,14 +57,14 @@ export async function loginAdmin(email: string, password: string): Promise<Admin
       createdAt: data.user.created_at,
     };
   } catch {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     throw new Error('Este usuario no tiene permisos para ingresar al panel.');
   }
 }
 
 export async function logoutAdmin() {
   requireSupabaseConfigured('cerrar la sesión administrativa');
-  const { error } = await getSupabaseBrowserClient().auth.signOut();
+  const { error } = await getSupabaseBrowserClient().auth.signOut({ scope: 'local' });
   if (error) throw new Error(error.message);
 }
 

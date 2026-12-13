@@ -44,7 +44,7 @@ export async function signInCustomerWithGoogle() {
   });
   throwIfError(error);
 }
-export async function signOutCustomer(){const {error}=await customerAuth().signOut();throwIfError(error);}
+export async function signOutCustomer(){const {error}=await customerAuth().signOut({scope:'local'});throwIfError(error);}
 export async function getCustomerAccount():Promise<CustomerAccount> {
   const {data,error}=await getSupabaseBrowserClient().rpc('my_customer_account');
   throwIfError(error);
