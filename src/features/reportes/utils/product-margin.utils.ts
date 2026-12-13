@@ -62,7 +62,8 @@ export function analyzeProductMargins(dataset: ReportDataset): ProductMarginAnal
       && Number.isFinite(item.unitCostSnapshot);
     const lineCost = known ? Number(item.totalCostSnapshot) : 0;
     const reconstructedCost = item.costSnapshotSource === 'backfill_current'
-      || item.costSnapshotSource === 'backfill_client_confirmed';
+      || item.costSnapshotSource === 'backfill_client_confirmed'
+      || item.costSnapshotSource === 'backfill_historical_audit';
     revenue += lineRevenue;
     if (known) {
       cost += lineCost;
@@ -155,7 +156,9 @@ export function buildProductMarginExportRows(dataset: ReportDataset) {
       margen: productCost !== null ? round(productSale-productCost) : null,
       margenPorcentaje: productCost !== null && productSale > 0 ? (productSale-productCost)/productSale : null,
       cobertura: hasCost ? 'Completo' : 'Sin costo',
-      fuente: item.costSnapshotSource === 'backfill_client_confirmed'
+      fuente: item.costSnapshotSource === 'backfill_historical_audit'
+        ? 'Costo reconstruido con auditoría de recetas y costos vigentes al vender'
+        : item.costSnapshotSource === 'backfill_client_confirmed'
         ? (hasCost ? 'Costo reconstruido · vigencia confirmada desde 31/10/2026' : 'Receta sin costo completo · revisión desde 31/10/2026')
         : item.costSnapshotSource === 'backfill_current'
           ? 'Costo reconstruido con valores actuales (sin vigencia confirmada)'
