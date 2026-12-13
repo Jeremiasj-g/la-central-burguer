@@ -136,7 +136,7 @@ export function PromotionReport({ dataset, filters, isLoading=false }: { dataset
               <div className="min-w-0">
                 <p className="text-[12px] font-medium text-neutral-800">{campaign.title}</p>
                 <p className="mt-0.5 text-[11px] text-neutral-500">
-                  {campaign.starts_on.split('-').reverse().join('/')} — {campaign.ends_on.split('-').reverse().join('/')} · {Number(campaign.discount_percent)}% de descuento
+                  {campaign.starts_on.split('-').reverse().join('/')} — {campaign.ends_on.split('-').reverse().join('/')} · {campaign.mode==='fixed_price'?formatCurrency(Number(campaign.fixed_price))+' precio fijo':Number(campaign.discount_percent)+'% de descuento'}
                   {!campaign.enabled ? ' · Deshabilitada' : ''}
                 </p>
               </div>

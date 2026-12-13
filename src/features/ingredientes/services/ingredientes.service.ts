@@ -5,6 +5,7 @@ import type {
   IngredientRow,
   UpdateIngredientInput,
 } from '../types/ingrediente.types';
+import { validateIngredient,normalizeIngredientText } from '../utils/ingredient-admin.utils';
 import { mapIngredientRowToIngredient } from '../mappers/ingrediente.mapper';
 import { isSupabaseConfigured, requireSupabaseConfigured } from '@/lib/config/env';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -22,46 +23,43 @@ export async function getIngredientes(filters: IngredientFilters = {}): Promise<
   if (filters.type && filters.type !== 'all') query = query.eq('type', filters.type);
   if (filters.active === 'active') query = query.eq('active', true);
   if (filters.active === 'inactive') query = query.eq('active', false);
-  if (filters.search?.trim()) {
-    const search = filters.search.trim();
-    query = query.or(`name.ilike.%${search}%,supplier.ilike.%${search}%`);
-  }
 
   const { data, error } = await query;
-  if (error) throw new Error(error.message);
+  if (error) throw ingredientError(error);
 
-  return ((data ?? []) as IngredientRow[]).map(mapIngredientRowToIngredient);
+  const term=normalizeIngredientText(filters.search??'');return ((data ?? []) as IngredientRow[]).map(mapIngredientRowToIngredient).filter(i=>normalizeIngredientText(i.name+' '+(i.supplier??'')).includes(term));
 }
 
+function ingredientError(error:{code?:string;message:string}){if(error.code==='23505')return new Error('Ya existe un ingrediente con ese nombre.');if(error.message.includes('ingredients_valid_name'))return new Error('Ingresá un nombre de al menos dos caracteres.');if(error.message.includes('ingredients_finite_cost')||error.code==='22003')return new Error('Ingresá un costo válido dentro del rango permitido.');return new Error(error.message);}
 export async function createIngrediente(input: CreateIngredientInput): Promise<Ingredient> {
-  requireSupabaseConfigured('crear ingredientes');
+  requireSupabaseConfigured('crear ingredientes');const issue=validateIngredient(input,true);if(issue)throw new Error(issue);
 
   const { data, error } = await getSupabaseBrowserClient()
     .from('ingredients')
     .insert({
-      name: input.name,
+      name: input.name.trim(),
       type: input.type,
       unit: input.unit,
       unit_cost: input.unitCost,
-      supplier: input.supplier || null,
+      supplier: input.supplier?.trim().replace(/\s+/g,' ') || null,
       active: input.active ?? true,
     })
     .select('*')
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw ingredientError(error);
   return mapIngredientRowToIngredient(data as IngredientRow);
 }
 
 export async function updateIngrediente(input: UpdateIngredientInput): Promise<Ingredient> {
-  requireSupabaseConfigured('editar ingredientes');
+  requireSupabaseConfigured('editar ingredientes');const issue=validateIngredient(input);if(issue)throw new Error(issue);
 
   const payload = {
-    ...(input.name !== undefined ? { name: input.name } : {}),
+    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
     ...(input.type !== undefined ? { type: input.type } : {}),
     ...(input.unit !== undefined ? { unit: input.unit } : {}),
     ...(input.unitCost !== undefined ? { unit_cost: input.unitCost } : {}),
-    ...(input.supplier !== undefined ? { supplier: input.supplier || null } : {}),
+    ...(input.supplier !== undefined ? { supplier: input.supplier.trim().replace(/\s+/g,' ') || null } : {}),
     ...(input.active !== undefined ? { active: input.active } : {}),
     last_updated_at: new Date().toISOString(),
   };
@@ -69,11 +67,11 @@ export async function updateIngrediente(input: UpdateIngredientInput): Promise<I
   const { data, error } = await getSupabaseBrowserClient()
     .from('ingredients')
     .update(payload)
-    .eq('id', input.id)
+    .eq('id', input.id).is('deleted_at',null)
     .select('*')
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) throw ingredientError(error);
   return mapIngredientRowToIngredient(data as IngredientRow);
 }
 
@@ -92,18 +90,17 @@ export async function deleteIngrediente(id: string): Promise<void> {
     );
   }
 
-  const { error } = await getSupabaseBrowserClient()
+  const {data,error} = await getSupabaseBrowserClient()
     .from('ingredients')
     .update({ deleted_at: new Date().toISOString(), active: false })
-    .eq('id', id);
+    .eq('id', id).is('deleted_at',null).select('id').maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) throw ingredientError(error);
+  if(!data)throw new Error('Ingrediente no encontrado.');
 }
 
 export async function toggleIngredienteActive(id: string): Promise<Ingredient> {
-  const ingredient = (await getIngredientes({ active: 'all' })).find((item) => item.id === id);
-  if (!ingredient) throw new Error('Ingrediente no encontrado');
-  return updateIngrediente({ id, active: !ingredient.active });
+  const {data,error}=await getSupabaseBrowserClient().from('ingredients').select('active').eq('id',id).is('deleted_at',null).maybeSingle();if(error)throw ingredientError(error);if(!data)throw new Error('Ingrediente no encontrado');return updateIngrediente({id,active:!data.active});
 }
 
 const subscribeIngredientsRealtime = createSharedRealtimeSubscription(

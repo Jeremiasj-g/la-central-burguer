@@ -1,3 +1,4 @@
+import { validateRecipeDraft } from '../utils/recipe-cost.utils';
 import type { ProductRecipe, RecipeIngredient, RecipeProductComponent, UpdateRecipeInput } from '../types/receta.types';
 import { isSupabaseConfigured, requireSupabaseConfigured } from '@/lib/config/env';
 import { createSharedRealtimeSubscription } from '@/lib/supabase/realtime-subscription';
@@ -79,11 +80,12 @@ export async function getRecetaByProductoId(productId: string): Promise<ProductR
 
 export async function updateProductoReceta(input: UpdateRecipeInput): Promise<ProductRecipe> {
   requireSupabaseConfigured('actualizar la composición del producto');
+  const issue=validateRecipeDraft(input.ingredients,input.components);if(issue)throw new Error(issue);
   const { error } = await getSupabaseBrowserClient().rpc('sync_product_recipe', {
     target_product_id: input.productId,
     ingredient_rows: input.ingredients.map((ingredient, index) => ({
       ingredientId: ingredient.ingredientId,
-      quantity: ingredient.quantity || null,
+      quantity: ingredient.quantity === 0 ? null : ingredient.quantity,
       unit: ingredient.unit,
       displayOrder: index,
     })),

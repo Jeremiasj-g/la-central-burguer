@@ -224,3 +224,6 @@
     transition: none;
   }
 }
+
+.lineCostValue,.baseCostField .baseCostValue { justify-content: flex-end; text-align: right; }
+.removeButton:disabled { opacity:.45; cursor:not-allowed; }

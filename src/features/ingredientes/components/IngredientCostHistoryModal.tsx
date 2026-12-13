@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, CalendarClock, History, Mi
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Ingredient } from '../types/ingrediente.types';
 import { getIngredientCostHistory, type IngredientCostHistory } from '../services/ingredient-cost-history.service';
+import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { Modal } from '@/shared/components/ui/Modal';
 import { formatCurrency, formatDateTime } from '@/shared/utils/format.utils';
 
@@ -36,6 +37,8 @@ function CostHistoryContent({ ingredient }: { ingredient: Ingredient }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [page,setPage]=useState(1);
+  const safePage=Math.min(page,Math.max(1,Math.ceil(events.length/10)));
 
   useEffect(() => {
     let active = true;
@@ -61,9 +64,9 @@ function CostHistoryContent({ ingredient }: { ingredient: Ingredient }) {
 
   if (loading) return (
     <div className="space-y-3 py-2" aria-label="Cargando historial">
-      <div className="h-24 animate-pulse rounded-[15px] bg-neutral-100" />
-      <div className="h-52 animate-pulse rounded-[15px] bg-neutral-100" />
-      <div className="h-20 animate-pulse rounded-[15px] bg-neutral-100" />
+      <div className="h-24 animate-pulse motion-reduce:animate-none rounded-[15px] bg-neutral-100" />
+      <div className="h-52 animate-pulse motion-reduce:animate-none rounded-[15px] bg-neutral-100" />
+      <div className="h-20 animate-pulse motion-reduce:animate-none rounded-[15px] bg-neutral-100" />
     </div>
   );
 
@@ -125,7 +128,7 @@ function CostHistoryContent({ ingredient }: { ingredient: Ingredient }) {
                 <XAxis dataKey="label" tick={{ fill: '#9b9ca3', fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={20}/>
                 <YAxis tick={{ fill: '#9b9ca3', fontSize: 10 }} tickLine={false} axisLine={false} width={65} tickFormatter={v => '$' + new Intl.NumberFormat('es-AR',{notation:'compact'}).format(Number(v))}/>
                 <Tooltip
-                  contentStyle={{ borderRadius: 12, border: '1px solid #e6e7e9', boxShadow: '0 7px 25px rgba(15,23,42,.08)', fontSize: 12 }}
+                  contentStyle={{ borderRadius: 12, border: '1px solid #e6e7e9', boxShadow: '0 4px 14px rgba(15,23,42,.06)', fontSize: 12 }}
                   formatter={value => [formatCurrency(Number(value)), 'Costo']}
                   labelFormatter={(_label, payload) => payload?.[0]?.payload?.fullDate ?? ''}
                 />
@@ -149,8 +152,8 @@ function CostHistoryContent({ ingredient }: { ingredient: Ingredient }) {
           <h3 className="text-[14px] font-semibold text-neutral-900">Movimientos de costo</h3>
         </div>
         {events.length ? (
-          <div className="max-h-[310px] overflow-y-auto rounded-[15px] border border-neutral-200/80 bg-white">
-            {events.map(event => {
+          <div className="overflow-hidden rounded-[15px] border border-neutral-200/80 bg-white">
+            {events.slice((safePage-1)*10,safePage*10).map(event => {
               const variation = formatChange(event);
               const baseline = event.change_type === 'baseline';
               const initial = event.change_type === 'initial';
@@ -173,7 +176,7 @@ function CostHistoryContent({ ingredient }: { ingredient: Ingredient }) {
                   </div>
                 </div>
               );
-            })}
+            })}<TablePagination page={safePage} pageSize={10} totalItems={events.length} onPageChange={setPage}/>
           </div>
         ) : (
           <div className="rounded-[14px] border border-dashed border-neutral-200 bg-[#fafafa] px-5 py-7 text-center">
@@ -194,7 +197,7 @@ export function IngredientCostHistoryModal({ ingredient, onClose }: Props) {
   return (
     <Modal open={Boolean(ingredient)} onClose={onClose} size="lg" theme="light"
       title={ingredient ? 'Historial de costos · ' + ingredient.name : 'Historial de costos'}
-      panelClassName="!rounded-[20px] !border-neutral-200/80 !bg-white">
+      panelClassName="!rounded-[20px] !border-neutral-200/80 !bg-white !shadow-[0_8px_24px_rgba(17,16,15,.12)]">
       {ingredient ? <CostHistoryContent key={ingredient.id} ingredient={ingredient}/> : null}
     </Modal>
   );
