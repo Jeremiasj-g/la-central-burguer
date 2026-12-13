@@ -24,11 +24,12 @@ import {
 
 const blank={id:'',name:'',email:'',phone:'',address:'',createdAt:'',orders:0};
 const control='!h-10 !w-full !rounded-[11px] !border-neutral-200 !bg-[#f7f7f9] !px-3 !text-[13px] !text-neutral-900 !shadow-none transition-colors duration-200 motion-reduce:transition-none placeholder:!text-neutral-400 focus:!bg-white focus:!border-central-orange';
-const field=(name:string,value:string,onChange:(value:string)=>void,placeholder:string,required=false)=>
+const field=(name:string,value:string,onChange:(value:string)=>void,placeholder:string,required=false,readOnly=false)=>
   <label className="block space-y-1.5 text-[11px] font-medium text-neutral-600">{name}
-   <Input value={value} required={required} maxLength={name==='Dirección de referencia'?240:name==='Nombre completo'?120:40}
+   <Input value={value} required={required} readOnly={readOnly} maxLength={name==='Dirección de referencia'?240:name==='Nombre completo'?120:40}
     placeholder={placeholder} onChange={e=>onChange(e.target.value)} className={control}/>
   </label>;
+type EditableCustomer=CustomerDirectoryEntry & {groupSize?:number};
 type View={search:string;activity:CustomerActivity;sort:{key:CustomerSortKey;descending:boolean};page:number};
 const initialView=():View=>({search:'',activity:'all',sort:{key:'createdAt',descending:true},page:1});
 export function CustomerAdminPage(){
@@ -44,8 +45,8 @@ export function CustomerAdminPage(){
  const waiting=loading||search!==view.search;
  const [busy,setBusy]=useState(false);
  const lock=useRef(false);
- const [editing,setEditing]=useState<CustomerDirectoryEntry|null>(null);
- const [original,setOriginal]=useState<CustomerDirectoryEntry|null>(null);
+ const [editing,setEditing]=useState<EditableCustomer|null>(null);
+ const [original,setOriginal]=useState<EditableCustomer|null>(null);
  const [creating,setCreating]=useState(false);
  const [password,setPassword]=useState('');
  const [deleting,setDeleting]=useState<CustomerDirectoryEntry|null>(null);
@@ -58,7 +59,7 @@ export function CustomerAdminPage(){
  const requestNavigation=useAdminUnsavedChanges(dirty||busy);
  const switchTab=(next:CustomerKind)=>{if(!lock.current&&next!==tab)requestNavigation(()=>{setEditing(null);setOriginal(null);setCreating(false);setPassword('');setFormError('');setTab(next);});};
  const sortBy=(key:string)=>setView({sort:{key:key as CustomerSortKey,descending:view.sort.key===key?!view.sort.descending:['createdAt','orders','amount','lastOrder'].includes(key)},page:1});
- function edit(row?:CustomerDirectoryEntry){
+ function edit(row?:EditableCustomer){
   if(lock.current)return;
   setFormError('');
   const value=row??{...blank};
@@ -106,10 +107,10 @@ export function CustomerAdminPage(){
     <colgroup>{[20,15,16,9,12,14,14].map((w,i)=><col key={i} style={{width:w+'%'}}/>)}</colgroup>
     <thead className="bg-neutral-50 text-[11px] text-neutral-600"><tr>{([['name','Cliente'],['phone','Teléfono'],['address','Dirección'],['orders','Pedidos'],['amount','Importe'],['lastOrder','Última compra']] as const).map(([key,label])=><ReportSortableHeader key={key} column={key} label={label} sort={view.sort} onSort={sortBy} align={key==='orders'||key==='amount'?'right':'left'}/>)}<th scope="col" className="px-4 py-3 text-right font-medium">Acciones</th></tr></thead>
     <tbody>{waiting?Array.from({length:10},(_,i)=><tr key={i} className="h-[66px] animate-pulse border-t border-neutral-100 motion-reduce:animate-none">{Array.from({length:7},(_,j)=><td key={j} className="px-4 py-3"><div className="h-3 rounded bg-neutral-100"/><div className="mt-2 h-3 w-2/3 rounded bg-neutral-100"/></td>)}</tr>):error?<tr><td colSpan={7} className="h-32 text-center text-neutral-500">Directorio no disponible.</td></tr>:!data?.rows.length?<tr><td colSpan={7} className="h-32 text-center text-neutral-500">{view.search||view.activity!=='all'?'No encontramos clientes con estos filtros.':'Todavía no hay clientes.'}</td></tr>:data.rows.map(row=><tr key={row.id} className="border-t border-neutral-100 transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-50/50">
-     <td className="px-4 py-3"><p className="break-words font-medium text-neutral-900">{row.name||'Sin nombre'}</p><p className="mt-1 truncate text-[11px] text-neutral-500" title={row.email??''}>{row.email||'Sin correo'}</p></td><td className="break-words px-4 py-3 text-neutral-600">{row.phone||'—'}</td><td className="truncate px-4 py-3 text-neutral-600" title={row.address??''}>{row.address||'—'}</td><td className="px-4 py-3 text-right tabular-nums">{row.orders}</td><td className="px-4 py-3 text-right tabular-nums">{formatCurrency(row.amount)}</td><td className="px-4 py-3 text-neutral-600">{row.lastOrder?formatDateTime(row.lastOrder):'—'}</td>
-     <td className="px-3 py-3"><div className="flex flex-wrap justify-end gap-1.5"><Button type="button" size="sm" variant="secondary" onClick={()=>{setProfile({customer:row,kind:tab});setProfileVersion(v=>v+1);setProfileOpen(true);}} className="!h-8 !px-2 !text-[11px] !shadow-none"><Eye size={14}/>Ficha</Button><Button type="button" size="sm" variant="secondary" onClick={()=>edit(row)} className="!h-8 !px-2 !text-[11px] !shadow-none">Editar</Button>{tab==='commercial'&&row.orders===0&&<Button type="button" size="sm" variant="danger" aria-label={'Eliminar '+row.name} title="Eliminar cliente sin historial" onClick={()=>setDeleting(row)} className="!h-8 !px-2 !shadow-none"><Trash2 size={14}/></Button>}</div></td></tr>)}</tbody>
+     <td className="px-4 py-3"><p className="break-words font-medium text-neutral-900">{row.name||'Sin nombre'}</p><p className="mt-1 truncate text-[11px] text-neutral-500" title={row.email??''}>{row.email||'Sin correo'}</p>{tab==='commercial'&&row.groupSize>1&&<p className="mt-1 text-[11px] text-neutral-500">{row.groupSize} registros agrupados</p>}</td><td className="break-words px-4 py-3 text-neutral-600">{row.phone||'—'}</td><td className="truncate px-4 py-3 text-neutral-600" title={row.address??''}>{row.address||'—'}</td><td className="px-4 py-3 text-right tabular-nums">{row.orders}</td><td className="px-4 py-3 text-right tabular-nums">{formatCurrency(row.amount)}</td><td className="px-4 py-3 text-neutral-600">{row.lastOrder?formatDateTime(row.lastOrder):'—'}</td>
+     <td className="px-3 py-3"><div className="flex flex-wrap justify-end gap-1.5"><Button type="button" size="sm" variant="secondary" onClick={()=>{setProfile({customer:row,kind:tab});setProfileVersion(v=>v+1);setProfileOpen(true);}} className="!h-8 !px-2 !text-[11px] !shadow-none"><Eye size={14}/>Ficha</Button><Button type="button" size="sm" variant="secondary" onClick={()=>edit(row)} className="!h-8 !px-2 !text-[11px] !shadow-none">Editar</Button>{tab==='commercial'&&row.orders===0&&row.groupSize===1&&<Button type="button" size="sm" variant="danger" aria-label={'Eliminar '+row.name} title="Eliminar cliente sin historial" onClick={()=>setDeleting(row)} className="!h-8 !px-2 !shadow-none"><Trash2 size={14}/></Button>}</div></td></tr>)}</tbody>
     </table></div><TablePagination page={data?.page??view.page} pageSize={10} totalItems={data?.total??0} onPageChange={v=>setView({page:v})}/></div>
-   <p className="text-[11px] leading-5 text-neutral-500">Importes de pedidos aceptados y posteriores, no cobros. Cuentas y clientes comerciales pueden representar a la misma persona, pero no se fusionan por teléfono ni se suman entre sí.</p>
+   <p className="text-[11px] leading-5 text-neutral-500">Importes de pedidos aceptados y posteriores, no cobros. Los clientes de pedidos se agrupan por teléfono normalizado de Corrientes. Las cuentas registradas siguen siendo independientes y no se vinculan por teléfono.</p>
   </section>
   {profile&&<CustomerCrmModal key={profile.kind+profile.customer.id+profileVersion} open={profileOpen} customer={profile.customer} kind={profile.kind} onClose={()=>setProfileOpen(false)}/>}
   <Modal open={editing!==null} onClose={close} theme="light" title={creating?'Crear cuenta de cliente':'Editar cliente'} size="sm" focusScrollMode="text-entry" panelClassName="!rounded-[20px] !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
@@ -126,7 +127,8 @@ export function CustomerAdminPage(){
     {creating&&<label className="block space-y-1.5 text-[11px] font-medium text-neutral-600">Contraseña inicial
       <PasswordInput variant="light" value={password} onChange={event=>setPassword(event.target.value)} placeholder="Mínimo 8 caracteres" minLength={8} autoComplete="new-password" required/>
     </label>}
-    {field('Teléfono',editing.phone,value=>setEditing({...editing,phone:value}),'Ej.: 3794123456',creating||tab==='commercial')}
+    {field('Teléfono',editing.phone,value=>setEditing({...editing,phone:value}),'Ej.: 3794123456',creating||tab==='commercial',!creating&&tab==='commercial'&&(editing.groupSize??1)>1)}
+    {!creating&&tab==='commercial'&&(editing.groupSize??1)>1&&<p className="text-[11px] leading-5 text-neutral-500">Este número reúne varios registros históricos. Para evitar separar compras por error, el teléfono no se puede cambiar desde esta ficha.</p>}
     {field('Dirección de referencia',editing.address??'',value=>setEditing({...editing,address:value}),'Calle, número y localidad')}
     {!creating&&editing.email&&<p className="text-[11px] leading-5 text-neutral-500">Correo asociado: {editing.email}. Los correos de cuentas registradas deben cambiarse mediante verificación de Supabase Auth.</p>}
     <p className="text-[11px] leading-5 text-neutral-500">{creating?'Se creará una cuenta para iniciar sesión con correo y contraseña. Los pedidos anteriores no se vinculan automáticamente por teléfono.':'La dirección de referencia no modifica los datos de entrega de pedidos anteriores.'}</p>

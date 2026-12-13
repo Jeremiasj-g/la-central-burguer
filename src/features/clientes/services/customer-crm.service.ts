@@ -7,7 +7,7 @@ export type CustomerSortKey='name'|'email'|'phone'|'address'|'orders'|'createdAt
 export type CrmOrderSort='date'|'code'|'total'|'status';
 export type CrmProductSort='name'|'units'|'amount'|'orders';
 export type CrmStatus='all'|'valid'|'cancelado'|'pendiente';
-export type CustomerCrmEntry=CustomerDirectoryEntry & {purchases:number;amount:number;lastOrder:string|null};
+export type CustomerCrmEntry=CustomerDirectoryEntry & {purchases:number;amount:number;lastOrder:string|null;groupSize:number};
 export interface DirectoryPage {rows:CustomerCrmEntry[];total:number;page:number;registered:number;commercial:number}
 export interface CrmOrder {id:string;code:string;createdAt:string;status:string;total:number;deliveryCost:number;deliveryMethod:string;source:string;payment:string;items:{id:string;name:string;quantity:number;price:number;total:number}[]}
 export interface CrmProduct {key:string;name:string;units:number;amount:number;orders:number}
