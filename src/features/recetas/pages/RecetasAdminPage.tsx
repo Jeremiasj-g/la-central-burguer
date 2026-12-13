@@ -6,6 +6,7 @@ import {
   BadgeDollarSign,
   Beef,
   CheckCircle2,
+  History,
   Plus,
   Save,
   Search,
@@ -32,6 +33,7 @@ import { useRecetas } from '../hooks/useRecetas';
 import { updateProductoReceta, recoverMissingProductCosts } from '../services/recetas.service';
 import type { RecipeIngredient, RecipeProductComponent } from '../types/receta.types';
 import { buildProductRecipeCosts, draftRecipeCost, wouldCreateRecipeCycle,ingredientLineCost,compatibleUnits,convertRecipeQuantity,validRecipeQuantity,validateRecipeDraft,recipeFingerprint,normalizeRecipeSearch } from '../utils/recipe-cost.utils';
+import { RecipeHistoryModal } from '../components/RecipeHistoryModal';
 import { RentabilidadOverview } from '../components/RentabilidadOverview';
 import styles from './RecetasAdminPage.module.css';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
@@ -67,6 +69,7 @@ export function RecetasAdminPage() {
   const [componentToAdd, setComponentToAdd] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmRecovery, setConfirmRecovery] = useState(false);
+  const [historyProduct, setHistoryProduct] = useState<{ id: string; name: string } | null>(null);
   const [recovering, setRecovering] = useState(false);
   const busyRef=useRef(false);
   const [baseline,setBaseline]=useState({id:'',fingerprint:recipeFingerprint([],[])});
@@ -434,6 +437,12 @@ export function RecetasAdminPage() {
                   </div>
                 </div>
                 <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                  <Button type="button" variant="secondary" disabled={busy || !ready || hasRecipeChanges}
+                    title={hasRecipeChanges ? 'Guardá o descartá los cambios antes de consultar el historial' : 'Consultar versiones de la receta'}
+                    onClick={() => setHistoryProduct({ id: selectedProduct.id, name: selectedProduct.name })}
+                    className="!h-10 !w-full !rounded-[11px] !border-neutral-200 !px-3 !text-[12px] !font-medium !shadow-none sm:!w-auto">
+                    <History size={15} strokeWidth={1.8} /> Historial
+                  </Button>
                   {selectedProduct.isPromotion && currentComplete && !hasRecipeChanges ? (
                     <Button type="button" variant="secondary" onClick={() => setConfirmRecovery(true)}
                       disabled={busy||!ready}
@@ -694,6 +703,13 @@ export function RecetasAdminPage() {
         </div>
       )}
       </div>
+      <RecipeHistoryModal product={historyProduct} onClose={() => setHistoryProduct(null)}
+        onRestored={async () => {
+          setHistoryProduct(null);
+          toast.success('Versión de receta restaurada.');
+          try { await Promise.all([refreshRecipes(), refreshProducts()]); }
+          catch { toast.warning('La receta se restauró. Actualizá la página para ver los cambios.'); }
+        }} />
       <ConfirmDialog
         open={confirmRecovery}
         title="Completar costos históricos"

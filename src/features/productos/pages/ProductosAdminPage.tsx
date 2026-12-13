@@ -7,8 +7,10 @@ import { normalizeProductText,sortProducts,PRODUCT_PAGE_SIZE,type ProductSort,ty
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import { isProductImagePlaceholder } from '../utils/productImage.utils';
 import { getProductoById } from '../services/productos.service';
-import { CheckCircle2, Eye, Package, Plus, RefreshCw, Search, Star, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, History, Package, Plus, RefreshCw, Search, Star, XCircle } from 'lucide-react';
 import type { Product } from '../types/producto.types';
+import { ProductPriceHistory } from '../components/ProductPriceHistory';
+import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { ProductoForm } from '../components/ProductoForm';
 import { ProductoTable } from '../components/ProductoTable';
 import { ProductoTableSkeleton } from '../components/ProductoTableSkeleton';
@@ -55,6 +57,12 @@ type PendingAction = {
 
 export function ProductosAdminPage() {
   const [search, setSearch] = useState('');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'history'>('catalog');
+  const [historyProduct, setHistoryProduct] = useState('all');
+  function openHistory(productId = 'all') {
+    setHistoryProduct(productId);
+    setActiveTab('history');
+  }
   const [page,setPage]=useState(1);
   const [sort,setSort]=useState<ProductSort>({key:'name',descending:false});
   const [dirty,setDirty]=useState(false);
@@ -189,7 +197,7 @@ export function ProductosAdminPage() {
           <h1 className="text-[28px] font-semibold leading-tight tracking-[-.045em] text-neutral-950 sm:text-[34px]">Gestión de productos</h1>
           
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {activeTab==='catalog' && <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void refresh()}
@@ -207,9 +215,24 @@ export function ProductosAdminPage() {
           >
             <Plus size={16} strokeWidth={1.9} /> Nuevo producto
           </Button>
-        </div>
+        </div>}
       </div>
 
+      <div className={adminTabListClass+' mb-5'} role="tablist" aria-label="Gestión de productos"
+        onKeyDown={event=>{
+          if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+          event.preventDefault();
+          const next=event.key==='Home'?'catalog':event.key==='End'?'history':activeTab==='catalog'?'history':'catalog';
+          setActiveTab(next);
+          document.getElementById('product-tab-'+next)?.focus();
+        }}>
+        <button type="button" role="tab" id="product-tab-catalog" aria-selected={activeTab==='catalog'} aria-controls="product-catalog-panel" tabIndex={activeTab==='catalog'?0:-1} className={adminTabClass(activeTab==='catalog')} onClick={()=>setActiveTab('catalog')}>Productos</button>
+        <button type="button" role="tab" id="product-tab-history" aria-selected={activeTab==='history'} aria-controls="product-history-panel" tabIndex={activeTab==='history'?0:-1} className={adminTabClass(activeTab==='history')} onClick={()=>setActiveTab('history')}><History size={15}/> Historial de precios</button>
+      </div>
+      <div id="product-history-panel" role="tabpanel" aria-labelledby="product-tab-history" hidden={activeTab!=='history'}>
+        {activeTab==='history' && <ProductPriceHistory key={historyProduct} products={productos} initialProductId={historyProduct}/>}
+      </div>
+      <div id="product-catalog-panel" role="tabpanel" aria-labelledby="product-tab-catalog" hidden={activeTab!=='catalog'}>
       <section aria-label="Resumen del catálogo" className="relative mb-5 flex min-w-0 flex-col overflow-hidden rounded-[23px] bg-[#191b20] p-5 text-white shadow-[0_2px_8px_rgba(17,16,15,.07)] sm:p-6 xl:flex-row xl:items-end xl:justify-between">
         <span className="pointer-events-none absolute -right-14 -top-16 h-56 w-56 rounded-full bg-central-orange/10 blur-[60px]" aria-hidden="true" />
         <div className="relative min-w-0">
@@ -328,12 +351,14 @@ export function ProductosAdminPage() {
         categories={categorias}
         ingredients={ingredientes}
         onEdit={openEditProduct}
+        onHistory={product=>openHistory(product.id)}
         onDelete={(id) => requestAction({ title: 'Eliminar producto', description: '¿Seguro que querés eliminar este producto? Esta acción quita el producto del catálogo.', confirmLabel: 'Eliminar', tone: 'danger', run: () => mutations.remove(id) })}
         onToggleActive={(id) => requestAction({ title: 'Cambiar estado del producto', description: '¿Seguro que querés activar o desactivar este producto?', confirmLabel: 'Confirmar cambio', run: () => mutations.toggleActive(id) })}
         onToggleAvailable={(id) => requestAction({ title: 'Cambiar disponibilidad', description: '¿Seguro que querés cambiar la disponibilidad de este producto en el menú?', confirmLabel: 'Confirmar cambio', run: () => mutations.toggleAvailable(id) })}
         onToggleFeatured={(id) => requestAction({ title: 'Cambiar destacado', description: '¿Seguro que querés modificar si este producto aparece como recomendado?', confirmLabel: 'Confirmar cambio', run: () => mutations.toggleFeatured(id) })}
       /><TablePagination page={safePage} pageSize={PRODUCT_PAGE_SIZE} totalItems={sorted.length} onPageChange={setPage}/></div>}
 
+      </div>
       <Modal
         open={modalOpen}
         onClose={closeProductForm}
