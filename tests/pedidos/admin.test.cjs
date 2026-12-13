@@ -23,3 +23,12 @@ test('cancelación verifica versión y evita éxito falso',async()=>{
  await assert.rejects(service({from:()=>q}).cancelPedido('a','version'),/cambió o ya fue cancelado/);
  assert.deepEqual(calls,[['update',{status:'cancelado'}],['eq','id','a'],['neq','status','cancelado'],['eq','updated_at','version'],['select','id']]);
 });
+
+const {mapOrderRow}=loadSource('src/features/pedidos/mappers/pedido.mapper.ts');
+test('conserva la preferencia de pago mixto sin inferirla del medio de pago legado',()=>{
+ const row={id:'a',payment_method:'efectivo',subtotal:10000,total:10000,delivery_cost:0};
+ assert.equal(mapOrderRow({...row,payment_preference:'combinado'}).paymentPreference,'combinado');
+ assert.equal(mapOrderRow({...row,payment_preference:'combinado'}).paymentMethod,'efectivo');
+ for(const preference of ['efectivo','transferencia','pedidosya'])assert.equal(mapOrderRow({...row,payment_preference:preference}).paymentPreference,preference);
+ for(const preference of [null,undefined,'invalid'])assert.equal(mapOrderRow({...row,payment_preference:preference}).paymentPreference,undefined);
+});

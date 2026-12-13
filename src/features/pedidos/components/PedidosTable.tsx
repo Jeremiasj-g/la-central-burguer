@@ -17,6 +17,10 @@ type PedidosTableProps = {
   businessTimeZone?: string;
 };
 
+function MixedPaymentLabel(){
+  return <span className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-800"><Wallet size={13} strokeWidth={1.8} aria-hidden="true"/>Pago mixto</span>;
+}
+
 function OrderStatus({ order }: { order: Order }) {
   const cancelled = order.status === 'cancelado';
   const complete=order.status==='entregado';
@@ -98,7 +102,7 @@ function OrderCard({ order, onCancelOrder, onEditOrder, onPaymentOrder, business
   const delivery = order.deliveryMethod === 'delivery';
 
   return (
-    <article className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-neutral-200/75 bg-white p-4  transition-colors duration-200 motion-reduce:transition-none hover:border-neutral-300 ">
+    <article className={`flex min-w-0 flex-col overflow-hidden rounded-[18px] border p-4 transition-colors duration-200 motion-reduce:transition-none ${order.paymentPreference==='combinado'?'border-amber-200/70 bg-[#fffbf4] hover:border-amber-300/70':'border-neutral-200/75 bg-white hover:border-neutral-300'}`}>
       <div className="flex min-w-0 items-start justify-between gap-3 border-b border-neutral-100 pb-3">
         <div className="min-w-0">
           <p className="truncate font-mono text-[12px] font-semibold tracking-[-.025em] text-central-ember" title={order.orderCode}>
@@ -108,6 +112,7 @@ function OrderCard({ order, onCancelOrder, onEditOrder, onPaymentOrder, business
             <CalendarDays size={13} strokeWidth={1.8} />
             {formatDateTime(order.createdAt)}
           </p>
+          {order.paymentPreference==='combinado'&&<MixedPaymentLabel/>}
         </div>
         <OrderStatus order={order} />
       </div>
@@ -203,11 +208,12 @@ export function PedidosTable({ orders,sort,onSort,onCancelOrder, onEditOrder, on
               const delivery = order.deliveryMethod === 'delivery';
 
               return (
-                <tr key={order.id} className="transition-colors duration-200 motion-reduce:transition-none hover:bg-[#fafafa]">
+                <tr key={order.id} className={`transition-colors duration-200 motion-reduce:transition-none ${order.paymentPreference==='combinado'?'bg-[#fffbf4] hover:bg-[#fff6e7]':'hover:bg-[#fafafa]'}`}>
                   <td className="px-4 py-3.5 align-top">
                     <p className="truncate font-mono text-[12px] font-semibold tracking-[-.025em] text-central-ember" title={order.orderCode}>
                       {order.orderCode}
                     </p>
+                    {order.paymentPreference==='combinado'&&<MixedPaymentLabel/>}
                     <p className="mt-1 truncate text-[11px] text-neutral-500" title={delivery ? order.address : 'Retiro en local'}>
                       {delivery ? order.address : 'Retiro en local'}
                     </p>
