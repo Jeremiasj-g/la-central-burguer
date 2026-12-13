@@ -70,3 +70,7 @@ export interface OrderFilters {
   search?: string;
   status?: 'all' | OrderStatus;
 }
+
+export type OrderSortKey='code'|'customer'|'status'|'date'|'total';
+export type OrderListFilters=OrderFilters & {delivery?:'all'|'delivery'|'retiro_local';sort?:OrderSortKey;descending?:boolean;page?:number};
+export interface OrderListPage {rows:Order[];total:number;accepted:number;cancelled:number;page:number}

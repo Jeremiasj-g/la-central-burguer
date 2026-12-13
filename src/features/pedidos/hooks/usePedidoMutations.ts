@@ -1,15 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef,useState } from 'react';
 import { toast } from 'react-toastify';
 import type { OrderStatus } from '../types/pedido.types';
 import { cancelPedido, updatePedidoStatus } from '../services/pedidos.service';
 
 export function usePedidoMutations(onSuccess?: () => void) {
   const [isSaving, setIsSaving] = useState(false);
+  const pending=useRef(false);
 
   async function run<T>(action: () => Promise<T>, successMessage: string) {
-    setIsSaving(true);
+    if(pending.current)return;
+    pending.current=true;setIsSaving(true);
     try {
       const result = await action();
       onSuccess?.();
@@ -20,13 +22,13 @@ export function usePedidoMutations(onSuccess?: () => void) {
       toast.error(message);
       throw err;
     } finally {
-      setIsSaving(false);
+      pending.current=false;setIsSaving(false);
     }
   }
 
   return {
     isSaving,
     updateStatus: (id: string, status: OrderStatus) => run(() => updatePedidoStatus(id, status), 'Pedido actualizado correctamente.'),
-    cancel: (id: string) => run(() => cancelPedido(id), 'Pedido cancelado correctamente.'),
+    cancel: (id: string,expectedUpdatedAt?:string) => run(() => cancelPedido(id,expectedUpdatedAt), 'Pedido cancelado correctamente.'),
   };
 }

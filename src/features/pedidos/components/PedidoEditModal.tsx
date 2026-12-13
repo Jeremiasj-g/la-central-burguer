@@ -1,8 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo,useRef, useState } from 'react';
 import { Minus, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
+import { normalizeCampaignText } from '@/features/promociones/utils/descuentos.utils';
+import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { Modal } from '@/shared/components/ui/Modal';
 import { Input } from '@/shared/components/ui/Input';
 import { Button } from '@/shared/components/ui/Button';
@@ -46,15 +49,17 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
   const [lines, setLines] = useState<EditLine[]>(() => initialLines(order));
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const lock=useRef(false);
+  const [confirmSave,setConfirmSave]=useState(false);
   const { productos, isLoading: loadingProducts, error: productsError } = useProductos({ active: 'active', available: 'available' });
   const { campaigns, loading: loadingCampaigns, error: campaignsError } = useCategoryDiscounts();
   const { config } = useBusinessConfig();
   const today = businessDate(new Date(), config?.timezone);
 
   const productsById = useMemo(() => new Map(productos.map(product => [product.id, product])), [productos]);
-  const normalizedSearch = search.trim().toLocaleLowerCase('es');
+  const normalizedSearch = normalizeCampaignText(search);
   const availableProducts = productos
-    .filter(product => !normalizedSearch || product.name.toLocaleLowerCase('es').includes(normalizedSearch))
+    .filter(product => !normalizedSearch || normalizeCampaignText(product.name).includes(normalizedSearch))
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
 
   function currentUnitPrice(line: EditLine) {
@@ -69,7 +74,10 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
   const delta = total - order.total;
   const dirty = JSON.stringify(lines.map(line => [line.itemId, line.productId, line.quantity, line.note])) !==
     JSON.stringify(initialLines(order).map(line => [line.itemId, line.productId, line.quantity, line.note]));
-  const canSave = dirty && lines.length > 0 && !saving && !loadingProducts && !loadingCampaigns && !productsError && !campaignsError;
+  const requestNavigation=useAdminUnsavedChanges(dirty||saving);
+  function close(){if(!lock.current&&!confirmSave)requestNavigation(onClose);}
+  const valid=lines.length>=1&&lines.length<=50&&lines.every(l=>Number.isInteger(l.quantity)&&l.quantity>=1&&l.quantity<=99&&l.note.trim().length<=500&&(l.itemId||productsById.has(l.productId)));
+  const canSave = dirty && valid && !saving && !loadingProducts && !loadingCampaigns && !productsError && !campaignsError;
 
   function updateLine(key: string, values: Partial<EditLine>) {
     setLines(current => current.map(line => line.key === key ? { ...line, ...values } : line));
@@ -77,7 +85,7 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
 
   function addProduct(productId: string) {
     const product = productsById.get(productId);
-    if (!product) return;
+    if (!product||lock.current||confirmSave||lines.length>=50) return;
     setLines(current => [...current, {
       key: crypto.randomUUID(),
       productId: product.id,
@@ -89,8 +97,8 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
   }
 
   async function save() {
-    if (!canSave) return;
-    setSaving(true);
+    if (!canSave||lock.current) return;
+    lock.current=true;setSaving(true);
     try {
       const result = await editPedidoItems(order.id, order.updatedAt, lines.map(line =>
         line.itemId
@@ -100,20 +108,22 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
       toast.success(`Pedido actualizado. Nuevo total: ${formatCurrency(result.newTotal)}`);
       onSaved();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo editar el pedido.');
+      setConfirmSave(false);toast.error(error instanceof Error ? error.message : 'No se pudo editar el pedido.');
     } finally {
-      setSaving(false);
+      lock.current=false;setSaving(false);
     }
   }
 
   return (
+    <>
     <Modal
       open
-      onClose={() => { if (!saving) onClose(); }}
+      onClose={close}
+      focusScrollMode="text-entry"
       title={`Editar pedido ${order.orderCode}`}
       size="lg"
       theme="light"
-      panelClassName="!rounded-[20px]"
+      panelClassName="!rounded-[20px] !shadow-[0_8px_24px_rgba(17,16,15,.12)]"
       titleClassName="!text-[17px] !font-semibold !tracking-[-.03em]"
       footerClassName="border-t border-neutral-100 bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 sm:px-5 sm:pb-4"
       footer={(
@@ -130,17 +140,17 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-            <Button type="button" variant="secondary" onClick={onClose} disabled={saving}
+            <Button type="button" variant="secondary" onClick={close} disabled={saving}
               className="!h-11 !rounded-[11px] !text-[12px]">Cancelar</Button>
-            <Button type="button" onClick={() => void save()} disabled={!canSave}
-              className="!h-11 !rounded-[11px] !bg-[#191b20] !px-4 !text-[12px] !font-medium !text-white disabled:!opacity-50">
+            <Button type="button" onClick={()=>setConfirmSave(true)} disabled={!canSave||confirmSave}
+              className="!h-11 !rounded-[11px] !px-4 !text-[12px] !font-medium disabled:!opacity-50">
               {saving ? 'Guardando...' : 'Guardar cambios'}
             </Button>
           </div>
         </div>
       )}
     >
-      <div className="space-y-5">
+      <fieldset disabled={saving||confirmSave} className="min-w-0 space-y-5">
         <p className="text-[12px] leading-5 text-neutral-500">
           Podés cambiar cantidades, aclaraciones y agregar o quitar productos. El pedido conservará su código, los precios originales de los ítems existentes y el importe de envío.
         </p>
@@ -178,7 +188,7 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
                   </div>
                   <button type="button" disabled={lines.length <= 1}
                     onClick={() => setLines(current => current.filter(item => item.key !== line.key))}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-medium text-red-600 transition-colors duration-200 hover:bg-red-50 disabled:opacity-30">
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-medium text-red-600 transition-colors duration-200 motion-reduce:transition-none hover:bg-red-50 disabled:opacity-30">
                     <Trash2 size={15}/> Quitar
                   </button>
                 </div>
@@ -207,7 +217,7 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
               placeholder="Buscar en el menú" className={`!pl-10 ${field}`} />
           </label>
           {loadingProducts || loadingCampaigns ? (
-            <p role="status" className="py-5 text-center text-[12px] text-neutral-500">Cargando catálogo y ofertas...</p>
+            <div role="status" aria-label="Cargando catálogo y ofertas" className="h-[240px] animate-pulse motion-reduce:animate-none">{Array.from({length:4},(_,i)=><div key={i} className="flex h-14 items-center justify-between border-b border-neutral-100"><div className="h-4 w-1/2 rounded bg-neutral-100"/><div className="h-9 w-20 rounded bg-neutral-100"/></div>)}</div>
           ) : productsError || campaignsError ? (
             <p role="alert" className="py-3 text-[12px] text-red-600">
               No se pudo cargar el menú actualizado. Cerrá y volvé a abrir la edición.
@@ -224,8 +234,8 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
                       <p className="break-words text-[12px] font-medium text-neutral-900">{product.name}</p>
                       <p className="text-[11px] text-neutral-500">{formatCurrency(price)}</p>
                     </div>
-                    <button type="button" onClick={() => addProduct(product.id)}
-                      className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[10px] bg-[#f4f4f5] px-3 text-[12px] font-medium text-neutral-800 transition-colors duration-200 hover:bg-neutral-200">
+                    <button type="button" disabled={lines.length>=50||saving} onClick={()=>addProduct(product.id)}
+                      className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[10px] bg-[#f4f4f5] px-3 text-[12px] font-medium text-neutral-800 transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-200">
                       <Plus size={15}/> Agregar
                     </button>
                   </div>
@@ -234,10 +244,13 @@ export function PedidoEditModal({ order, onClose, onSaved }: {
             </div>
           )}
         </section>
+        {!valid&&<p role="alert" className="text-xs text-amber-800">Revisá las cantidades y los productos disponibles. Máximo 50 renglones de 1 a 99 unidades.</p>}
         <p className="border-t border-neutral-100 pt-3 text-[11px] leading-5 text-neutral-500">
           Al guardar se actualizará el total del pedido y quedará registrado el cambio. <strong className="font-medium text-neutral-700">Avisale al cliente</strong> cualquier diferencia de cobro; el sistema no envía ni cobra automáticamente el ajuste.
         </p>
-      </div>
+      </fieldset>
     </Modal>
+    <ConfirmDialog open={confirmSave} theme="light" title="Guardar cambios del pedido" description={`Total estimado: ${formatCurrency(total)}. Los precios de los renglones existentes se conservan; los nuevos se validan al guardar. Si hay diferencia, coordiná el cobro con el cliente.`} confirmLabel="Guardar cambios" isLoading={saving} onCancel={()=>{if(!lock.current)setConfirmSave(false);}} onConfirm={()=>void save()}/>
+    </>
   );
 }
