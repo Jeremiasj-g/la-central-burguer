@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback,useEffect, useRef, useState } from 'react';
 import { Gift, Heart, Home, LayoutDashboard, LogOut, MapPin, Menu, Package, Save, Settings2, UserRound, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
@@ -12,9 +12,10 @@ import { useAnimatedPresence } from '@/shared/hooks/useAnimatedPresence';
 import { useCustomerAuth } from '../components/CustomerAuthProvider';
 import { CustomerGoogleAvatar } from '../components/CustomerGoogleAvatar';
 import { CustomerOnboarding } from '../components/CustomerOnboarding';
+import { CustomerHistoryRecovery } from '../components/CustomerHistoryRecovery';
 import { CustomerDashboard } from '../components/CustomerDashboard';
 import {
-  claimPendingCustomerOrder, getCustomerAccount, getMyCustomerOrders,
+  claimPendingCustomerOrder, currentCustomerUser, getCustomerAccount, getMyCustomerOrders,
   isCustomerAccountComplete, saveCustomerAccount, signOutCustomer,
   type CustomerAccount, type CustomerOrderSummary,
 } from '../services/customer-account.service';
@@ -56,6 +57,11 @@ export function CustomerAccountPage(){
   const logoutFallbackRef=useRef<number|null>(null);
   const displayUser=user ?? (signingOut ? logoutUser : null);
   const userId=user?.id;
+  const reloadOrders=useCallback(async()=>{
+    if(!userId||(await currentCustomerUser())?.id!==userId)return;
+    const history=await getMyCustomerOrders();
+    if((await currentCustomerUser())?.id===userId)setOrders(history);
+  },[userId]);
   const profileMatchesSession=Boolean(userId && account?.id===userId);
   const onboardingRequired=Boolean(account && !isCustomerAccountComplete(account));
   const dirty=Boolean(account && draft &&
@@ -304,8 +310,9 @@ export function CustomerAccountPage(){
               </section>
             </div>}
             {renderedSection==='orders'&&<div className="max-w-[900px]">
+              {userId&&profileMatchesSession&&<CustomerHistoryRecovery key={userId+':'+account.phone} phone={account.phone} dark={dark} onRecovered={reloadOrders}/>}
               {!orders.length?<div className={`border-t py-12 text-[13px] ${border} ${muted}`}>
-                Todavía no hay pedidos vinculados a esta cuenta. Las compras como invitado no se asocian automáticamente por teléfono.
+                Todavía no hay pedidos vinculados a esta cuenta. Podés solicitar la recuperación de compras anteriores arriba.
               </div>:orders.map(order=><article key={order.id} className={`border-b py-5 ${border}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div><h2 className="text-[14px] font-semibold">Pedido {order.code}</h2>

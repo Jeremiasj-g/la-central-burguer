@@ -240,6 +240,12 @@ export interface Database {
       admin_counter_sales_page: { Args: {p_search?:string;p_status?:string;p_payment?:string;p_mode?:string;p_sort?:string;p_desc?:boolean;p_page?:number};Returns:Json };
       admin_orders_page: { Args: { p_search?: string; p_status?: string; p_delivery?: string; p_sort?: string; p_desc?: boolean; p_page?: number }; Returns: Json };
       admin_save_pedidosya_sale: { Args: { payload: Json }; Returns: Json };
+      my_customer_history_request: {Args:Record<PropertyKey,never>;Returns:Json};
+      request_customer_history: {Args:Record<PropertyKey,never>;Returns:Json};
+      cancel_customer_history_request: {Args:{p_id:string};Returns:boolean};
+      verify_customer_history_code: {Args:{p_id:string;p_code:string};Returns:Json};
+      admin_customer_history_requests: {Args:{p_status?:string;p_search?:string;p_page?:number};Returns:Json};
+      admin_customer_history_action: {Args:{p_id:string;p_action:string;p_note?:string};Returns:Json};
       my_customer_account: {Args: Record<PropertyKey, never>; Returns: Json};
       save_my_customer_account: {Args:{new_name:string;new_phone:string;new_address:string};Returns:undefined};
       my_customer_orders: {Args:Record<PropertyKey, never>;Returns:Json};
