@@ -213,3 +213,12 @@ Estas reglas aplican a **toda interfaz nueva y toda interfaz existente que se mo
 - Para formularios, probar **editar → intentar salir → seguir editando / salir sin guardar → guardar**, incluido el regreso a pestañas. Probar campos vacíos, coma/punto decimal y validaciones.
 - Ejecutar las verificaciones disponibles del proyecto (`npm run typecheck`, `npm run lint`, `npm run build` cuando correspondan) y **no declarar pruebas que no se realizaron**.
 - Mantener los cambios acotados, validar antes de integrar a `main` y declarar si algo todavía requiere prueba manual.
+
+## AI Engineering — Central Assistant
+
+Referencias: https://ai-sdk.dev/docs ; https://github.com/vercel/ai ; https://www.assistant-ui.com/docs ; https://www.prompt-kit.com/ ; https://www.anthropic.com/engineering/building-effective-agents ; https://www.anthropic.com/research/writing-tools-for-agents ; https://genai.owasp.org/ ; https://github.com/promptfoo/promptfoo .
+
+- Mantener proveedor intercambiable, herramientas tipadas y flujos controlados. Nunca ejecutar SQL libre ni exponer claves al cliente/modelo.
+- Autorizar cada herramienta en servidor con sesión y RLS; reutilizar cálculos deterministas de negocio y presentar fuentes, fechas y fórmulas verificables.
+- Tratar prompts y contenido recuperado como no confiables. No enviar datos personales ni comerciales confidenciales al nivel gratuito; usar exclusivamente datos sintéticos durante el prototipo.
+- Limitar tamaño de entrada, salida, tiempo, concurrencia y consumo; no confundir errores con resultados exitosos. Mantener pruebas de exactitud, permisos y regresiones. No habilitar producción sin límites distribuidos y revisión de privacidad.
