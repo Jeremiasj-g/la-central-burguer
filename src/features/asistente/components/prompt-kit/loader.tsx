@@ -40,7 +40,7 @@ export function CircularLoader({
   return (
     <div
       className={cn(
-        "border-primary animate-spin rounded-full border-2 border-t-transparent",
+        "border-neutral-400 animate-spin rounded-full border-2 border-t-transparent",
         sizeClasses[size],
         className
       )}
@@ -75,7 +75,7 @@ export function ClassicLoader({
         {[...Array(12)].map((_, i) => (
           <div
             key={i}
-            className="bg-primary absolute animate-[spinner-fade_1.2s_linear_infinite] rounded-full"
+            className="bg-neutral-400 absolute animate-[spinner-fade_1.2s_linear_infinite] rounded-full"
             style={{
               top: "0",
               left: "50%",
@@ -111,7 +111,7 @@ export function PulseLoader({
 
   return (
     <div className={cn("relative", sizeClasses[size], className)}>
-      <div className="border-primary absolute inset-0 animate-[thin-pulse_1.5s_ease-in-out_infinite] rounded-full border-2" />
+      <div className="border-neutral-400 absolute inset-0 animate-[thin-pulse_1.5s_ease-in-out_infinite] rounded-full border-2" />
       <span className="sr-only">Loading</span>
     </div>
   )
@@ -133,7 +133,7 @@ export function PulseDotLoader({
   return (
     <div
       className={cn(
-        "bg-primary animate-[pulse-dot_1.2s_ease-in-out_infinite] rounded-full",
+        "bg-neutral-400 animate-[pulse-dot_1.2s_ease-in-out_infinite] rounded-full",
         sizeClasses[size],
         className
       )}
@@ -174,7 +174,7 @@ export function DotsLoader({
         <div
           key={i}
           className={cn(
-            "bg-primary animate-[bounce-dots_1.4s_ease-in-out_infinite] rounded-full",
+            "bg-neutral-400 animate-[bounce-dots_1.4s_ease-in-out_infinite] rounded-full",
             dotSizes[size]
           )}
           style={{
@@ -218,7 +218,7 @@ export function TypingLoader({
         <div
           key={i}
           className={cn(
-            "bg-primary animate-[typing_1s_infinite] rounded-full",
+            "bg-neutral-400 animate-[typing_1s_infinite] rounded-full",
             dotSizes[size]
           )}
           style={{
@@ -268,7 +268,7 @@ export function WaveLoader({
         <div
           key={i}
           className={cn(
-            "bg-primary animate-[wave_1s_ease-in-out_infinite] rounded-full",
+            "bg-neutral-400 animate-[wave_1s_ease-in-out_infinite] rounded-full",
             barWidths[size]
           )}
           style={{
@@ -307,7 +307,7 @@ export function BarsLoader({
         <div
           key={i}
           className={cn(
-            "bg-primary h-full animate-[wave-bars_1.2s_ease-in-out_infinite]",
+            "bg-neutral-400 h-full animate-[wave-bars_1.2s_ease-in-out_infinite]",
             barWidths[size]
           )}
           style={{
@@ -353,12 +353,12 @@ export function TerminalLoader({
         className
       )}
     >
-      <span className={cn("text-primary font-mono", textSizes[size])}>
+      <span className={cn("text-neutral-600 font-mono", textSizes[size])}>
         {">"}
       </span>
       <div
         className={cn(
-          "bg-primary animate-[blink_1s_step-end_infinite]",
+          "bg-neutral-400 animate-[blink_1s_step-end_infinite]",
           cursorSizes[size]
         )}
       />
@@ -444,17 +444,17 @@ export function TextDotsLoader({
     <div
       className={cn("inline-flex items-center", className)}
     >
-      <span className={cn("text-primary font-medium", textSizes[size])}>
+      <span className={cn("text-neutral-600 font-medium", textSizes[size])}>
         {text}
       </span>
       <span className="inline-flex">
-        <span className="text-primary animate-[loading-dots_1.4s_infinite_0.2s]">
+        <span className="text-neutral-600 animate-[loading-dots_1.4s_infinite_0.2s]">
           .
         </span>
-        <span className="text-primary animate-[loading-dots_1.4s_infinite_0.4s]">
+        <span className="text-neutral-600 animate-[loading-dots_1.4s_infinite_0.4s]">
           .
         </span>
-        <span className="text-primary animate-[loading-dots_1.4s_infinite_0.6s]">
+        <span className="text-neutral-600 animate-[loading-dots_1.4s_infinite_0.6s]">
           .
         </span>
       </span>
