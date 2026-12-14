@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import { streamText, type ModelMessage, APICallError } from 'ai';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { env } from '@/lib/config/env';
 
 export const runtime = 'nodejs';
@@ -30,12 +32,60 @@ export async function POST(request:Request) {
   if(now-(lastRequest.get(user.id)||0)<10000)return failure('Esperá unos segundos antes de otra consulta.',429);
   lastRequest.set(user.id,now);
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(45000)]);
+  const messages: ModelMessage[] = [];
+  for (const turn of parsed.data.history) {
+    messages.push({role:'user',content:turn.question},{role:'assistant',content:turn.answer});
+  }
+  messages.push({role:'user',content:parsed.data.question});
   try {
-    const upstream=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{
-      method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal,
-      body:JSON.stringify({systemInstruction:{parts:[{text:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. No incluyas HTML ni imágenes externas.'}]},contents:[...parsed.data.history.flatMap(turn=>[{role:'user',parts:[{text:turn.question}]},{role:'model',parts:[{text:turn.answer}]}]),{role:'user',parts:[{text:parsed.data.question}]}],generationConfig:{maxOutputTokens:2048}})
+    const google = createGoogleGenerativeAI({apiKey:key});
+    const result = streamText({
+      model:google(model),
+      system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. No incluyas HTML ni imágenes externas.',
+      messages,
+      maxOutputTokens:2048,
+      maxRetries:0,
+      abortSignal:signal,
+      onError:()=>{},
     });
-    if(!upstream.ok||!upstream.body)return failure(upstream.status===429?'Cuota de Gemini agotada o límite alcanzado.':upstream.status===403||upstream.status===401?'Gemini rechazó la clave o el acceso al modelo.':upstream.status===404?'Modelo de Gemini no disponible.':'No se pudo consultar Gemini.',upstream.status===429?429:502);
-    return new Response(upstream.body,{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'}});
+    const encoder=new TextEncoder();
+    const iterator=result.fullStream[Symbol.asyncIterator]();
+    const encode=(data:unknown)=>encoder.encode('data: '+JSON.stringify(data)+'\n\n');
+    const stream=new ReadableStream<Uint8Array>({
+      async pull(controller){
+        try{
+          while(true){
+            const {value,done}=await iterator.next();
+            if(done){controller.close();return;}
+            if(value.type==='text-delta'){
+              controller.enqueue(encode({candidates:[{content:{parts:[{text:value.text}]}}]}));
+              return;
+            }
+            if(value.type==='error'){
+              const error=value.error;
+              const status=APICallError.isInstance(error)?error.statusCode:undefined;
+              const message=status===429?'Cuota de Gemini agotada o límite alcanzado.':status===401||status===403?'Gemini rechazó la clave o el acceso al modelo.':status===404?'Modelo de Gemini no disponible.':'No se pudo consultar Gemini.';
+              controller.enqueue(encode({error:{message}}));controller.close();await iterator.return?.();return;
+            }
+            if(value.type==='abort'){
+              controller.enqueue(encode({error:{message:'Respuesta interrumpida o tiempo de espera agotado.'}}));controller.close();await iterator.return?.();return;
+            }
+            if(value.type==='finish'){
+              const reason=value.finishReason;
+              if(reason!=='stop'&&reason!=='length'){
+                controller.enqueue(encode({error:{message:'Gemini no pudo completar la respuesta.'}}));
+              }else{
+                controller.enqueue(encode({candidates:[{finishReason:reason==='length'?'MAX_TOKENS':'STOP'}]}));
+              }
+              controller.close();await iterator.return?.();return;
+            }
+          }
+        }catch{
+          controller.enqueue(encode({error:{message:'La conexión con Gemini se interrumpió.'}}));controller.close();
+        }
+      },
+      async cancel(){await iterator.return?.();}
+    });
+    return new Response(stream,{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'}});
   }catch{return failure('No se pudo conectar con Gemini o se agotó el tiempo.',502);}
 }
