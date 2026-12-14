@@ -6,6 +6,8 @@ import { streamGemini } from '../services/gemini';
 import Skeleton from 'react-loading-skeleton';
 import { DEMOS, type DemoChat } from '../demo';
 
+type PreviousTurn = {question:string;answer:string;error?:string};
+
 const discountAnswer = [
   'El módulo de Descuentos te permite crear promociones para tus productos y configurar cuándo se aplican automáticamente a una venta.',
   '1. Crear un descuento\nIngresá a Catálogo → Descuentos y seleccioná Nuevo descuento. Elegí un nombre, el tipo de descuento (porcentaje o monto fijo) y su valor.',
@@ -44,7 +46,7 @@ function ConversationSkeleton({chat}: {chat: DemoChat}) {
 }
 
 export function AssistantPage() {
-  const [chats,setChats] = useState<(DemoChat & {real?:boolean; error?:string})[]>(DEMOS);
+  const [chats,setChats] = useState<(DemoChat & {real?:boolean; error?:string; previous?:PreviousTurn[]})[]>(DEMOS);
   const [selected,setSelected] = useState<string|null>(null);
   const [loadingId,setLoadingId] = useState<string|null>(null);
   const [query,setQuery] = useState('');
@@ -114,6 +116,8 @@ export function AssistantPage() {
   function openHistory(id:string) {
     if(id===selected)return;
     open(id);
+    const target=chats.find(item=>item.id===id);
+    setMode(target?.real?'gemini':'demo');
     if(run?.id!==id&&liveId!==id)setLoadingId(id);
   }
   function startDemo(template: DemoChat) {
@@ -128,13 +132,18 @@ export function AssistantPage() {
   async function startLive(question:string) {
     if(running.current||loadingHistory||!question.trim())return;
     if(!window.confirm('Esta consulta se enviará a Google Gemini. Confirmá que solo contiene datos ficticios, sin información personal ni comercial confidencial.'))return;
-    const id=crypto.randomUUID();
+    const existing=chat?.real?chat:null;
+    const previous=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
+    const history=previous.filter(turn=>!turn.error&&turn.answer.trim()).slice(-6).map(turn=>({question:turn.question,answer:turn.answer.slice(0,12000)}));
+    const id=existing?.id??crypto.randomUUID();
     const aborter=new AbortController();
     controller.current=aborter;running.current=true;
-    setChats(items=>[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
-    setLiveId(id);open(id);followOutput.current=true;
+    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
+    setLiveId(id);
+    if(existing){setDraft('');setCopied(false);}else open(id);
+    followOutput.current=true;
     try {
-      await streamGemini(question,aborter.signal,text=>setChats(items=>items.map(item=>item.id===id?{...item,answer:item.answer+text}:item)));
+      await streamGemini(question,aborter.signal,text=>setChats(items=>items.map(item=>item.id===id?{...item,answer:item.answer+text}:item)),history);
     }catch(error){
       const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
       setChats(items=>items.map(item=>item.id===id?{...item,error:message}:item));
@@ -164,17 +173,18 @@ export function AssistantPage() {
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex min-h-14 items-center gap-2 border-b border-neutral-100 px-3 sm:px-5">
         <button ref={historyToggle} className={action} onClick={()=>setSidebar(value=>!value)} aria-expanded={sidebar} aria-label={sidebar?"Ocultar historial":"Mostrar historial"}><Menu size={18}/></button>
-        <Sparkles size={18} className="text-central-orange"/><h1 className="min-w-0 truncate text-sm font-semibold">Central Assistant</h1><div className="ml-auto flex gap-1 rounded-lg bg-neutral-100 p-1" role="group" aria-label="Modo del asistente">{(['demo','gemini'] as const).map(value=><button key={value} type="button" disabled={!!run||!!liveId} aria-pressed={mode===value} onClick={()=>setMode(value)} className={'rounded-md px-2 py-1 text-xs transition-colors duration-200 disabled:opacity-50 '+(mode===value?'bg-white shadow-sm font-medium':'text-neutral-500')}>{value==='demo'?'Demo':'Gemini'}</button>)}</div>
+        <Sparkles size={18} className="text-central-orange"/><h1 className="min-w-0 truncate text-sm font-semibold">Central Assistant</h1><div className="ml-auto flex gap-1 rounded-lg bg-neutral-100 p-1" role="group" aria-label="Modo del asistente">{(['demo','gemini'] as const).map(value=><button key={value} type="button" disabled={!!run||!!liveId} aria-pressed={mode===value} onClick={()=>{if(value!==mode){open(null);setMode(value);}}} className={'rounded-md px-2 py-1 text-xs transition-colors duration-200 disabled:opacity-50 '+(mode===value?'bg-white shadow-sm font-medium':'text-neutral-500')}>{value==='demo'?'Demo':'Gemini'}</button>)}</div>
       </header>
       <div ref={scrollArea} onScroll={()=>{const area=scrollArea.current;if(area)followOutput.current=area.scrollHeight-area.scrollTop-area.clientHeight<150;}} aria-busy={loadingHistory} className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-8">
         {loadingHistory&&chat?<ConversationSkeleton key={chat.id} chat={chat}/>:!chat?<div key="welcome" className="assistant-enter mx-auto flex min-h-full max-w-xl flex-col justify-center py-8">
           <Sparkles size={34} className="mx-auto mb-5 text-central-orange"/><h2 className="text-center text-xl font-semibold sm:text-3xl">¿En qué trabajamos hoy?</h2><p className="mt-2 text-center text-sm text-neutral-500">Consultá, analizá y entendé tu negocio.</p>
           <div className="mt-8 grid gap-2 sm:grid-cols-2">{suggestions.map(({id,icon:Icon,label})=><button key={id} disabled={!!run||!!liveId} onClick={()=>{const template=DEMOS.find(item=>item.id===id);if(template){if(mode==='gemini')void startLive(template.question);else startDemo(template);}}} className="flex items-center gap-3 rounded-xl disabled:opacity-50 border border-neutral-200 p-3 text-left text-sm transition-colors duration-200 motion-reduce:transition-none hover:border-central-orange/50 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><Icon size={18} className="shrink-0 text-neutral-500"/>{label}</button>)}</div>
         </div>:<article key={chat.id} className="mx-auto max-w-2xl space-y-6 py-7">
+          {chat.previous?.map((turn,i)=><div key={i} className="space-y-6"><div className="ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{turn.question}</div><div className="flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-3 text-sm leading-relaxed"><p className="text-xs text-neutral-500">Respuesta de Gemini · Prototipo</p><div className="whitespace-pre-wrap break-words">{turn.answer}</div>{turn.error&&<p className="text-neutral-500">{turn.error}</p>}</div></div></div>)}
           <div className="assistant-enter ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{chat.question}</div>
           <div className="assistant-enter assistant-answer flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-4 text-sm leading-relaxed">
             <p className="text-xs text-neutral-500">{chat.real?'Respuesta de Gemini · Prototipo':'Respuesta de demostración · Datos ficticios'}</p>
-            {(activeRun?.phase==='thinking'||(live&&!chat.answer))?<div role="status" className="flex items-center gap-2 py-2 text-neutral-500"><span className="flex gap-1" aria-hidden="true">{[0,1,2].map(i=><span key={i} className="assistant-dot size-1.5 rounded-full bg-neutral-400" style={{animationDelay:i*120+'ms'}}/>)}</span> {chat.real?'Consultando Gemini...':'Preparando respuesta de ejemplo...'}</div>:<div className="whitespace-pre-wrap break-words">{answer}{streaming&&<span aria-hidden="true" className="assistant-cursor ml-0.5 inline-block h-4 w-0.5 align-middle bg-central-orange"/>}</div>}
+            {(activeRun?.phase==='thinking'||(live&&!chat.answer))?<div role="status" className="flex items-center gap-2 py-2 text-neutral-500"><span className="flex items-center gap-1.5" aria-hidden="true">{[0,1,2].map(i=><span key={i} className="size-1.5 rounded-full bg-neutral-400 motion-safe:animate-bounce" style={{animationDelay:i*140+'ms',animationDuration:'850ms'}}/>)}</span> {chat.real?'Consultando Gemini…':'Preparando respuesta de ejemplo...'}</div>:<div className="whitespace-pre-wrap break-words">{answer}{streaming&&<span aria-hidden="true" className="assistant-cursor ml-0.5 inline-block h-4 w-0.5 align-middle bg-central-orange"/>}</div>}
             {showRows&&chat.rows&&<dl className="assistant-enter divide-y divide-neutral-200 border-y border-neutral-200">{chat.rows.map((row,i)=><div key={row.label} style={{animationDelay:i*100+'ms'}} className="assistant-enter flex flex-wrap items-center justify-between gap-2 py-3"><dt className="text-neutral-600">{row.label}</dt><dd className="font-medium tabular-nums">{row.value}</dd></div>)}</dl>}
             {showChart&&chat.bars&&<figure className="assistant-enter"><figcaption className="mb-3 text-xs text-neutral-500">Evolución ilustrativa por período</figcaption><div className="flex h-28 items-end gap-2 border-b border-neutral-200">{chat.bars.map((bar,i)=><div key={i} className="flex h-full flex-1 flex-col justify-end"><div className="assistant-bar rounded-t bg-orange-400/80" style={{height:bar+'%',animationDelay:i*65+'ms'}}/><span className="text-center text-[10px] text-neutral-500">{i+1}</span></div>)}</div></figure>}
             {showReport&&chat.report&&<button onClick={()=>download(chat)} className="assistant-enter flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-3 text-left hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><FileSpreadsheet size={21} className="shrink-0 text-green-700"/><span className="min-w-0 flex-1"><span className="block truncate">Reporte de ejemplo.csv</span><span className="text-xs text-neutral-500">Descargar datos ficticios</span></span><Download size={16}/></button>}
