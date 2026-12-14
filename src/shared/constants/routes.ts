@@ -3,6 +3,7 @@ export const ROUTES = {
   menu: '/menu',
   activateAccount: '/activar-cuenta',
   adminLogin: '/admin/login',
+  adminAsistente: '/admin/asistente',
   adminDashboard: '/admin/dashboard',
   adminProductos: '/admin/productos',
   adminCategorias: '/admin/categorias',
