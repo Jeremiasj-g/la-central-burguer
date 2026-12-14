@@ -3,6 +3,7 @@
 @import 'swiper/css';
 @import 'swiper/css/free-mode';
 @import 'react-toastify/dist/ReactToastify.css';
+@source '../../node_modules/streamdown/dist/*.js';
 
 @theme inline {
   --color-central-carbon: #11100F;
