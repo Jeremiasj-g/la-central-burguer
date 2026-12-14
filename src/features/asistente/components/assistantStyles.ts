@@ -1,0 +1,1 @@
+export const action = 'rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-central-orange transition-colors duration-200 motion-reduce:transition-none';
