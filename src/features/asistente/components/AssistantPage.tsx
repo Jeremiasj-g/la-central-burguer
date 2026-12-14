@@ -1,0 +1,72 @@
+'use client';
+
+import { useState } from 'react';
+import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, Plus, Search, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { DEMOS, type DemoChat } from '../demo';
+
+const action = 'rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-central-orange transition-colors duration-200 motion-reduce:transition-none';
+const suggestions = [{id:'ventas',icon:BarChart3,label:'Analizar ventas'},{id:'clientes',icon:Users,label:'Conocer clientes'},{id:'auditoria',icon:ShieldCheck,label:'Auditar reportes'},{id:'ayuda',icon:BookOpen,label:'Entender el sistema'}];
+
+function download(chat: DemoChat) {
+  const csv = ['Concepto;Valor', ...(chat.rows ?? []).map(row => row.label+';'+row.value)].join('\n');
+  const url = URL.createObjectURL(new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8'}));
+  const link = document.createElement('a'); link.href=url; link.download='demo-'+chat.id+'.csv'; link.click(); URL.revokeObjectURL(url);
+}
+
+export function AssistantPage() {
+  const [chats,setChats] = useState(DEMOS);
+  const [selected,setSelected] = useState<string|null>(null);
+  const [query,setQuery] = useState('');
+  const [draft,setDraft] = useState('');
+  const [sidebar,setSidebar] = useState(true);
+  const [copied,setCopied] = useState(false);
+  const chat = chats.find(item=>item.id===selected);
+  const visible = chats.filter(item=>item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  function open(id:string|null) {setSelected(id);setDraft('');setCopied(false);}
+  function send() {
+    const question=draft.trim(); if(!question)return;
+    const id=crypto.randomUUID();
+    setChats(items=>[{id,title:question.slice(0,55),group:'Hoy',question,answer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
+    open(id);
+  }
+  return <section className="flex min-h-[540px] h-[calc(100dvh-140px)] overflow-hidden rounded-2xl border border-neutral-200 bg-white text-neutral-900">
+    {sidebar && <aside className="flex w-[150px] shrink-0 flex-col border-r border-neutral-200 bg-[#fafafa] p-2 sm:w-[230px] sm:p-3">
+      <div className="flex items-center justify-between px-1 py-2"><span className="text-sm font-semibold">Historial</span><button className={action} onClick={()=>setSidebar(false)} aria-label="Ocultar historial"><Menu size={16}/></button></div>
+      <button onClick={()=>open(null)} className="mb-3 flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-left text-sm font-medium hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange"><Plus size={16}/>Nuevo chat</button>
+      <label className="flex items-center gap-2 rounded-lg px-2 py-2 text-neutral-500"><Search size={15}/><input aria-label="Buscar chats" placeholder="Buscar chats" value={query} onChange={e=>setQuery(e.target.value)} className="min-w-0 w-full bg-transparent text-xs outline-none focus-visible:ring-1 focus-visible:ring-central-orange"/></label>
+      <nav aria-label="Conversaciones de demostración" className="min-h-0 flex-1 overflow-y-auto">
+      {['Hoy','Ayer','Últimos 7 días'].map(group=>{const items=visible.filter(item=>item.group===group);return items.length>0&&<div key={group} className="mt-5"><p className="mb-1 px-2 text-[11px] text-neutral-500">{group}</p>{items.map(item=><button key={item.id} aria-current={selected===item.id?'true':undefined} onClick={()=>open(item.id)} className={'block w-full truncate rounded-lg px-2 py-2 text-left text-xs sm:text-sm hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange '+(selected===item.id?'bg-neutral-200 font-medium':'')}>{item.title}</button>)}</div>})}
+      {!visible.length&&<p className="p-2 text-xs text-neutral-500">No hay chats.</p>}
+      </nav>
+      <p className="border-t border-neutral-200 pt-3 text-[11px] text-neutral-500">Vista previa local · Sin conexión</p>
+    </aside>}
+    <div className="flex min-w-0 flex-1 flex-col">
+      <header className="flex min-h-14 items-center gap-2 border-b border-neutral-100 px-3 sm:px-5">
+        {!sidebar&&<button className={action} onClick={()=>setSidebar(true)} aria-label="Mostrar historial"><Menu size={18}/></button>}
+        <Sparkles size={18} className="text-central-orange"/><h1 className="min-w-0 truncate text-sm font-semibold">Central Assistant</h1><span className="ml-auto text-[10px] text-neutral-500">Demo</span>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-8">
+        {!chat?<div className="mx-auto flex min-h-full max-w-xl flex-col justify-center py-8">
+          <Sparkles size={34} className="mx-auto mb-5 text-central-orange"/><h2 className="text-center text-xl font-semibold sm:text-3xl">¿En qué trabajamos hoy?</h2><p className="mt-2 text-center text-sm text-neutral-500">Consultá, analizá y entendé tu negocio.</p>
+          <div className="mt-8 grid gap-2 sm:grid-cols-2">{suggestions.map(({id,icon:Icon,label})=><button key={id} onClick={()=>open(id)} className="flex items-center gap-3 rounded-xl border border-neutral-200 p-3 text-left text-sm hover:border-central-orange/50 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><Icon size={18} className="shrink-0 text-neutral-500"/>{label}</button>)}</div>
+        </div>:<article className="mx-auto max-w-2xl space-y-6 py-7">
+          <div className="ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{chat.question}</div>
+          <div className="flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-4 text-sm leading-relaxed">
+            <p className="text-xs text-neutral-500">Respuesta de demostración · Datos ficticios</p><p>{chat.answer}</p>
+            {chat.rows&&<dl className="divide-y divide-neutral-200 border-y border-neutral-200">{chat.rows.map(row=><div key={row.label} className="flex flex-wrap items-center justify-between gap-2 py-3"><dt className="text-neutral-600">{row.label}</dt><dd className="font-medium tabular-nums">{row.value}</dd></div>)}</dl>}
+            {chat.bars&&<figure><figcaption className="mb-3 text-xs text-neutral-500">Evolución ilustrativa por período</figcaption><div className="flex h-28 items-end gap-2 border-b border-neutral-200">{chat.bars.map((bar,i)=><div key={i} className="flex h-full flex-1 flex-col justify-end"><div className="rounded-t bg-orange-400/80" style={{height:bar+'%'}}/><span className="text-center text-[10px] text-neutral-500">{i+1}</span></div>)}</div></figure>}
+            {chat.report&&<button onClick={()=>download(chat)} className="flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-3 text-left hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><FileSpreadsheet size={21} className="shrink-0 text-green-700"/><span className="min-w-0 flex-1"><span className="block truncate">Reporte de ejemplo.csv</span><span className="text-xs text-neutral-500">Descargar datos ficticios</span></span><Download size={16}/></button>}
+            <p className="text-xs text-neutral-500">Fuente: escenario de prueba local, no consultado en Supabase.</p>
+            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>
+          </div></div>
+        </article>}
+      </div>
+      <form className="mx-auto w-full max-w-2xl px-3 pb-3 pt-2 sm:px-5" onSubmit={e=>{e.preventDefault();send();}}>
+        <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm focus-within:border-neutral-400">
+          <label htmlFor="assistant-draft" className="sr-only">Mensaje para el asistente</label><textarea id="assistant-draft" rows={2} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send();}}} placeholder="Preguntá algo sobre tu negocio..." className="w-full resize-none bg-transparent text-sm outline-none"/>
+          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">Gemini · Próximamente</span><button type="submit" disabled={!draft.trim()} aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></button></div>
+        </div><p className="mt-2 text-center text-[10px] text-neutral-500">Modo demostración. No se envían mensajes a ningún servicio.</p>
+      </form>
+    </div>
+  </section>;
+}
