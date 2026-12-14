@@ -1,0 +1,34 @@
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+
+export async function streamGemini(question:string, signal:AbortSignal, onText:(text:string)=>void) {
+  const {data:{session}}=await getSupabaseBrowserClient().auth.getSession();
+  if(!session)throw new Error('Iniciá sesión nuevamente.');
+  const response=await fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({question,synthetic:true}),signal});
+  if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(data?.error||'No se pudo consultar Gemini.');}
+  if(!response.body)throw new Error('No se recibió una respuesta.');
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder();
+  let buffer='',received=false;
+  function processEvent(event:string) {
+    const raw=event.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
+    if(!raw||raw==='[DONE]')return;
+    const data=JSON.parse(raw);
+    if(data.error)throw new Error('Gemini interrumpió la respuesta.');
+    const candidate=data.candidates?.[0];
+    for(const part of candidate?.content?.parts??[]) {
+      if(typeof part.text==='string'&&!part.thought){received=true;onText(part.text);}
+    }
+    if(candidate?.finishReason&&!['STOP','MAX_TOKENS'].includes(candidate.finishReason))throw new Error('Gemini no pudo completar la respuesta.');
+  }
+  try{
+    while(true){
+      const {value,done}=await reader.read();
+      buffer+=decoder.decode(value,{stream:!done});
+      const events=buffer.split(/\r?\n\r?\n/);
+      buffer=events.pop()??'';
+      for(const event of events)processEvent(event);
+      if(done){if(buffer.trim())processEvent(buffer);break;}
+    }
+    if(!received)throw new Error('Gemini no devolvió texto.');
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
