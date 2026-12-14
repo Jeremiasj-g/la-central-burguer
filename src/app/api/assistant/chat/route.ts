@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { env } from '@/lib/config/env';
 
 export const runtime = 'nodejs';
-const input = z.object({question:z.string().trim().min(1).max(3000), synthetic:z.literal(true)}).strict();
+const input = z.object({question:z.string().trim().min(1).max(3000), synthetic:z.literal(true), history:z.array(z.object({question:z.string().min(1).max(3000),answer:z.string().min(1).max(12000)}).strict()).max(6).default([])}).strict();
 const lastRequest = new Map<string,number>();
 const failure = (error:string,status:number) => Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
 
@@ -17,9 +17,9 @@ export async function POST(request:Request) {
   if(authError||!user)return failure('Sesión inválida.',401);
   const {data:access,error:accessError}=await supabase.rpc('get_current_access_context');
   if(accessError||!access?.active||!Array.isArray(access.roles)||!access.roles.includes('admin'))return failure('Acceso denegado.',403);
-  if(Number(request.headers.get('content-length')||0)>16000)return failure('Consulta demasiado extensa.',413);
+  if(Number(request.headers.get('content-length')||0)>100000)return failure('Consulta demasiado extensa.',413);
   let body:unknown;
-  try {const raw=await request.text();if(raw.length>16000)return failure('Consulta demasiado extensa.',413);body=JSON.parse(raw);}catch{return failure('Consulta inválida.',400);}
+  try {const raw=await request.text();if(raw.length>100000)return failure('Consulta demasiado extensa.',413);body=JSON.parse(raw);}catch{return failure('Consulta inválida.',400);}
   const parsed=input.safeParse(body);
   if(!parsed.success)return failure('Ingresá una consulta de prueba de hasta 3000 caracteres.',400);
   const key=process.env.GOOGLE_GENERATIVE_AI_API_KEY;
@@ -33,7 +33,7 @@ export async function POST(request:Request) {
   try {
     const upstream=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal,
-      body:JSON.stringify({systemInstruction:{parts:[{text:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé en texto simple.'}]},contents:[{role:'user',parts:[{text:parsed.data.question}]}],generationConfig:{maxOutputTokens:2048}})
+      body:JSON.stringify({systemInstruction:{parts:[{text:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé en texto simple.'}]},contents:[...parsed.data.history.flatMap(turn=>[{role:'user',parts:[{text:turn.question}]},{role:'model',parts:[{text:turn.answer}]}]),{role:'user',parts:[{text:parsed.data.question}]}],generationConfig:{maxOutputTokens:2048}})
     });
     if(!upstream.ok||!upstream.body)return failure(upstream.status===429?'Cuota de Gemini agotada o límite alcanzado.':upstream.status===403||upstream.status===401?'Gemini rechazó la clave o el acceso al modelo.':upstream.status===404?'Modelo de Gemini no disponible.':'No se pudo consultar Gemini.',upstream.status===429?429:502);
     return new Response(upstream.body,{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'}});
