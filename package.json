@@ -34,7 +34,8 @@
     "zod": "^3.23.8",
     "streamdown": "2.8.2",
     "ai": "^6.0.0",
-    "@ai-sdk/google": "^3.0.0"
+    "@ai-sdk/google": "^3.0.0",
+    "@assistant-ui/react": "0.15.39"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
