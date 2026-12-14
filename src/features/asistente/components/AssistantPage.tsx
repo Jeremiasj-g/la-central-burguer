@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { AssistantRuntimeProvider, useExternalStoreRuntime, ComposerPrimitive, type ThreadMessageLike } from '@assistant-ui/react';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, MoreHorizontal, Pencil, RefreshCw, Trash2, Plus, Search, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
 import { Modal } from '@/shared/components/ui/Modal';
@@ -54,7 +55,6 @@ export function AssistantPage() {
   const [selected,setSelected] = useState<string|null>(null);
   const [loadingId,setLoadingId] = useState<string|null>(null);
   const [query,setQuery] = useState('');
-  const [draft,setDraft] = useState('');
   const [sidebar,setSidebar] = useState(true);
   const [copied,setCopied] = useState(false);
   const [run,setRun] = useState<{id:string; phase:'thinking'|'streaming'|'details'; length:number; revealed:number}|null>(null);
@@ -116,7 +116,7 @@ export function AssistantPage() {
     setChats(items=>items.map(item=>item.id===current.id?{...item,answer:current.phase==='thinking'?'Simulación detenida.':item.answer.slice(0,current.length)+'\n\n[Simulación detenida]',rows:current.revealed>=1?item.rows:undefined,bars:current.revealed>=2?item.bars:undefined,report:current.revealed>=3?item.report:undefined}:item));
     running.current=false;setRun(null);
   }
-  function open(id:string|null) {setLoadingId(null);followOutput.current=false;setSelected(id);setDraft('');setCopied(false);scrollArea.current?.scrollTo({top:0});}
+  function open(id:string|null) {setLoadingId(null);followOutput.current=false;setSelected(id);setCopied(false);scrollArea.current?.scrollTo({top:0});}
   function openHistory(id:string) {
     if(id===selected)return;
     open(id);
@@ -145,7 +145,7 @@ export function AssistantPage() {
     controller.current=aborter;running.current=true;
     setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
     setLiveId(id);
-    if(existing){setDraft('');setCopied(false);}else open(id);
+    if(existing){setCopied(false);}else open(id);
     followOutput.current=true;
     try {
       await streamGemini(question,aborter.signal,text=>setChats(items=>items.map(item=>item.id===id?{...item,answer:item.answer+text}:item)),history);
@@ -189,8 +189,8 @@ export function AssistantPage() {
       setChats(items=>items.map(item=>item.id===dialog.id?{...item,title:value}:item));setDialog(null);
     }else if(dialog.kind==='edit')setDialog({kind:'send',question:value,index:dialog.index});
   }
-  function send() {
-    const question=draft.trim(); if(!question||running.current||loadingHistory)return;
+  function send(text:string) {
+    const question=text.trim(); if(!question||question.length>3000||running.current||loadingHistory||dialog)return;
     if(mode==='gemini'){requestLive(question);return;}
     const id=crypto.randomUUID();
     const isDiscount = /descuent|promoci/.test(question.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
@@ -199,7 +199,22 @@ export function AssistantPage() {
     setChats(items=>[{id,title:isDiscount?'Cómo funcionan los descuentos':question.slice(0,55),group:'Hoy',question,answer:isDiscount?discountAnswer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
     open(id);
   }
-  return <section className="flex min-h-[540px] h-[calc(100dvh-140px)] overflow-hidden rounded-2xl border border-neutral-200 bg-white text-neutral-900">
+  const runtimeMessages: ThreadMessageLike[] = chat ? [...(chat.previous??[]),{question:chat.question,answer:answer??'',error:chat.error}].flatMap((turn,index):ThreadMessageLike[]=>[
+    {id:chat.id+'-user-'+index,role:'user',content:[{type:'text',text:turn.question}]},
+    {id:chat.id+'-assistant-'+index,role:'assistant',content:[{type:'text',text:turn.answer}]}
+  ]) : [];
+  const runtime = useExternalStoreRuntime({
+    messages:runtimeMessages,
+    isRunning:!!activeRun||live,
+    isDisabled:loadingHistory||!!dialog,
+    isSendDisabled:busy,
+    onNew:async message=>{
+      const text=message.content.map(part=>part.type==='text'?part.text:'').join('');
+      send(text);
+    },
+    onCancel:async()=>{stop();},
+  });
+  return <AssistantRuntimeProvider runtime={runtime}><section className="flex min-h-[540px] h-[calc(100dvh-140px)] overflow-hidden rounded-2xl border border-neutral-200 bg-white text-neutral-900">
     <div inert={!sidebar} aria-hidden={!sidebar} className={'shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none '+(sidebar?'w-[150px] sm:w-[230px]':'w-0')}><aside className="flex h-full w-[150px] flex-col border-r border-neutral-200 bg-[#fafafa] p-2 sm:w-[230px] sm:p-3">
       <div className="flex items-center justify-between px-1 py-2"><span className="text-sm font-semibold">Historial</span><button className={action} onClick={()=>{setSidebar(false);historyToggle.current?.focus();}} aria-label="Ocultar historial"><Menu size={16}/></button></div>
       <button onClick={()=>open(null)} className="mb-3 flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-left text-sm font-medium transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange"><Plus size={16}/>Nuevo chat</button>
@@ -234,12 +249,12 @@ export function AssistantPage() {
           </div></div>
         </article>}
       </div>
-      <form className="mx-auto w-full max-w-2xl px-3 pb-3 pt-2 sm:px-5" onSubmit={e=>{e.preventDefault();send();}}>
+      <ComposerPrimitive.Root key={selected??"new"} className="mx-auto w-full max-w-2xl px-3 pb-3 pt-2 sm:px-5">
         <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm transition-colors duration-200 motion-reduce:transition-none focus-within:border-neutral-400">
-          <label htmlFor="assistant-draft" className="sr-only">Mensaje para el asistente</label><textarea id="assistant-draft" maxLength={3000} disabled={loadingHistory} rows={2} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send();}}} placeholder="Preguntá algo sobre tu negocio..." className="w-full resize-none bg-transparent text-sm outline-none"/>
-          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">{mode==='gemini'?'Gemini · Solo pruebas':'Demo · Sin consumo'}</span>{run||liveId?<button type="button" onClick={stop} aria-label="Detener respuesta" className="grid h-9 w-9 place-items-center rounded-full bg-neutral-800 text-white focus-visible:outline-2 focus-visible:outline-central-orange"><Square size={15} fill="currentColor"/></button>:<button type="submit" disabled={loadingHistory||!draft.trim()} aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none motion-safe:active:scale-95 hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></button>}</div>
+          <label htmlFor="assistant-draft" className="sr-only">Mensaje para el asistente</label><ComposerPrimitive.Input id="assistant-draft" maxLength={3000} rows={2} placeholder="Preguntá algo sobre tu negocio..." className="w-full resize-none bg-transparent text-sm outline-none"/>
+          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">{mode==='gemini'?'Gemini · Solo pruebas':'Demo · Sin consumo'}</span>{run||liveId?<button type="button" onClick={stop} aria-label="Detener respuesta" className="grid h-9 w-9 place-items-center rounded-full bg-neutral-800 text-white focus-visible:outline-2 focus-visible:outline-central-orange"><Square size={15} fill="currentColor"/></button>:<ComposerPrimitive.Send type="submit" aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none motion-safe:active:scale-95 hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></ComposerPrimitive.Send>}</div>
         </div><p className="mt-2 text-center text-[10px] text-neutral-500">{mode==='gemini'?'Las consultas se envían a Google. Usá únicamente datos ficticios.':'Modo demostración. No se envían mensajes a ningún servicio.'}</p>
-      </form>
+      </ComposerPrimitive.Root>
     </div>
     <Modal open={dialog?.kind==='rename'||dialog?.kind==='edit'} title={dialog?.kind==='rename'?'Renombrar conversación':'Editar mensaje'} size="sm" theme="light" onClose={()=>setDialog(null)}>
       <form className="space-y-4" onSubmit={event=>{event.preventDefault();saveDialog();}}>
@@ -255,5 +270,5 @@ export function AssistantPage() {
       .lcb-assistant-history-menu[data-state=closed] { animation: lcb-assistant-menu-out 160ms ease-in both; }
       @keyframes lcb-assistant-menu-in { from { opacity:0; transform:translateX(-4px) scale(.98); } to { opacity:1; transform:translateX(0) scale(1); } }
       @keyframes lcb-assistant-menu-out { from { opacity:1; } to { opacity:0; } }
-      @media (prefers-reduced-motion: reduce) { .lcb-assistant-history-menu[data-state] { animation:none; } }\n      .assistant-enter { animation: assistant-enter 200ms ease-out both; }\n      .assistant-answer { animation-delay: 80ms; }\n      .assistant-bar { transform-origin: bottom; animation: assistant-bar 350ms ease-out both; }\n      @keyframes assistant-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n      @keyframes assistant-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n      .assistant-dot { animation: assistant-pulse 900ms ease-in-out infinite; }\n      .assistant-cursor { animation: assistant-pulse 700ms ease-in-out infinite; }\n      @keyframes assistant-pulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }\n      @media (prefers-reduced-motion: reduce) { .assistant-enter, .assistant-bar, .assistant-dot, .assistant-cursor { animation: none; } section :global(.react-loading-skeleton::after) { animation: none !important; } }\n    `}</style>\n  </section>;
+      @media (prefers-reduced-motion: reduce) { .lcb-assistant-history-menu[data-state] { animation:none; } }\n      .assistant-enter { animation: assistant-enter 200ms ease-out both; }\n      .assistant-answer { animation-delay: 80ms; }\n      .assistant-bar { transform-origin: bottom; animation: assistant-bar 350ms ease-out both; }\n      @keyframes assistant-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n      @keyframes assistant-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n      .assistant-dot { animation: assistant-pulse 900ms ease-in-out infinite; }\n      .assistant-cursor { animation: assistant-pulse 700ms ease-in-out infinite; }\n      @keyframes assistant-pulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }\n      @media (prefers-reduced-motion: reduce) { .assistant-enter, .assistant-bar, .assistant-dot, .assistant-cursor { animation: none; } section :global(.react-loading-skeleton::after) { animation: none !important; } }\n    `}</style>\n  </section></AssistantRuntimeProvider>;
 }
