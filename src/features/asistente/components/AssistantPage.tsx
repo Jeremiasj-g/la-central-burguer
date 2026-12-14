@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, Plus, Search, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
+import Skeleton from 'react-loading-skeleton';
 import { DEMOS, type DemoChat } from '../demo';
 
 const discountAnswer = [
@@ -23,9 +24,28 @@ function download(chat: DemoChat) {
   const link = document.createElement('a'); link.href=url; link.download='demo-'+chat.id+'.csv'; link.click(); URL.revokeObjectURL(url);
 }
 
+function ConversationSkeleton({chat}: {chat: DemoChat}) {
+  return <div role="status" aria-label="Cargando conversación" className="assistant-enter mx-auto max-w-2xl space-y-6 py-7">
+    <span className="sr-only">Cargando conversación...</span>
+    <div aria-hidden="true" className="ml-auto w-[70%] max-w-[90%]"><Skeleton height={44} borderRadius={16}/></div>
+    <div aria-hidden="true" className="flex gap-2 sm:gap-3">
+      <div className="shrink-0"><Skeleton circle width={20} height={20}/></div>
+      <div className="min-w-0 flex-1 space-y-4">
+        <Skeleton width="45%" height={12}/>
+        <div><Skeleton count={Math.max(2,Math.min(5,Math.ceil(chat.answer.length/100)))} height={13}/><Skeleton width="65%" height={13}/></div>
+        {chat.rows&&<div className="divide-y divide-neutral-200 border-y border-neutral-200">{chat.rows.map(row=><div key={row.label} className="flex justify-between gap-4 py-3"><div className="w-[45%]"><Skeleton height={12}/></div><div className="w-[25%]"><Skeleton height={12}/></div></div>)}</div>}
+        {chat.bars&&<div><Skeleton width="45%" height={12}/><Skeleton height={112} borderRadius={6}/></div>}
+        {chat.report&&<Skeleton height={58} borderRadius={12}/>}
+        <Skeleton width="55%" height={11}/>
+      </div>
+    </div>
+  </div>;
+}
+
 export function AssistantPage() {
   const [chats,setChats] = useState(DEMOS);
   const [selected,setSelected] = useState<string|null>(null);
+  const [loadingId,setLoadingId] = useState<string|null>(null);
   const [query,setQuery] = useState('');
   const [draft,setDraft] = useState('');
   const [sidebar,setSidebar] = useState(true);
@@ -36,6 +56,12 @@ export function AssistantPage() {
   const scrollArea = useRef<HTMLDivElement>(null);
   const chat = chats.find(item=>item.id===selected);
   const visible = chats.filter(item=>item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const loadingHistory = loadingId !== null && loadingId === selected;
+  useEffect(()=>{
+    if(!loadingId)return;
+    const timer=window.setTimeout(()=>setLoadingId(null),800);
+    return ()=>window.clearTimeout(timer);
+  },[loadingId]);
   const activeRun = run?.id === chat?.id ? run : null;
   const streaming = activeRun?.phase === 'streaming';
   const showRows = !activeRun || (activeRun.phase === 'details' && activeRun.revealed >= 1);
@@ -68,8 +94,8 @@ export function AssistantPage() {
   const followOutput = useRef(true);
   useEffect(()=>{
     const area=scrollArea.current;
-    if(area && followOutput.current && (activeRun || chat)) area.scrollTop=area.scrollHeight;
-  },[activeRun,chat]);
+    if(area && !loadingHistory && followOutput.current && activeRun) area.scrollTop=area.scrollHeight;
+  },[activeRun,loadingHistory]);
 
   function stop() {
     if (!run) return;
@@ -77,7 +103,12 @@ export function AssistantPage() {
     setChats(items=>items.map(item=>item.id===current.id?{...item,answer:current.phase==='thinking'?'Simulación detenida.':item.answer.slice(0,current.length)+'\n\n[Simulación detenida]',rows:current.revealed>=1?item.rows:undefined,bars:current.revealed>=2?item.bars:undefined,report:current.revealed>=3?item.report:undefined}:item));
     running.current=false;setRun(null);
   }
-  function open(id:string|null) {followOutput.current=false;setSelected(id);setDraft('');setCopied(false);scrollArea.current?.scrollTo({top:0});}
+  function open(id:string|null) {setLoadingId(null);followOutput.current=false;setSelected(id);setDraft('');setCopied(false);scrollArea.current?.scrollTo({top:0});}
+  function openHistory(id:string) {
+    if(id===selected)return;
+    open(id);
+    if(run?.id!==id)setLoadingId(id);
+  }
   function startDemo(template: DemoChat) {
     if(running.current)return;
     const id=crypto.randomUUID();
@@ -88,7 +119,7 @@ export function AssistantPage() {
     followOutput.current=true;
   }
   function send() {
-    const question=draft.trim(); if(!question||running.current)return;
+    const question=draft.trim(); if(!question||running.current||loadingHistory)return;
     const id=crypto.randomUUID();
     const isDiscount = /descuent|promoci/.test(question.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
     running.current=true;
@@ -102,7 +133,7 @@ export function AssistantPage() {
       <button onClick={()=>open(null)} className="mb-3 flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-left text-sm font-medium transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange"><Plus size={16}/>Nuevo chat</button>
       <label className="flex items-center gap-2 rounded-lg px-2 py-2 text-neutral-500"><Search size={15}/><input aria-label="Buscar chats" placeholder="Buscar chats" value={query} onChange={e=>setQuery(e.target.value)} className="min-w-0 w-full bg-transparent text-xs outline-none focus-visible:ring-1 focus-visible:ring-central-orange"/></label>
       <nav aria-label="Conversaciones de demostración" className="min-h-0 flex-1 overflow-y-auto">
-      {['Hoy','Ayer','Últimos 7 días'].map(group=>{const items=visible.filter(item=>item.group===group);return items.length>0&&<div key={group} className="mt-5"><p className="mb-1 px-2 text-[11px] text-neutral-500">{group}</p>{items.map(item=><button key={item.id} aria-current={selected===item.id?'true':undefined} onClick={()=>open(item.id)} className={'block w-full truncate rounded-lg px-2 py-2 text-left text-xs sm:text-sm hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange '+(selected===item.id?'bg-neutral-200 font-medium':'')}>{item.title}</button>)}</div>})}
+      {['Hoy','Ayer','Últimos 7 días'].map(group=>{const items=visible.filter(item=>item.group===group);return items.length>0&&<div key={group} className="mt-5"><p className="mb-1 px-2 text-[11px] text-neutral-500">{group}</p>{items.map(item=><button key={item.id} aria-current={selected===item.id?'true':undefined} onClick={()=>openHistory(item.id)} className={'block w-full truncate rounded-lg px-2 py-2 text-left text-xs sm:text-sm hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange '+(selected===item.id?'bg-neutral-200 font-medium':'')}>{item.title}</button>)}</div>})}
       {!visible.length&&<p className="p-2 text-xs text-neutral-500">No hay chats.</p>}
       </nav>
       <p className="border-t border-neutral-200 pt-3 text-[11px] text-neutral-500">Vista previa local · Sin conexión</p>
@@ -112,8 +143,8 @@ export function AssistantPage() {
         <button ref={historyToggle} className={action} onClick={()=>setSidebar(value=>!value)} aria-expanded={sidebar} aria-label={sidebar?"Ocultar historial":"Mostrar historial"}><Menu size={18}/></button>
         <Sparkles size={18} className="text-central-orange"/><h1 className="min-w-0 truncate text-sm font-semibold">Central Assistant</h1><span className="ml-auto text-[10px] text-neutral-500">Demo</span>
       </header>
-      <div ref={scrollArea} onScroll={()=>{const area=scrollArea.current;if(area)followOutput.current=area.scrollHeight-area.scrollTop-area.clientHeight<150;}} className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-8">
-        {!chat?<div key="welcome" className="assistant-enter mx-auto flex min-h-full max-w-xl flex-col justify-center py-8">
+      <div ref={scrollArea} onScroll={()=>{const area=scrollArea.current;if(area)followOutput.current=area.scrollHeight-area.scrollTop-area.clientHeight<150;}} aria-busy={loadingHistory} className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-8">
+        {loadingHistory&&chat?<ConversationSkeleton key={chat.id} chat={chat}/>:!chat?<div key="welcome" className="assistant-enter mx-auto flex min-h-full max-w-xl flex-col justify-center py-8">
           <Sparkles size={34} className="mx-auto mb-5 text-central-orange"/><h2 className="text-center text-xl font-semibold sm:text-3xl">¿En qué trabajamos hoy?</h2><p className="mt-2 text-center text-sm text-neutral-500">Consultá, analizá y entendé tu negocio.</p>
           <div className="mt-8 grid gap-2 sm:grid-cols-2">{suggestions.map(({id,icon:Icon,label})=><button key={id} disabled={!!run} onClick={()=>{const template=DEMOS.find(item=>item.id===id);if(template)startDemo(template);}} className="flex items-center gap-3 rounded-xl disabled:opacity-50 border border-neutral-200 p-3 text-left text-sm transition-colors duration-200 motion-reduce:transition-none hover:border-central-orange/50 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><Icon size={18} className="shrink-0 text-neutral-500"/>{label}</button>)}</div>
         </div>:<article key={chat.id} className="mx-auto max-w-2xl space-y-6 py-7">
@@ -131,10 +162,10 @@ export function AssistantPage() {
       </div>
       <form className="mx-auto w-full max-w-2xl px-3 pb-3 pt-2 sm:px-5" onSubmit={e=>{e.preventDefault();send();}}>
         <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm transition-colors duration-200 motion-reduce:transition-none focus-within:border-neutral-400">
-          <label htmlFor="assistant-draft" className="sr-only">Mensaje para el asistente</label><textarea id="assistant-draft" rows={2} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send();}}} placeholder="Preguntá algo sobre tu negocio..." className="w-full resize-none bg-transparent text-sm outline-none"/>
-          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">Gemini · Próximamente</span>{run?<button type="button" onClick={stop} aria-label="Detener respuesta" className="grid h-9 w-9 place-items-center rounded-full bg-neutral-800 text-white focus-visible:outline-2 focus-visible:outline-central-orange"><Square size={15} fill="currentColor"/></button>:<button type="submit" disabled={!draft.trim()} aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none motion-safe:active:scale-95 hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></button>}</div>
+          <label htmlFor="assistant-draft" className="sr-only">Mensaje para el asistente</label><textarea id="assistant-draft" disabled={loadingHistory} rows={2} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send();}}} placeholder="Preguntá algo sobre tu negocio..." className="w-full resize-none bg-transparent text-sm outline-none"/>
+          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">Gemini · Próximamente</span>{run?<button type="button" onClick={stop} aria-label="Detener respuesta" className="grid h-9 w-9 place-items-center rounded-full bg-neutral-800 text-white focus-visible:outline-2 focus-visible:outline-central-orange"><Square size={15} fill="currentColor"/></button>:<button type="submit" disabled={loadingHistory||!draft.trim()} aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none motion-safe:active:scale-95 hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></button>}</div>
         </div><p className="mt-2 text-center text-[10px] text-neutral-500">Modo demostración. No se envían mensajes a ningún servicio.</p>
       </form>
     </div>
-    <style jsx>{`\n      .assistant-enter { animation: assistant-enter 200ms ease-out both; }\n      .assistant-answer { animation-delay: 80ms; }\n      .assistant-bar { transform-origin: bottom; animation: assistant-bar 350ms ease-out both; }\n      @keyframes assistant-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n      @keyframes assistant-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n      .assistant-dot { animation: assistant-pulse 900ms ease-in-out infinite; }\n      .assistant-cursor { animation: assistant-pulse 700ms ease-in-out infinite; }\n      @keyframes assistant-pulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }\n      @media (prefers-reduced-motion: reduce) { .assistant-enter, .assistant-bar, .assistant-dot, .assistant-cursor { animation: none; } }\n    `}</style>\n  </section>;
+    <style jsx>{`\n      .assistant-enter { animation: assistant-enter 200ms ease-out both; }\n      .assistant-answer { animation-delay: 80ms; }\n      .assistant-bar { transform-origin: bottom; animation: assistant-bar 350ms ease-out both; }\n      @keyframes assistant-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n      @keyframes assistant-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n      .assistant-dot { animation: assistant-pulse 900ms ease-in-out infinite; }\n      .assistant-cursor { animation: assistant-pulse 700ms ease-in-out infinite; }\n      @keyframes assistant-pulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }\n      @media (prefers-reduced-motion: reduce) { .assistant-enter, .assistant-bar, .assistant-dot, .assistant-cursor { animation: none; } section :global(.react-loading-skeleton::after) { animation: none !important; } }\n    `}</style>\n  </section>;
 }
