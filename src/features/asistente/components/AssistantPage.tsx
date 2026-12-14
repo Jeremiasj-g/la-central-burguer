@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, Plus, Search, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
+import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, MoreHorizontal, Pencil, RefreshCw, Trash2, Plus, Search, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { streamGemini } from '../services/gemini';
 import Skeleton from 'react-loading-skeleton';
@@ -130,11 +130,12 @@ export function AssistantPage() {
     open(id);
     followOutput.current=true;
   }
-  async function startLive(question:string) {
+  async function startLive(question:string, replaceIndex?:number) {
     if(running.current||loadingHistory||!question.trim())return;
     if(!window.confirm('Esta consulta se enviará a Google Gemini. Confirmá que solo contiene datos ficticios, sin información personal ni comercial confidencial.'))return;
     const existing=chat?.real?chat:null;
-    const previous=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
+    const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
+    const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
     const history=previous.filter(turn=>!turn.error&&turn.answer.trim()).slice(-6).map(turn=>({question:turn.question,answer:turn.answer.slice(0,12000)}));
     const id=existing?.id??crypto.randomUUID();
     const aborter=new AbortController();
@@ -149,6 +150,24 @@ export function AssistantPage() {
       const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
       setChats(items=>items.map(item=>item.id===id?{...item,error:message}:item));
     }finally{controller.current=null;running.current=false;setLiveId(null);}
+  }
+  const busy=!!run||!!liveId;
+  function editTurn(index:number,question:string) {
+    if(busy)return;
+    const revised=window.prompt('Editar mensaje',question)?.trim();
+    if(!revised||revised===question||revised.length>3000)return;
+    if(!window.confirm('Se regenerará la respuesta y se quitarán los mensajes posteriores de este chat. ¿Continuar?'))return;
+    void startLive(revised,index);
+  }
+  function renameChat(id:string,title:string) {
+    if(busy)return;
+    const value=window.prompt('Renombrar conversación',title)?.trim();
+    if(value)setChats(items=>items.map(item=>item.id===id?{...item,title:value.slice(0,100)}:item));
+  }
+  function deleteChat(id:string) {
+    if(busy||!window.confirm('¿Eliminar esta conversación temporal?'))return;
+    setChats(items=>items.filter(item=>item.id!==id));
+    if(selected===id)open(null);
   }
   function send() {
     const question=draft.trim(); if(!question||running.current||loadingHistory)return;
@@ -166,7 +185,7 @@ export function AssistantPage() {
       <button onClick={()=>open(null)} className="mb-3 flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2.5 text-left text-sm font-medium transition-colors duration-200 motion-reduce:transition-none hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange"><Plus size={16}/>Nuevo chat</button>
       <label className="flex items-center gap-2 rounded-lg px-2 py-2 text-neutral-500"><Search size={15}/><input aria-label="Buscar chats" placeholder="Buscar chats" value={query} onChange={e=>setQuery(e.target.value)} className="min-w-0 w-full bg-transparent text-xs outline-none focus-visible:ring-1 focus-visible:ring-central-orange"/></label>
       <nav aria-label="Historial de conversaciones" className="min-h-0 flex-1 overflow-y-auto">
-      {['Hoy','Ayer','Últimos 7 días'].map(group=>{const items=visible.filter(item=>item.group===group);return items.length>0&&<div key={group} className="mt-5"><p className="mb-1 px-2 text-[11px] text-neutral-500">{group}</p>{items.map(item=><button key={item.id} aria-current={selected===item.id?'true':undefined} onClick={()=>openHistory(item.id)} className={'block w-full truncate rounded-lg px-2 py-2 text-left text-xs sm:text-sm hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange '+(selected===item.id?'bg-neutral-200 font-medium':'')}>{item.title}</button>)}</div>})}
+      {['Hoy','Ayer','Últimos 7 días'].map(group=>{const items=visible.filter(item=>item.group===group);return items.length>0&&<div key={group} className="mt-5"><p className="mb-1 px-2 text-[11px] text-neutral-500">{group}</p>{items.map(item=><div key={item.id} className="group flex items-center gap-0.5"><button aria-current={selected===item.id?'true':undefined} onClick={()=>openHistory(item.id)} className={'block min-w-0 flex-1 truncate rounded-lg px-2 py-2 text-left text-xs sm:text-sm hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-central-orange '+(selected===item.id?'bg-neutral-200 font-medium':'')}>{item.title}</button><details className="relative shrink-0"><summary aria-label="Acciones de conversación" className="list-none rounded-md p-1 text-neutral-500 hover:bg-neutral-200"><MoreHorizontal size={16}/></summary><div className="relative z-10 flex flex-col gap-1 rounded-md border border-neutral-200 bg-white p-1 shadow-sm"><button type="button" disabled={busy} title="Renombrar" aria-label="Renombrar conversación" className={action} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');renameChat(item.id,item.title);}}><Pencil size={14}/></button><button type="button" disabled={busy} title="Eliminar" aria-label="Eliminar conversación" className={action} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');deleteChat(item.id);}}><Trash2 size={14}/></button></div></details></div>)}</div>})}
       {!visible.length&&<p className="p-2 text-xs text-neutral-500">No hay chats.</p>}
       </nav>
       <p className="border-t border-neutral-200 pt-3 text-[11px] text-neutral-500">Historial temporal · Sin persistencia</p>
@@ -181,8 +200,8 @@ export function AssistantPage() {
           <Sparkles size={34} className="mx-auto mb-5 text-central-orange"/><h2 className="text-center text-xl font-semibold sm:text-3xl">¿En qué trabajamos hoy?</h2><p className="mt-2 text-center text-sm text-neutral-500">Consultá, analizá y entendé tu negocio.</p>
           <div className="mt-8 grid gap-2 sm:grid-cols-2">{suggestions.map(({id,icon:Icon,label})=><button key={id} disabled={!!run||!!liveId} onClick={()=>{const template=DEMOS.find(item=>item.id===id);if(template){if(mode==='gemini')void startLive(template.question);else startDemo(template);}}} className="flex items-center gap-3 rounded-xl disabled:opacity-50 border border-neutral-200 p-3 text-left text-sm transition-colors duration-200 motion-reduce:transition-none hover:border-central-orange/50 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><Icon size={18} className="shrink-0 text-neutral-500"/>{label}</button>)}</div>
         </div>:<article key={chat.id} className="mx-auto max-w-2xl space-y-6 py-7">
-          {chat.previous?.map((turn,i)=><div key={i} className="space-y-6"><div className="ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{turn.question}</div><div className="flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-3 text-sm leading-relaxed"><p className="text-xs text-neutral-500">Respuesta de Gemini · Prototipo</p><AssistantMarkdown text={turn.answer}/>{turn.error&&<p className="text-neutral-500">{turn.error}</p>}</div></div></div>)}
-          <div className="assistant-enter ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{chat.question}</div>
+          {chat.previous?.map((turn,i)=><div key={i} className="space-y-6"><div className="ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{turn.question}<button type="button" disabled={busy} className={action} aria-label="Editar mensaje anterior" onClick={()=>editTurn(i,turn.question)}><Pencil size={14}/></button></div><div className="flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-3 text-sm leading-relaxed"><p className="text-xs text-neutral-500">Respuesta de Gemini · Prototipo</p><AssistantMarkdown text={turn.answer}/>{turn.error&&<p className="text-neutral-500">{turn.error}</p>}<button type="button" className={action} aria-label="Copiar respuesta anterior" onClick={()=>void navigator.clipboard.writeText(turn.answer).catch(()=>{})}><Copy size={16}/></button></div></div></div>)}
+          <div className="assistant-enter ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{chat.question}{chat.real&&<button type="button" disabled={busy} className={action} aria-label="Editar mensaje" onClick={()=>editTurn(chat.previous?.length??0,chat.question)}><Pencil size={14}/></button>}</div>
           <div className="assistant-enter assistant-answer flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-4 text-sm leading-relaxed">
             <p className="text-xs text-neutral-500">{chat.real?'Respuesta de Gemini · Prototipo':'Respuesta de demostración · Datos ficticios'}</p>
             {(activeRun?.phase==='thinking'||(live&&!chat.answer))?<div role="status" className="flex items-center gap-2 py-2 text-neutral-500"><span className="flex items-center gap-1.5" aria-hidden="true">{[0,1,2].map(i=><span key={i} className="size-1.5 rounded-full bg-neutral-400 motion-safe:animate-bounce" style={{animationDelay:i*140+'ms',animationDuration:'850ms'}}/>)}</span> {chat.real?'Consultando Gemini…':'Preparando respuesta de ejemplo...'}</div>:<div className="min-w-0"><AssistantMarkdown text={answer??''} streaming={streaming}/>{streaming&&<span aria-hidden="true" className="assistant-cursor ml-0.5 inline-block h-4 w-0.5 align-middle bg-central-orange"/>}</div>}
@@ -191,7 +210,7 @@ export function AssistantPage() {
             {showReport&&chat.report&&<button onClick={()=>download(chat)} className="assistant-enter flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-3 text-left hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><FileSpreadsheet size={21} className="shrink-0 text-green-700"/><span className="min-w-0 flex-1"><span className="block truncate">Reporte de ejemplo.csv</span><span className="text-xs text-neutral-500">Descargar datos ficticios</span></span><Download size={16}/></button>}
             {chat.error&&<p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{chat.error}</p>}
             {!activeRun&&!live&&<div className="assistant-enter space-y-2"><p className="text-xs text-neutral-500">{chat.real?'Fuente: Gemini, sin acceso a información de negocio.':'Fuente: escenario de prueba local, no consultado en Supabase.'}</p>
-            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button></div>}
+            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>{chat.real&&<button type="button" disabled={busy} className={action} aria-label={chat.error?'Reintentar respuesta':'Regenerar respuesta'} title={chat.error?'Reintentar':'Regenerar'} onClick={()=>void startLive(chat.question,chat.previous?.length??0)}><RefreshCw size={16}/></button>}</div>}
           </div></div>
         </article>}
       </div>
