@@ -1,4 +1,5 @@
 import {
+  Sparkles,
   BadgePercent,
   Beef,
   BookOpenCheck,
@@ -25,6 +26,7 @@ export const PUBLIC_NAVIGATION = [
 
 export const ADMIN_NAVIGATION = [
   { label: 'Dashboard', group: 'Resumen', href: ROUTES.adminDashboard, icon: LayoutDashboard, development: false },
+  { label: 'Asistente', group: 'Resumen', href: ROUTES.adminAsistente, icon: Sparkles, development: true },
   { label: 'Productos', group: 'Catálogo', href: ROUTES.adminProductos, icon: Beef, development: false },
   { label: 'Categorías', group: 'Catálogo', href: ROUTES.adminCategorias, icon: Tags, development: false },
   { label: 'Ingredientes', group: 'Catálogo', href: ROUTES.adminIngredientes, icon: Boxes, development: false },
