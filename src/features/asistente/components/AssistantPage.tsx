@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, MoreHorizontal, Pencil, RefreshCw, Trash2, Plus, Search, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
+import { Modal } from '@/shared/components/ui/Modal';
+import { ConfirmDialog } from '@/shared/components/ui/ConfirmDialog';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { streamGemini } from '../services/gemini';
 import Skeleton from 'react-loading-skeleton';
@@ -133,7 +135,7 @@ export function AssistantPage() {
   }
   async function startLive(question:string, replaceIndex?:number) {
     if(running.current||loadingHistory||!question.trim())return;
-    if(!window.confirm('Esta consulta se enviará a Google Gemini. Confirmá que solo contiene datos ficticios, sin información personal ni comercial confidencial.'))return;
+    
     const existing=chat?.real?chat:null;
     const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
@@ -153,26 +155,43 @@ export function AssistantPage() {
     }finally{controller.current=null;running.current=false;setLiveId(null);}
   }
   const busy=!!run||!!liveId;
+  const [dialog,setDialog]=useState<{kind:'edit'|'rename'|'delete'|'send';id?:string;index?:number;original?:string;question?:string}|null>(null);
+  const [dialogValue,setDialogValue]=useState('');
+  function requestLive(question:string,index?:number) {
+    if(busy||loadingHistory||!question.trim())return;
+    setDialog({kind:'send',question,index});
+  }
   function editTurn(index:number,question:string) {
     if(busy)return;
-    const revised=window.prompt('Editar mensaje',question)?.trim();
-    if(!revised||revised===question||revised.length>3000)return;
-    if(!window.confirm('Se regenerará la respuesta y se quitarán los mensajes posteriores de este chat. ¿Continuar?'))return;
-    void startLive(revised,index);
+    setDialogValue(question);setDialog({kind:'edit',index,original:question});
   }
   function renameChat(id:string,title:string) {
     if(busy)return;
-    const value=window.prompt('Renombrar conversación',title)?.trim();
-    if(value)setChats(items=>items.map(item=>item.id===id?{...item,title:value.slice(0,100)}:item));
+    setDialogValue(title);setDialog({kind:'rename',id,original:title});
   }
   function deleteChat(id:string) {
-    if(busy||!window.confirm('¿Eliminar esta conversación temporal?'))return;
-    setChats(items=>items.filter(item=>item.id!==id));
-    if(selected===id)open(null);
+    if(busy)return;
+    setDialog({kind:'delete',id});
+  }
+  function confirmAction() {
+    if(!dialog||busy)return;
+    const pending=dialog;setDialog(null);
+    if(pending.kind==='delete'){
+      setChats(items=>items.filter(item=>item.id!==pending.id));
+      if(selected===pending.id)open(null);
+    }else if(pending.kind==='send'&&pending.question)void startLive(pending.question,pending.index);
+  }
+  function saveDialog() {
+    if(!dialog||busy)return;
+    const value=dialogValue.trim();
+    if(!value||value===dialog.original)return;
+    if(dialog.kind==='rename'){
+      setChats(items=>items.map(item=>item.id===dialog.id?{...item,title:value}:item));setDialog(null);
+    }else if(dialog.kind==='edit')setDialog({kind:'send',question:value,index:dialog.index});
   }
   function send() {
     const question=draft.trim(); if(!question||running.current||loadingHistory)return;
-    if(mode==='gemini'){void startLive(question);return;}
+    if(mode==='gemini'){requestLive(question);return;}
     const id=crypto.randomUUID();
     const isDiscount = /descuent|promoci/.test(question.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
     running.current=true;
@@ -199,7 +218,7 @@ export function AssistantPage() {
       <div ref={scrollArea} onScroll={()=>{const area=scrollArea.current;if(area)followOutput.current=area.scrollHeight-area.scrollTop-area.clientHeight<150;}} aria-busy={loadingHistory} className="min-h-0 flex-1 overflow-y-auto px-3 sm:px-8">
         {loadingHistory&&chat?<ConversationSkeleton key={chat.id} chat={chat}/>:!chat?<div key="welcome" className="assistant-enter mx-auto flex min-h-full max-w-xl flex-col justify-center py-8">
           <Sparkles size={34} className="mx-auto mb-5 text-central-orange"/><h2 className="text-center text-xl font-semibold sm:text-3xl">¿En qué trabajamos hoy?</h2><p className="mt-2 text-center text-sm text-neutral-500">Consultá, analizá y entendé tu negocio.</p>
-          <div className="mt-8 grid gap-2 sm:grid-cols-2">{suggestions.map(({id,icon:Icon,label})=><button key={id} disabled={!!run||!!liveId} onClick={()=>{const template=DEMOS.find(item=>item.id===id);if(template){if(mode==='gemini')void startLive(template.question);else startDemo(template);}}} className="flex items-center gap-3 rounded-xl disabled:opacity-50 border border-neutral-200 p-3 text-left text-sm transition-colors duration-200 motion-reduce:transition-none hover:border-central-orange/50 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><Icon size={18} className="shrink-0 text-neutral-500"/>{label}</button>)}</div>
+          <div className="mt-8 grid gap-2 sm:grid-cols-2">{suggestions.map(({id,icon:Icon,label})=><button key={id} disabled={!!run||!!liveId} onClick={()=>{const template=DEMOS.find(item=>item.id===id);if(template){if(mode==='gemini')requestLive(template.question);else startDemo(template);}}} className="flex items-center gap-3 rounded-xl disabled:opacity-50 border border-neutral-200 p-3 text-left text-sm transition-colors duration-200 motion-reduce:transition-none hover:border-central-orange/50 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><Icon size={18} className="shrink-0 text-neutral-500"/>{label}</button>)}</div>
         </div>:<article key={chat.id} className="mx-auto max-w-2xl space-y-6 py-7">
           {chat.previous?.map((turn,i)=><div key={i} className="space-y-6"><div className="ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{turn.question}<button type="button" disabled={busy} className={action} aria-label="Editar mensaje anterior" onClick={()=>editTurn(i,turn.question)}><Pencil size={14}/></button></div><div className="flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-3 text-sm leading-relaxed"><p className="text-xs text-neutral-500">Respuesta de Gemini · Prototipo</p><AssistantMarkdown text={turn.answer}/>{turn.error&&<p className="text-neutral-500">{turn.error}</p>}<button type="button" className={action} aria-label="Copiar respuesta anterior" onClick={()=>void navigator.clipboard.writeText(turn.answer).catch(()=>{})}><Copy size={16}/></button></div></div></div>)}
           <div className="assistant-enter ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{chat.question}{chat.real&&<button type="button" disabled={busy} className={action} aria-label="Editar mensaje" onClick={()=>editTurn(chat.previous?.length??0,chat.question)}><Pencil size={14}/></button>}</div>
@@ -211,7 +230,7 @@ export function AssistantPage() {
             {showReport&&chat.report&&<button onClick={()=>download(chat)} className="assistant-enter flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-3 text-left hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><FileSpreadsheet size={21} className="shrink-0 text-green-700"/><span className="min-w-0 flex-1"><span className="block truncate">Reporte de ejemplo.csv</span><span className="text-xs text-neutral-500">Descargar datos ficticios</span></span><Download size={16}/></button>}
             {chat.error&&<p role="alert" className="rounded-lg bg-neutral-100 p-3 text-sm">{chat.error}</p>}
             {!activeRun&&!live&&<div className="assistant-enter space-y-2"><p className="text-xs text-neutral-500">{chat.real?'Fuente: Gemini, sin acceso a información de negocio.':'Fuente: escenario de prueba local, no consultado en Supabase.'}</p>
-            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>{chat.real&&<button type="button" disabled={busy} className={action} aria-label={chat.error?'Reintentar respuesta':'Regenerar respuesta'} title={chat.error?'Reintentar':'Regenerar'} onClick={()=>void startLive(chat.question,chat.previous?.length??0)}><RefreshCw size={16}/></button>}</div>}
+            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>{chat.real&&<button type="button" disabled={busy} className={action} aria-label={chat.error?'Reintentar respuesta':'Regenerar respuesta'} title={chat.error?'Reintentar':'Regenerar'} onClick={()=>requestLive(chat.question,chat.previous?.length??0)}><RefreshCw size={16}/></button>}</div>}
           </div></div>
         </article>}
       </div>
@@ -222,6 +241,15 @@ export function AssistantPage() {
         </div><p className="mt-2 text-center text-[10px] text-neutral-500">{mode==='gemini'?'Las consultas se envían a Google. Usá únicamente datos ficticios.':'Modo demostración. No se envían mensajes a ningún servicio.'}</p>
       </form>
     </div>
+    <Modal open={dialog?.kind==='rename'||dialog?.kind==='edit'} title={dialog?.kind==='rename'?'Renombrar conversación':'Editar mensaje'} size="sm" theme="light" onClose={()=>setDialog(null)}>
+      <form className="space-y-4" onSubmit={event=>{event.preventDefault();saveDialog();}}>
+        <label className="block text-sm font-medium text-neutral-700" htmlFor="assistant-dialog-value">{dialog?.kind==='rename'?'Título':'Mensaje'}</label>
+        <textarea id="assistant-dialog-value" autoFocus rows={dialog?.kind==='rename'?2:4} maxLength={dialog?.kind==='rename'?100:3000} value={dialogValue} onChange={event=>setDialogValue(event.target.value)} className="w-full resize-y rounded-lg border border-neutral-200 p-3 text-sm text-neutral-900 focus-visible:outline-2 focus-visible:outline-central-orange"/>
+        {dialog?.kind==='edit'&&<p className="text-xs text-neutral-500">Se regenerará la respuesta desde este punto y se reemplazarán los mensajes posteriores.</p>}
+        <div className="flex justify-end gap-2"><button type="button" onClick={()=>setDialog(null)} className="rounded-lg border border-neutral-200 px-4 py-2 text-sm hover:bg-neutral-100">Cancelar</button><button type="submit" disabled={busy||!dialogValue.trim()||dialogValue.trim()===dialog?.original} className="rounded-lg bg-central-orange px-4 py-2 text-sm font-medium text-white disabled:opacity-40">{dialog?.kind==='rename'?'Guardar':'Continuar'}</button></div>
+      </form>
+    </Modal>
+    <ConfirmDialog open={dialog?.kind==='delete'||dialog?.kind==='send'} title={dialog?.kind==='delete'?'Eliminar conversación':'Enviar a Gemini'} description={dialog?.kind==='delete'?'Se eliminará esta conversación temporal. Esta acción no se puede deshacer.':'Confirmá que la consulta y su contexto contienen únicamente datos ficticios, sin información personal ni comercial confidencial.'} confirmLabel={dialog?.kind==='delete'?'Eliminar':'Enviar'} tone={dialog?.kind==='delete'?'danger':'default'} theme="light" onConfirm={confirmAction} onCancel={()=>setDialog(null)}/>
     <style jsx global>{`
       .lcb-assistant-history-menu[data-state=open] { animation: lcb-assistant-menu-in 200ms ease-out both; transform-origin: var(--radix-popover-content-transform-origin); }
       .lcb-assistant-history-menu[data-state=closed] { animation: lcb-assistant-menu-out 160ms ease-in both; }
