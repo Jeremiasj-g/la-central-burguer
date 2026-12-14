@@ -13,7 +13,7 @@ export async function streamGemini(question:string, signal:AbortSignal, onText:(
     const raw=event.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
     if(!raw||raw==='[DONE]')return;
     const data=JSON.parse(raw);
-    if(data.error)throw new Error('Gemini interrumpió la respuesta.');
+    if(data.error)throw new Error(typeof data.error.message==='string'?data.error.message:'Gemini interrumpió la respuesta.');
     const candidate=data.candidates?.[0];
     for(const part of candidate?.content?.parts??[]) {
       if(typeof part.text==='string'&&!part.thought){received=true;onText(part.text);}
