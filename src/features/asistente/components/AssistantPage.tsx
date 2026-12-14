@@ -205,6 +205,7 @@ export function AssistantPage() {
   ]) : [];
   const runtime = useExternalStoreRuntime({
     messages:runtimeMessages,
+    convertMessage: message => message,
     isRunning:!!activeRun||live,
     isDisabled:loadingHistory||!!dialog,
     isSendDisabled:busy,
