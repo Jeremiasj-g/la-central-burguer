@@ -1,8 +1,18 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, Plus, Search, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, BarChart3, BookOpen, Check, Copy, Download, FileSpreadsheet, Menu, Plus, Search, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
 import { DEMOS, type DemoChat } from '../demo';
+
+const discountAnswer = [
+  'El módulo de Descuentos te permite crear promociones para tus productos y configurar cuándo se aplican automáticamente a una venta.',
+  '1. Crear un descuento\nIngresá a Catálogo → Descuentos y seleccioná Nuevo descuento. Elegí un nombre, el tipo de descuento (porcentaje o monto fijo) y su valor.',
+  '2. Definir las condiciones\nSeleccioná los productos o categorías participantes, la fecha de vigencia y, si corresponde, un importe mínimo de compra.',
+  '3. Aplicar la promoción\nCuando se registra un pedido que cumple las condiciones, el sistema calcula el descuento y muestra el importe final antes de confirmar la venta.',
+  'Por ejemplo, si una hamburguesa cuesta $10.000 y tiene un descuento del 15 %, el cliente pagaría $8.500.',
+  '4. Controlar los resultados\nDesde Reportes podrías consultar cuánto se descontó, cuántas ventas utilizaron la promoción y cómo impactó en la facturación.',
+  'Esta explicación es una simulación de la interfaz; las reglas reales del módulo todavía no fueron consultadas.'
+].join('\n\n');
 
 const action = 'rounded-lg p-2 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-central-orange transition-colors duration-200 motion-reduce:transition-none';
 const suggestions = [{id:'ventas',icon:BarChart3,label:'Analizar ventas'},{id:'clientes',icon:Users,label:'Conocer clientes'},{id:'auditoria',icon:ShieldCheck,label:'Auditar reportes'},{id:'ayuda',icon:BookOpen,label:'Entender el sistema'}];
@@ -20,15 +30,50 @@ export function AssistantPage() {
   const [draft,setDraft] = useState('');
   const [sidebar,setSidebar] = useState(true);
   const [copied,setCopied] = useState(false);
+  const [run,setRun] = useState<{id:string; phase:'thinking'|'streaming'; length:number}|null>(null);
+  const running = useRef(false);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const chat = chats.find(item=>item.id===selected);
   const visible = chats.filter(item=>item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const activeRun = run?.id === chat?.id ? run : null;
+  const streaming = activeRun?.phase === 'streaming';
+  const answer = activeRun?.phase === 'streaming' ? chat?.answer.slice(0,activeRun.length) : chat?.answer;
+  useEffect(() => {
+    if (!run) return;
+    const target = chats.find(item=>item.id===run.id);
+    if (!target) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => {
+      if (run.phase==='thinking') {
+        if (reduced) {running.current=false;setRun(null);}
+        else setRun({...run,phase:'streaming',length:0});
+      } else {
+        const next=Math.min(target.answer.length,run.length+9);
+        if(next>=target.answer.length){running.current=false;setRun(null);}
+        else setRun({...run,length:next});
+      }
+    },run.phase==='thinking'?(reduced?0:1050):28);
+    return ()=>window.clearTimeout(timer);
+  },[run,chats]);
+  useEffect(()=>{
+    const area=scrollArea.current;
+    if(activeRun && area && area.scrollHeight-area.scrollTop-area.clientHeight<150) area.scrollTop=area.scrollHeight;
+  },[activeRun]);
+  function stop() {
+    if (!run) return;
+    const current=run;
+    setChats(items=>items.map(item=>item.id===current.id?{...item,answer:current.phase==='thinking'?'Simulación detenida.':item.answer.slice(0,current.length)+'\n\n[Simulación detenida]'}:item));
+    running.current=false;setRun(null);
+  }
   function open(id:string|null) {setSelected(id);setDraft('');setCopied(false);scrollArea.current?.scrollTo({top:0});}
   function send() {
-    const question=draft.trim(); if(!question)return;
+    const question=draft.trim(); if(!question||running.current)return;
     const id=crypto.randomUUID();
-    setChats(items=>[{id,title:question.slice(0,55),group:'Hoy',question,answer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
+    const isDiscount = /descuent|promoci/.test(question.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+    running.current=true;
+    setRun({id,phase:'thinking',length:0});
+    setChats(items=>[{id,title:isDiscount?'Cómo funcionan los descuentos':question.slice(0,55),group:'Hoy',question,answer:isDiscount?discountAnswer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
     open(id);
   }
   return <section className="flex min-h-[540px] h-[calc(100dvh-140px)] overflow-hidden rounded-2xl border border-neutral-200 bg-white text-neutral-900">
@@ -54,21 +99,23 @@ export function AssistantPage() {
         </div>:<article key={chat.id} className="mx-auto max-w-2xl space-y-6 py-7">
           <div className="assistant-enter ml-auto w-fit max-w-[90%] rounded-2xl bg-neutral-100 px-4 py-3 text-sm">{chat.question}</div>
           <div className="assistant-enter assistant-answer flex gap-2 sm:gap-3"><Sparkles size={20} className="mt-1 shrink-0 text-central-orange"/><div className="min-w-0 flex-1 space-y-4 text-sm leading-relaxed">
-            <p className="text-xs text-neutral-500">Respuesta de demostración · Datos ficticios</p><p>{chat.answer}</p>
+            <p className="text-xs text-neutral-500">Respuesta de demostración · Datos ficticios</p>
+            {activeRun?.phase==='thinking'?<div role="status" className="flex items-center gap-2 py-2 text-neutral-500"><span className="flex gap-1" aria-hidden="true">{[0,1,2].map(i=><span key={i} className="assistant-dot size-1.5 rounded-full bg-neutral-400" style={{animationDelay:i*120+'ms'}}/>)}</span> Preparando respuesta de ejemplo...</div>:<div className="whitespace-pre-wrap break-words">{answer}{streaming&&<span aria-hidden="true" className="assistant-cursor ml-0.5 inline-block h-4 w-0.5 align-middle bg-central-orange"/>}</div>}
+            {!activeRun&&<>
             {chat.rows&&<dl className="divide-y divide-neutral-200 border-y border-neutral-200">{chat.rows.map(row=><div key={row.label} className="flex flex-wrap items-center justify-between gap-2 py-3"><dt className="text-neutral-600">{row.label}</dt><dd className="font-medium tabular-nums">{row.value}</dd></div>)}</dl>}
             {chat.bars&&<figure><figcaption className="mb-3 text-xs text-neutral-500">Evolución ilustrativa por período</figcaption><div className="flex h-28 items-end gap-2 border-b border-neutral-200">{chat.bars.map((bar,i)=><div key={i} className="flex h-full flex-1 flex-col justify-end"><div className="assistant-bar rounded-t bg-orange-400/80" style={{height:bar+'%'}}/><span className="text-center text-[10px] text-neutral-500">{i+1}</span></div>)}</div></figure>}
             {chat.report&&<button onClick={()=>download(chat)} className="flex w-full items-center gap-3 rounded-xl border border-neutral-200 p-3 text-left hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-central-orange"><FileSpreadsheet size={21} className="shrink-0 text-green-700"/><span className="min-w-0 flex-1"><span className="block truncate">Reporte de ejemplo.csv</span><span className="text-xs text-neutral-500">Descargar datos ficticios</span></span><Download size={16}/></button>}
             <p className="text-xs text-neutral-500">Fuente: escenario de prueba local, no consultado en Supabase.</p>
-            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>
+            <button className={action} aria-label={copied?'Copiado':'Copiar respuesta'} onClick={async()=>{try{await navigator.clipboard.writeText(chat.answer);setCopied(true);}catch{setCopied(false);}}}>{copied?<Check size={16}/>:<Copy size={16}/>}</button></>}
           </div></div>
         </article>}
       </div>
       <form className="mx-auto w-full max-w-2xl px-3 pb-3 pt-2 sm:px-5" onSubmit={e=>{e.preventDefault();send();}}>
         <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm transition-colors duration-200 motion-reduce:transition-none focus-within:border-neutral-400">
           <label htmlFor="assistant-draft" className="sr-only">Mensaje para el asistente</label><textarea id="assistant-draft" rows={2} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send();}}} placeholder="Preguntá algo sobre tu negocio..." className="w-full resize-none bg-transparent text-sm outline-none"/>
-          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">Gemini · Próximamente</span><button type="submit" disabled={!draft.trim()} aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none motion-safe:active:scale-95 hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></button></div>
+          <div className="flex items-center justify-between"><span className="text-xs text-neutral-500">Gemini · Próximamente</span>{run?<button type="button" onClick={stop} aria-label="Detener respuesta" className="grid h-9 w-9 place-items-center rounded-full bg-neutral-800 text-white focus-visible:outline-2 focus-visible:outline-central-orange"><Square size={15} fill="currentColor"/></button>:<button type="submit" disabled={!draft.trim()} aria-label="Enviar mensaje" className="grid h-9 w-9 place-items-center rounded-full bg-central-orange text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none motion-safe:active:scale-95 hover:opacity-85 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-central-orange"><ArrowUp size={19}/></button>}</div>
         </div><p className="mt-2 text-center text-[10px] text-neutral-500">Modo demostración. No se envían mensajes a ningún servicio.</p>
       </form>
     </div>
-    <style jsx>{`\n      .assistant-enter { animation: assistant-enter 200ms ease-out both; }\n      .assistant-answer { animation-delay: 80ms; }\n      .assistant-bar { transform-origin: bottom; animation: assistant-bar 350ms ease-out both; }\n      @keyframes assistant-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n      @keyframes assistant-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n      @media (prefers-reduced-motion: reduce) { .assistant-enter, .assistant-bar { animation: none; } }\n    `}</style>\n  </section>;
+    <style jsx>{`\n      .assistant-enter { animation: assistant-enter 200ms ease-out both; }\n      .assistant-answer { animation-delay: 80ms; }\n      .assistant-bar { transform-origin: bottom; animation: assistant-bar 350ms ease-out both; }\n      @keyframes assistant-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }\n      @keyframes assistant-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }\n      .assistant-dot { animation: assistant-pulse 900ms ease-in-out infinite; }\n      .assistant-cursor { animation: assistant-pulse 700ms ease-in-out infinite; }\n      @keyframes assistant-pulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }\n      @media (prefers-reduced-motion: reduce) { .assistant-enter, .assistant-bar, .assistant-dot, .assistant-cursor { animation: none; } }\n    `}</style>\n  </section>;
 }
