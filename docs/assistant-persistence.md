@@ -29,3 +29,14 @@ Ejecutar la migración en una base de desarrollo, luego el script `supabase/test
 ## Reversión
 
 Antes de que haya historial real, retirar la funcionalidad y, en una migración de reversión independiente, retirar primero la RPC assistant_save_turn, luego eliminar assistant_usage, assistant_messages y assistant_conversations; posteriormente eliminar las tres funciones privadas específicas. No ejecutar esa reversión si hay historial que se necesite conservar; respaldarlo y confirmar alcance primero.
+
+## Fase 3.3 — streaming persistente y contexto recuperado
+Migración: `20261216161240_assistant_streaming.sql`.
+- El cliente envía únicamente la pregunta validada, confirmación sintética, IDs y versión/posición de conversación. No envía historial ni escritura final.
+- `assistant_begin_turn` crea o bloquea la conversación y registra pregunta y respuesta pendiente en una transacción. Reconstruye hasta seis turnos completos previos al punto de edición, truncando cada respuesta a 12.000 caracteres. Excluye turnos fallidos, interrumpidos o pendientes. Los turnos se recuperan bajo RLS.
+- La ruta Next.js usa AI SDK para emitir texto incremental y conserva el acumulado en memoria; `assistant_finish_turn` confirma el estado y las partes una sola vez (reintento idempotente si falla el transporte). El evento final se emite después de confirmar Supabase. No hay escritura por token.
+- La interrupción aborta la generación y trata de conservar el parcial; Next.js `after` mantiene la tarea de cierre cuando el entorno lo permite. Una caída abrupta del proceso puede dejar el turno pendiente sin texto. A los 90 segundos se permite regenerar el turno pendiente, sin añadir mensajes sobre él. No es reanudación de streams ni recuperación garantizada.
+- El hook consulta la versión canónica al finalizar. Si no logra verificar el estado, ofrece consultar el guardado sin repetir Gemini; descartar la copia local no elimina datos de la base.
+- RLS y RPC SECURITY INVOKER preservan los límites por propietario/admin, sin claves privilegiadas. El historial sigue siendo editable por su propietario mediante sus permisos de datos; no constituye evidencia inmutable de la respuesta del proveedor. La RPC anterior se retira para el cliente autenticado.
+- Reversión no destructiva: desplegar cliente anterior junto con migración que restablezca EXECUTE de assistant_save_turn a authenticated y retire ambas RPC nuevas; tratar los pendientes explícitamente antes de volver al flujo anterior. No borrar historial.
+- QA: `supabase/tests/assistant_streaming.sql` (rollback) comprueba inicio, cierre, contexto, edición, concurrencia lógica, cierre obsoleto y permisos. El test SQL de fase 3.2 requiere su versión anterior de esquema. Gemini permanece habilitado sólo en desarrollo y para datos ficticios.

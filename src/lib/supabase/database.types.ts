@@ -251,6 +251,8 @@ export interface Database {
       };
     };
     Functions: {
+      assistant_begin_turn: { Args: {p_owner_id:string;p_conversation_id:string;p_user_message_id:string;p_assistant_message_id:string;p_expected_tail:string|null;p_position:number;p_question:string}; Returns: Json };
+      assistant_finish_turn: { Args: {p_owner_id:string;p_conversation_id:string;p_assistant_message_id:string;p_answer:string;p_status:'completed'|'interrupted'|'error';p_error:string|null}; Returns: boolean };
       assistant_save_turn: { Args: {p_owner_id:string;p_conversation_id:string;p_user_message_id:string;p_assistant_message_id:string;p_expected_tail:string|null;p_position:number;p_question:string;p_answer:string;p_status:'completed'|'interrupted'|'error';p_error:string|null}; Returns: Json };
       admin_save_counter_sale: { Args: {payload:Json}; Returns: Json };
       admin_counter_sales_page: { Args: {p_search?:string;p_status?:string;p_payment?:string;p_mode?:string;p_sort?:string;p_desc?:boolean;p_page?:number};Returns:Json };

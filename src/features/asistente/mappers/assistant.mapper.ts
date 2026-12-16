@@ -29,7 +29,7 @@ function readError(row:MessageRow):string|undefined {
   if(row.status==='completed')return undefined;
   const metadata=row.metadata;
   if(metadata&&typeof metadata==='object'&&!Array.isArray(metadata)&&typeof metadata.error==='string')return metadata.error;
-  return row.status==='pending'?'La respuesta no se completó. Podés regenerarla.':row.status==='interrupted'?'Respuesta detenida.':'No se pudo generar la respuesta.';
+  return row.status==='pending'?'Respuesta pendiente. Volvé a abrir el chat; si sigue pendiente después de 90 segundos, podés regenerarla.':row.status==='interrupted'?'Respuesta detenida.':'No se pudo generar la respuesta.';
 }
 
 export function mapConversationChat(conversation:Conversation,rows:MessageRow[]):AssistantChat {
@@ -44,5 +44,5 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
   const last=turns.pop();
   if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');
   return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,
-    previous:turns,tailId:rows[rows.length-1].id,...last};
+    previous:turns,tailId:rows[rows.length-1].id,pending:rows[rows.length-1].status==='pending',...last};
 }

@@ -1,7 +1,7 @@
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { mapConversation, mapConversationChat } from '../mappers/assistant.mapper';
-import { conversationRpcSchema, saveTurnSchema, titleSchema } from '../schemas/assistant.schema';
-import type { Conversation, MessageRow, SaveTurnInput } from '../types/assistant.types';
+import { titleSchema } from '../schemas/assistant.schema';
+import type { Conversation, MessageRow } from '../types/assistant.types';
 
 export const HISTORY_PAGE_SIZE=50;
 const messagePageSize=200;
@@ -34,26 +34,13 @@ export async function loadConversation(ownerId:string,id:string,signal:AbortSign
     if(messageError)throw persistenceError('No se pudieron cargar los mensajes.',messageError);
     rows.push(...data);
     if(data.length<messagePageSize)break;
-    if(rows.length>=2000)throw new Error('La conversación es demasiado extensa. Abrí un nuevo chat.');
+    if(rows.length>2000)throw new Error('La conversación es demasiado extensa. Abrí un nuevo chat.');
   }
   const {data:current,error:checkError}=await client.from('assistant_conversations').select('updated_at').eq('id',id).abortSignal(signal).maybeSingle();
   if(checkError||current?.updated_at!==conversation.updated_at)throw new Error('La conversación cambió mientras se cargaba. Volvé a abrirla.');
   return mapConversationChat(mapConversation(conversation),rows);
 }
 
-export async function saveTurn(ownerId:string,input:SaveTurnInput):Promise<Conversation> {
-  const parsed=saveTurnSchema.safeParse(input);
-  if(!parsed.success)throw new Error('No se pudo guardar: el turno no tiene un formato válido.');
-  const v=parsed.data;
-  const {data,error}=await getSupabaseBrowserClient().rpc('assistant_save_turn',{
-    p_owner_id:ownerId,p_conversation_id:v.conversationId,p_user_message_id:v.userMessageId,p_assistant_message_id:v.assistantMessageId,
-    p_expected_tail:v.expectedTail,p_position:v.position,p_question:v.question,p_answer:v.answer,p_status:v.status,p_error:v.error??null,
-  });
-  if(error)throw persistenceError('No se pudo guardar la conversación. Reintentá el guardado.',error);
-  const row=conversationRpcSchema.safeParse(data);
-  if(!row.success)throw new Error('No se pudo confirmar el guardado. Reintentá el guardado.');
-  return mapConversation(row.data);
-}
 export async function renameConversation(id:string,title:string):Promise<Conversation> {
   const parsed=titleSchema.safeParse(title);
   if(!parsed.success)throw new Error('Ingresá un título de hasta 160 caracteres.');

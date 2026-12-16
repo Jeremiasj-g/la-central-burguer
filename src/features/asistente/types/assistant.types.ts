@@ -18,6 +18,7 @@ export type AssistantChat = DemoChat & {
   previous?:PreviousTurn[];
   error?:string;
   tailId?:string;
+  pending?:boolean;
 };
 export interface SaveTurnInput {
   conversationId:string;
@@ -30,3 +31,5 @@ export interface SaveTurnInput {
   status:TurnStatus;
   error?:string;
 }
+
+export type BeginTurnInput = Omit<SaveTurnInput,"answer"|"status"|"error">;

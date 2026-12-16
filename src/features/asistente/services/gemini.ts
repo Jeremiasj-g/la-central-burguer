@@ -1,10 +1,19 @@
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
-export async function streamGemini(question:string, signal:AbortSignal, onText:(text:string)=>void, history:{question:string;answer:string}[] = [], expectedOwner?:string) {
+import type { BeginTurnInput } from '../types/assistant.types';
+
+export class GeminiRequestError extends Error {}
+
+export async function streamGemini(turn:BeginTurnInput, signal:AbortSignal, onText:(text:string)=>void, expectedOwner:string) {
   const {data:{session}}=await getSupabaseBrowserClient().auth.getSession();
-  if(!session||(expectedOwner&&session.user.id!==expectedOwner))throw new Error('Iniciá sesión nuevamente.');
-  const response=await fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({question,synthetic:true,history}),signal});
-  if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(data?.error||'No se pudo consultar Gemini.');}
+  if(!session||(expectedOwner&&session.user.id!==expectedOwner))throw new GeminiRequestError('Iniciá sesión nuevamente.');
+  const response=await fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({...turn,synthetic:true}),signal});
+  if(!response.ok){
+    const data=await response.json().catch(()=>null);
+    const message=data?.error||'No se pudo consultar Gemini.';
+    if(response.status===502||!data)throw new Error(message);
+    throw new GeminiRequestError(message);
+  }
   if(!response.body)throw new Error('No se recibió una respuesta.');
   const reader=response.body.getReader();
   const decoder=new TextDecoder();

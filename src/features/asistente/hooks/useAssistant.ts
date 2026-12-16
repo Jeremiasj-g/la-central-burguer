@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { streamGemini } from '../services/gemini';
+import { GeminiRequestError, streamGemini } from '../services/gemini';
 import { DEMOS, type DemoChat } from '../demo';
-import type { AssistantChat, SaveTurnInput, TurnStatus } from '../types/assistant.types';
+import type { AssistantChat, BeginTurnInput } from '../types/assistant.types';
 import { conversationGroup } from '../mappers/assistant.mapper';
-import { loadConversation, saveTurn, renameConversation, deleteConversation } from '../services/assistant-conversations.service';
+import { loadConversation, renameConversation, deleteConversation } from '../services/assistant-conversations.service';
 import { useConversationHistory } from './useConversationHistory';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 
@@ -24,7 +24,7 @@ export function useAssistant() {
   const [openError,setOpenError]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
   const [saving,setSaving]=useState(false);
-  const [unsaved,setUnsaved]=useState<{owner:string;turn:SaveTurnInput}|null>(null);
+  const [unsaved,setUnsaved]=useState<{owner:string;turn:BeginTurnInput}|null>(null);
   const loadController=useRef<AbortController|null>(null);
   const mutation=useRef(false);
   const [selected,setSelected] = useState<string|null>(null);
@@ -133,20 +133,25 @@ export function useAssistant() {
     open(id);
     followOutput.current=true;
   }
-  async function persistTurn(owner:string,turn:SaveTurnInput) {
-    setSaving(true);setActionError(null);mutation.current=true;
+  async function reconcileTurn(owner:string,turn:BeginTurnInput) {
+    setSaving(true);mutation.current=true;
     try {
-      const saved=await saveTurn(owner,turn);
+      let loaded=await loadConversation(owner,turn.conversationId,AbortSignal.timeout(10000));
+      if(loaded.pending&&loaded.tailId===turn.assistantMessageId){
+        await new Promise(resolve=>setTimeout(resolve,500));
+        if(historyStore.ownerRef.current!==owner)return;
+        loaded=await loadConversation(owner,turn.conversationId,AbortSignal.timeout(10000));
+      }
       if(historyStore.ownerRef.current!==owner)return;
-      historyStore.upsert(saved,owner);
-      setChats(items=>items.map(item=>item.id===saved.id?{...item,title:saved.title,group:conversationGroup(saved.updatedAt),tailId:turn.assistantMessageId}:item));
-      setUnsaved(null);
+      if(loaded.tailId!==turn.assistantMessageId||loaded.pending)throw new Error('Todavía no se confirmó el turno. Volvé a consultar el historial.');
+      setChats(items=>[loaded,...items.filter(item=>item.id!==loaded.id)]);
+      setUnsaved(null);setActionError(null);
     }catch(error){
       if(historyStore.ownerRef.current===owner){
         setUnsaved({owner,turn});
-        setActionError(error instanceof Error?error.message:'No se pudo guardar la conversación.');
+        setActionError(error instanceof Error?error.message:'No se pudo confirmar el guardado.');
       }
-    }finally{mutation.current=false;setSaving(false);}
+    }finally{mutation.current=false;setSaving(false);if(historyStore.ownerRef.current===owner)historyStore.refresh();}
   }
   async function startLive(question:string, replaceIndex?:number) {
     if(running.current||mutation.current||unsaved||loadingHistory||openError||!question.trim())return;
@@ -156,7 +161,6 @@ export function useAssistant() {
     if(existing&&!existing.tailId){setActionError('Volvé a abrir la conversación antes de continuar.');return;}
     const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
-    const context=previous.filter(turn=>!turn.error&&turn.answer.trim()).slice(-6).map(turn=>({question:turn.question,answer:turn.answer.slice(0,12000)}));
     const id=existing?.id??crypto.randomUUID();
     const userMessageId=crypto.randomUUID(),assistantMessageId=crypto.randomUUID();
     const aborter=new AbortController();
@@ -165,28 +169,31 @@ export function useAssistant() {
     setLiveId(id);
     if(existing){setCopied(false);}else open(id);
     followOutput.current=true;
-    let fullAnswer='',errorMessage:string|undefined,status:TurnStatus='completed';
+    const turn:BeginTurnInput={conversationId:id,userMessageId,assistantMessageId,expectedTail:existing?.tailId??null,position:previous.length*2,question};
+    let fullAnswer='',rejected=false;
     try {
-      await streamGemini(question,aborter.signal,text=>{
+      await streamGemini(turn,aborter.signal,text=>{
         fullAnswer+=text;
         if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,answer:fullAnswer}:item));
-      },context,owner);
-      if(!fullAnswer.trim())throw new Error('Gemini no devolvió texto.');
+      },owner);
     }catch(error){
-      status=aborter.signal.aborted?'interrupted':'error';
-      errorMessage=(aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.').slice(0,500);
-      if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,error:errorMessage}:item));
+      rejected=error instanceof GeminiRequestError;
+      const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
+      if(historyStore.ownerRef.current===owner){
+        if(rejected){
+          setChats(items=>existing?[existing,...items.filter(item=>item.id!==id)]:items.filter(item=>item.id!==id));
+          if(!existing)open(null);
+          setActionError(message);
+        }else setChats(items=>items.map(item=>item.id===id?{...item,error:message}:item));
+      }
     }finally{
       controller.current=null;setLiveId(null);
-      if(historyStore.ownerRef.current===owner){
-        await persistTurn(owner,{conversationId:id,userMessageId,assistantMessageId,expectedTail:existing?.tailId??null,
-          position:previous.length*2,question,answer:fullAnswer,status,error:errorMessage});
-      }
+      if(historyStore.ownerRef.current===owner&&!rejected)await reconcileTurn(owner,turn);
       running.current=false;
     }
   }
   useAdminUnsavedChanges(!!unsaved||saving||!!liveId||((dialog?.kind==='edit'||dialog?.kind==='rename')&&dialogValue.trim()!==dialog.original));
-  function retrySave(){if(unsaved&&!mutation.current&&historyStore.ownerRef.current===unsaved.owner)void persistTurn(unsaved.owner,unsaved.turn);}
+  function retrySave(){if(unsaved&&!mutation.current&&historyStore.ownerRef.current===unsaved.owner)void reconcileTurn(unsaved.owner,unsaved.turn);}
   const busy=!!run||!!liveId||saving;
   function requestLive(question:string,index?:number) {
     if(busy||unsaved||loadingHistory||openError||!question.trim())return;

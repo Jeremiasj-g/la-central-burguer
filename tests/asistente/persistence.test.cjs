@@ -39,28 +39,15 @@ test('validación de turno completo, interrumpido, vacío y límites',()=>{
   assert.ok(!schemas.saveTurnSchema.safeParse({...input,position:1}).success);
   assert.ok(!schemas.saveTurnSchema.safeParse({...input,userMessageId:assistantId}).success);
 });
-function service(rpc) {
-  return loadSource('src/features/asistente/services/assistant-conversations.service.ts',{
-    '@/lib/supabase/client':{getSupabaseBrowserClient:()=>({rpc})},
-    '../mappers/assistant.mapper':mapper,
-    '../schemas/assistant.schema':schemas
-  });
-}
-test('servicio envía dueño, posición e IDs sin volver a generar clave al reintentar',async()=>{
-  const calls=[];
-  const svc=service(async(name,params)=>{calls.push([name,params]);return {data:row,error:null};});
-  const result=await svc.saveTurn(owner,input);
-  await svc.saveTurn(owner,input);
-  assert.equal(result.id,id);assert.deepEqual(calls[0],calls[1]);
-  assert.equal(calls[0][0],'assistant_save_turn');assert.equal(calls[0][1].p_owner_id,owner);
-  assert.equal(calls[0][1].p_expected_tail,null); assert.equal(calls[0][1].p_assistant_message_id,assistantId);
+test('inicio de turno no acepta contexto ni respuesta del navegador',()=>{
+  const turn={conversationId:id,userMessageId:userId,assistantMessageId:assistantId,expectedTail:null,position:0,question:'QA'};
+  assert.ok(schemas.beginTurnSchema.safeParse({...turn,synthetic:true}).success);
+  assert.ok(!schemas.beginTurnSchema.safeParse({...turn,synthetic:true,history:[]}).success);
+  assert.ok(!schemas.beginTurnSchema.safeParse({...turn,synthetic:true,answer:'QA'}).success);
+  assert.ok(!schemas.beginTurnSchema.safeParse({...turn,synthetic:true,position:2000}).success);
+  assert.ok(!schemas.contextSchema.safeParse(Array(7).fill({question:'Q',answer:'A'})).success);
 });
-test('servicio no declara éxito con error, conflicto o payload inválido',async()=>{
-  await assert.rejects(service(async()=>({data:null,error:{code:'40001'}})).saveTurn(owner,input),/cambió/);
-  await assert.rejects(service(async()=>({data:null,error:null})).saveTurn(owner,input),/confirmar/);
-  await assert.rejects(service(async()=>({data:row,error:null})).saveTurn(owner,{...input,position:1}),/formato/);
-});
-
+const beginInput={conversationId:id,userMessageId:userId,assistantMessageId:assistantId,expectedTail:null,position:0,question:'QA'};
 function geminiService(session) {
   return loadSource('src/features/asistente/services/gemini.ts',{
     '@/lib/supabase/client':{getSupabaseBrowserClient:()=>({auth:{getSession:async()=>({data:{session}})}})}
@@ -68,19 +55,31 @@ function geminiService(session) {
 }
 test('stream rechaza una sesión que cambió antes de enviar contexto',async()=>{
   const svc=geminiService({user:{id:'another'},access_token:'synthetic'});
-  await assert.rejects(svc.streamGemini('QA',new AbortController().signal,()=>{},[],owner),/sesión/);
+  await assert.rejects(svc.streamGemini(beginInput,new AbortController().signal,()=>{},owner),/sesión/);
 });
 test('stream sin evento final no se considera exitoso',async t=>{
   t.mock.method(globalThis,'fetch',async()=>new Response('data: {"candidates":[{"content":{"parts":[{"text":"Parcial"}]}}]}\n\n'));
   const svc=geminiService({user:{id:owner},access_token:'synthetic'});
   let partial='';
-  await assert.rejects(svc.streamGemini('QA',new AbortController().signal,text=>partial+=text,[],owner),/antes de completarse/);
+  await assert.rejects(svc.streamGemini(beginInput,new AbortController().signal,text=>partial+=text,owner),/antes de completarse/);
   assert.equal(partial,'Parcial');
 });
 test('stream con evento de finalización devuelve el texto',async t=>{
   t.mock.method(globalThis,'fetch',async()=>new Response('data: {"candidates":[{"content":{"parts":[{"text":"QA"}]}}]}\n\ndata: {"candidates":[{"finishReason":"STOP"}]}\n\n'));
   const svc=geminiService({user:{id:owner},access_token:'synthetic'});
   let text='';
-  await svc.streamGemini('QA',new AbortController().signal,fragment=>text+=fragment,[],owner);
+  await svc.streamGemini(beginInput,new AbortController().signal,fragment=>text+=fragment,owner);
   assert.equal(text,'QA');
+});
+
+test('el request sólo incluye identificadores y pregunta, no historia',async t=>{
+  t.mock.method(globalThis,'fetch',async (_url,options)=>{
+    assert.deepEqual(JSON.parse(options.body),{...beginInput,synthetic:true});
+    return new Response('data: {"candidates":[{"content":{"parts":[{"text":"QA"}]}}]}\n\ndata: {"candidates":[{"finishReason":"STOP"}]}\n\n');
+  });
+  await geminiService({user:{id:owner},access_token:'synthetic'}).streamGemini(beginInput,new AbortController().signal,()=>{},owner);
+});
+test('mapper identifica turno pendiente recuperable',()=>{
+  const chat=mapper.mapConversationChat(conversation,[question,{...answer,parts:[],status:'pending'}]);
+  assert.equal(chat.pending,true);assert.match(chat.error,/pendiente/);
 });
