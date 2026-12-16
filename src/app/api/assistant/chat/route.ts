@@ -1,9 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 import { after } from 'next/server';
 import { beginTurnSchema, contextSchema } from '@/features/asistente/schemas/assistant.schema';
-import type { TurnStatus } from '@/features/asistente/types/assistant.types';
-import { streamText, type ModelMessage, APICallError } from 'ai';
+import { streamText, type ModelMessage } from 'ai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { generateAssistantResponse } from '@/features/asistente/services/assistant-generation.server';
 import { env } from '@/lib/config/env';
 
 export const runtime = 'nodejs';
@@ -28,7 +28,7 @@ export async function POST(request:Request) {
   if(!parsed.success)return failure('Ingresá una consulta de prueba de hasta 3000 caracteres.',400);
   const key=process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   const model=process.env.ASSISTANT_AI_MODEL||'gemini-3.5-flash-lite';
-  if(!key||!/^gemini-[a-z0-9.-]+$/.test(model))return failure('Revisá la clave y el modelo de Gemini.',503);
+  if(!key||!/^gemini-[a-z0-9.-]{1,100}$/.test(model))return failure('Revisá la clave y el modelo de Gemini.',503);
   const now=Date.now();
   for(const [id,time] of lastRequest)if(now-time>60000)lastRequest.delete(id);
   if(now-(lastRequest.get(user.id)||0)<10000)return failure('Esperá unos segundos antes de otra consulta.',429);
@@ -41,7 +41,8 @@ export async function POST(request:Request) {
   if(beginError)return failure(beginError.code==='40001'||beginError.code==='23505'?'La conversación cambió o tiene una respuesta pendiente. Volvé a abrirla.':'No se pudo iniciar la conversación.',beginError.code==='42501'?403:beginError.code==='40001'||beginError.code==='23505'?409:502);
   const context=contextSchema.safeParse(history);
   const cancel=new AbortController();
-  const signal=AbortSignal.any([request.signal,cancel.signal,AbortSignal.timeout(45000)]);
+  const timeout=AbortSignal.timeout(45000);
+  const signal=AbortSignal.any([request.signal,cancel.signal,timeout]);
   const messages:ModelMessage[]=[];
   if(context.success)for(const turn of context.data)messages.push({role:'user',content:turn.question},{role:'assistant',content:turn.answer});
   messages.push({role:'user',content:v.question});
@@ -56,38 +57,26 @@ export async function POST(request:Request) {
         catch{disconnected=true;cancel.abort();}
       };
       completion=(async()=>{
-        let answer='',status:TurnStatus='error',errorMessage='No se pudo consultar Gemini.',finishReason='STOP';
-        try{
-          if(!context.success)throw new Error('Contexto inválido');
-          const result=streamText({
-            model:createGoogleGenerativeAI({apiKey:key})(model),
-            system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. No incluyas HTML ni imágenes externas.',
-            messages,maxOutputTokens:2048,maxRetries:0,abortSignal:signal,onError:()=>{},
-          });
-          for await(const value of result.fullStream){
-            if(value.type==='text-delta'){answer+=value.text;emit({candidates:[{content:{parts:[{text:value.text}]}}]});}
-            if(value.type==='error'){
-              const code=APICallError.isInstance(value.error)?value.error.statusCode:undefined;
-              errorMessage=code===429?'Cuota de Gemini agotada o límite alcanzado.':code===401||code===403?'Gemini rechazó la clave o el acceso al modelo.':code===404?'Modelo de Gemini no disponible.':'No se pudo consultar Gemini.';
-              break;
-            }
-            if(value.type==='abort'){status='interrupted';errorMessage='Respuesta interrumpida o tiempo de espera agotado.';break;}
-            if(value.type==='finish'){
-              if((value.finishReason==='stop'||value.finishReason==='length')&&answer.trim()){
-                status='completed';finishReason=value.finishReason==='length'?'MAX_TOKENS':'STOP';
-              }else errorMessage='Gemini no pudo completar la respuesta.';
-              break;
-            }
-          }
-        }catch{errorMessage='La conexión con Gemini se interrumpió.';}
-        if(signal.aborted&&status!=='completed'){status='interrupted';errorMessage='Respuesta interrumpida o tiempo de espera agotado.';}
+        const generation=await generateAssistantResponse({model,contextTurns:context.success?context.data.length:0,contextValid:context.success,signal,timeout,
+          createStream:onError=>{
+            return streamText({
+              model:createGoogleGenerativeAI({apiKey:key})(model),
+              system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. No incluyas HTML ni imágenes externas.',
+              messages,maxOutputTokens:2048,maxRetries:0,abortSignal:signal,onError:({error})=>onError(error),
+            }).fullStream;
+          },
+          onText:text=>emit({candidates:[{content:{parts:[{text}]}}]}),
+        });
+        const {answer,status,errorMessage,finishReason,diagnostics}=generation;
+        // Exclusivamente campos estructurados y acotados, nunca prompts ni errores crudos.
+        console.info('[assistant.generation]',JSON.stringify({messageId:v.assistantMessageId,status,...diagnostics}));
         // La cancelación del navegador no cancela esta escritura independiente.
         const args={p_owner_id:user.id,p_conversation_id:v.conversationId,p_assistant_message_id:v.assistantMessageId,
-          p_answer:answer,p_status:status,p_error:status==='completed'?null:errorMessage};
+          p_answer:answer,p_status:status,p_error:status==='completed'?null:errorMessage,p_diagnostics:diagnostics};
         let saved=false;
         for(let attempt=0;attempt<2&&!saved;attempt++){
           try{
-            const {data,error}=await supabase.rpc('assistant_finish_turn',args).abortSignal(AbortSignal.timeout(5000));
+            const {data,error}=await supabase.rpc('assistant_finish_turn_diagnostic',args).abortSignal(AbortSignal.timeout(5000));
             saved=!error&&data===true;
             if(error&&(error.code==='40001'||error.code==='42501'||error.code==='22023'))break;
           }catch{/* Reintento acotado e idempotente. */}
