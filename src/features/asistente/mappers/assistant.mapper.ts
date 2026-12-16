@@ -1,0 +1,48 @@
+import type { Json } from '@/lib/supabase/database.types';
+import type { AssistantChat, Conversation, ConversationRow, MessageRow, PreviousTurn } from '../types/assistant.types';
+
+export function mapConversation(row:ConversationRow):Conversation {
+  return {id:row.id,title:row.title,updatedAt:row.updated_at,pinned:row.pinned,archivedAt:row.archived_at};
+}
+
+const argentinaDay = (date:Date) => new Intl.DateTimeFormat('en-CA',{
+  timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'
+}).formatToParts(date).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]);
+
+function dayNumber(date:Date) {
+  const parts=Object.fromEntries(argentinaDay(date));
+  return Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day))/86400000;
+}
+export function conversationGroup(updatedAt:string,now=new Date()):string {
+  const elapsed=dayNumber(now)-dayNumber(new Date(updatedAt));
+  return elapsed<=0?'Hoy':elapsed===1?'Ayer':elapsed<=7?'Últimos 7 días':'Anteriores';
+}
+function readText(parts:Json):string {
+  if(!Array.isArray(parts))throw new Error('El contenido de la conversación no es válido.');
+  return parts.map(part=> {
+    if(!part||typeof part!=='object'||Array.isArray(part)||part.type!=='text'||typeof part.text!=='string')
+      throw new Error('Esta conversación contiene un formato todavía no compatible.');
+    return part.text;
+  }).join('');
+}
+function readError(row:MessageRow):string|undefined {
+  if(row.status==='completed')return undefined;
+  const metadata=row.metadata;
+  if(metadata&&typeof metadata==='object'&&!Array.isArray(metadata)&&typeof metadata.error==='string')return metadata.error;
+  return row.status==='pending'?'La respuesta no se completó. Podés regenerarla.':row.status==='interrupted'?'Respuesta detenida.':'No se pudo generar la respuesta.';
+}
+
+export function mapConversationChat(conversation:Conversation,rows:MessageRow[]):AssistantChat {
+  const turns:PreviousTurn[]=[];
+  for(let i=0;i<rows.length;i+=2) {
+    const question=rows[i], answer=rows[i+1];
+    if(question.conversation_id!==conversation.id||question.role!=='user'||question.position!==i||
+      !answer||answer.conversation_id!==conversation.id||answer.role!=='assistant'||answer.position!==i+1)
+      throw new Error('El historial tiene mensajes incompletos o desordenados.');
+    turns.push({question:readText(question.parts),answer:readText(answer.parts),error:readError(answer)});
+  }
+  const last=turns.pop();
+  if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');
+  return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,
+    previous:turns,tailId:rows[rows.length-1].id,...last};
+}

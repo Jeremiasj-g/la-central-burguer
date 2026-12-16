@@ -1,0 +1,32 @@
+import type { Database } from '@/lib/supabase/database.types';
+import type { DemoChat } from '../demo';
+
+export type ConversationRow = Database['public']['Tables']['assistant_conversations']['Row'];
+export type MessageRow = Database['public']['Tables']['assistant_messages']['Row'];
+export type TurnStatus = 'completed' | 'interrupted' | 'error';
+export type PreviousTurn = {question:string;answer:string;error?:string};
+
+export interface Conversation {
+  id: string;
+  title: string;
+  updatedAt: string;
+  pinned: boolean;
+  archivedAt: string | null;
+}
+export type AssistantChat = DemoChat & {
+  real?:boolean;
+  previous?:PreviousTurn[];
+  error?:string;
+  tailId?:string;
+};
+export interface SaveTurnInput {
+  conversationId:string;
+  userMessageId:string;
+  assistantMessageId:string;
+  expectedTail:string|null;
+  position:number;
+  question:string;
+  answer:string;
+  status:TurnStatus;
+  error?:string;
+}

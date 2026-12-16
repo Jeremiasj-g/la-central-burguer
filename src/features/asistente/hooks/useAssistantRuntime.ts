@@ -4,7 +4,7 @@ import { useExternalStoreRuntime, type ThreadMessageLike } from '@assistant-ui/r
 import type { AssistantState } from './useAssistant';
 
 export function useAssistantRuntime(state: AssistantState) {
-  const {chat,answer,activeRun,live,loadingHistory,dialog,busy,send,stop}=state;
+  const {chat,answer,activeRun,live,loadingHistory,dialog,busy,unsaved,openError,send,stop}=state;
   const runtimeMessages: ThreadMessageLike[] = chat ? [...(chat.previous??[]),{question:chat.question,answer:answer??'',error:chat.error}].flatMap((turn,index):ThreadMessageLike[]=>[
     {id:chat.id+'-user-'+index,role:'user',content:[{type:'text',text:turn.question}]},
     {id:chat.id+'-assistant-'+index,role:'assistant',content:[{type:'text',text:turn.answer}]}
@@ -13,8 +13,8 @@ export function useAssistantRuntime(state: AssistantState) {
     messages:runtimeMessages,
     convertMessage: message => message,
     isRunning:!!activeRun||live,
-    isDisabled:loadingHistory||!!dialog,
-    isSendDisabled:busy,
+    isDisabled:loadingHistory||!!dialog||!!openError,
+    isSendDisabled:busy||!!unsaved||!!openError,
     onNew:async message=>{
       const text=message.content.map(part=>part.type==='text'?part.text:'').join('');
       send(text);

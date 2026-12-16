@@ -1,0 +1,86 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Node tests use CommonJS. */
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {loadSource}=require('../personal/helpers/load-source.cjs');
+const {randomUUID}=require('node:crypto');
+const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts');
+const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
+const id=randomUUID(),owner=randomUUID(),userId=randomUUID(),assistantId=randomUUID();
+const row={id,owner_id:owner,title:'QA sintético',model:null,pinned:false,archived_at:null,
+  created_at:'2026-12-16T12:00:00+00:00',updated_at:'2026-12-16T12:01:00+00:00'};
+const conversation=mapper.mapConversation(row);
+const question={id:userId,conversation_id:id,position:0,role:'user',parts:[{type:'text',text:'Consulta'}],status:'completed',metadata:{}};
+const answer={id:assistantId,conversation_id:id,position:1,role:'assistant',parts:[{type:'text',text:'A'},{type:'text',text:'B'}],status:'completed',metadata:{}};
+const input={conversationId:id,userMessageId:userId,assistantMessageId:assistantId,expectedTail:null,position:0,question:'QA',answer:'680000',status:'completed'};
+test('mapear conversación conserva su identidad y fecha',()=>{assert.equal(conversation.id,id);assert.equal(conversation.updatedAt,row.updated_at);assert.equal(conversation.title,row.title);});
+test('agrupar historial en la zona Argentina, incluso cambio de día UTC',()=>{
+  const now=new Date('2026-12-17T01:00:00Z'); // 16 de diciembre, 22:00 local.
+  assert.equal(mapper.conversationGroup('2026-12-16T03:01:00Z',now),'Hoy');
+  assert.equal(mapper.conversationGroup('2026-12-16T02:59:00Z',now),'Ayer');
+  assert.equal(mapper.conversationGroup('2026-12-10T12:00:00Z',now),'Últimos 7 días');
+  assert.equal(mapper.conversationGroup('2026-11-30T12:00:00Z',now),'Anteriores');
+});
+test('reconstruir turnos ordenados y conservar identificador de versión',()=>{
+  const chat=mapper.mapConversationChat(conversation,[question,answer,{...question,id:randomUUID(),position:2,parts:[{type:'text',text:'Segunda'}]},{...answer,id:'last',position:3,status:'interrupted',metadata:{error:'Detenida'}}]);
+  assert.equal(chat.question,'Segunda');assert.equal(chat.answer,'AB');assert.equal(chat.error,'Detenida');
+  assert.equal(chat.previous.length,1);assert.equal(chat.previous[0].answer,'AB');assert.equal(chat.tailId,'last');
+});
+test('rechazar contenido ajeno, desordenado o incompatible',()=>{
+  assert.throws(()=>mapper.mapConversationChat(conversation,[question,{...answer,conversation_id:'other'}]));
+  assert.throws(()=>mapper.mapConversationChat(conversation,[question]));
+  assert.throws(()=>mapper.mapConversationChat(conversation,[question,{...answer,parts:[{type:'file'}]}]));
+});
+test('validación de turno completo, interrumpido, vacío y límites',()=>{
+  assert.ok(schemas.saveTurnSchema.safeParse(input).success);
+  assert.ok(schemas.saveTurnSchema.safeParse({...input,answer:'',status:'interrupted',error:'Detenida'}).success);
+  assert.ok(!schemas.saveTurnSchema.safeParse({...input,answer:''}).success);
+  assert.ok(!schemas.saveTurnSchema.safeParse({...input,question:'x'.repeat(3001)}).success);
+  assert.ok(!schemas.saveTurnSchema.safeParse({...input,position:1}).success);
+  assert.ok(!schemas.saveTurnSchema.safeParse({...input,userMessageId:assistantId}).success);
+});
+function service(rpc) {
+  return loadSource('src/features/asistente/services/assistant-conversations.service.ts',{
+    '@/lib/supabase/client':{getSupabaseBrowserClient:()=>({rpc})},
+    '../mappers/assistant.mapper':mapper,
+    '../schemas/assistant.schema':schemas
+  });
+}
+test('servicio envía dueño, posición e IDs sin volver a generar clave al reintentar',async()=>{
+  const calls=[];
+  const svc=service(async(name,params)=>{calls.push([name,params]);return {data:row,error:null};});
+  const result=await svc.saveTurn(owner,input);
+  await svc.saveTurn(owner,input);
+  assert.equal(result.id,id);assert.deepEqual(calls[0],calls[1]);
+  assert.equal(calls[0][0],'assistant_save_turn');assert.equal(calls[0][1].p_owner_id,owner);
+  assert.equal(calls[0][1].p_expected_tail,null); assert.equal(calls[0][1].p_assistant_message_id,assistantId);
+});
+test('servicio no declara éxito con error, conflicto o payload inválido',async()=>{
+  await assert.rejects(service(async()=>({data:null,error:{code:'40001'}})).saveTurn(owner,input),/cambió/);
+  await assert.rejects(service(async()=>({data:null,error:null})).saveTurn(owner,input),/confirmar/);
+  await assert.rejects(service(async()=>({data:row,error:null})).saveTurn(owner,{...input,position:1}),/formato/);
+});
+
+function geminiService(session) {
+  return loadSource('src/features/asistente/services/gemini.ts',{
+    '@/lib/supabase/client':{getSupabaseBrowserClient:()=>({auth:{getSession:async()=>({data:{session}})}})}
+  });
+}
+test('stream rechaza una sesión que cambió antes de enviar contexto',async()=>{
+  const svc=geminiService({user:{id:'another'},access_token:'synthetic'});
+  await assert.rejects(svc.streamGemini('QA',new AbortController().signal,()=>{},[],owner),/sesión/);
+});
+test('stream sin evento final no se considera exitoso',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('data: {"candidates":[{"content":{"parts":[{"text":"Parcial"}]}}]}\n\n'));
+  const svc=geminiService({user:{id:owner},access_token:'synthetic'});
+  let partial='';
+  await assert.rejects(svc.streamGemini('QA',new AbortController().signal,text=>partial+=text,[],owner),/antes de completarse/);
+  assert.equal(partial,'Parcial');
+});
+test('stream con evento de finalización devuelve el texto',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('data: {"candidates":[{"content":{"parts":[{"text":"QA"}]}}]}\n\ndata: {"candidates":[{"finishReason":"STOP"}]}\n\n'));
+  const svc=geminiService({user:{id:owner},access_token:'synthetic'});
+  let text='';
+  await svc.streamGemini('QA',new AbortController().signal,fragment=>text+=fragment,[],owner);
+  assert.equal(text,'QA');
+});

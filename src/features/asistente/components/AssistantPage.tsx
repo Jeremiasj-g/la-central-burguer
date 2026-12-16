@@ -13,13 +13,13 @@ import { action } from './assistantStyles';
 export function AssistantPage() {
   const state=useAssistant();
   const runtime=useAssistantRuntime(state);
-  const {historyToggle,sidebar,setSidebar,run,liveId,mode,open,setMode}=state;
+  const {historyToggle,sidebar,setSidebar,mode,open,setMode,busy,unsaved}=state;
   return <AssistantRuntimeProvider runtime={runtime}><section className="flex min-h-[540px] h-[calc(100dvh-140px)] overflow-hidden rounded-2xl border border-neutral-200 bg-white text-neutral-900">
     <AssistantSidebar state={state}/>
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex min-h-14 items-center gap-2 border-b border-neutral-100 px-3 sm:px-5">
         <button ref={historyToggle} className={action} onClick={()=>setSidebar(value=>!value)} aria-expanded={sidebar} aria-label={sidebar?"Ocultar historial":"Mostrar historial"}><Menu size={18}/></button>
-        <Sparkles size={18} className="text-central-orange"/><h1 className="min-w-0 truncate text-sm font-semibold">Central Assistant</h1><div className="ml-auto flex gap-1 rounded-lg bg-neutral-100 p-1" role="group" aria-label="Modo del asistente">{(['demo','gemini'] as const).map(value=><button key={value} type="button" disabled={!!run||!!liveId} aria-pressed={mode===value} onClick={()=>{if(value!==mode){open(null);setMode(value);}}} className={'rounded-md px-2 py-1 text-xs transition-colors duration-200 disabled:opacity-50 '+(mode===value?'bg-white shadow-sm font-medium':'text-neutral-500')}>{value==='demo'?'Demo':'Gemini'}</button>)}</div>
+        <Sparkles size={18} className="text-central-orange"/><h1 className="min-w-0 truncate text-sm font-semibold">Central Assistant</h1><div className="ml-auto flex gap-1 rounded-lg bg-neutral-100 p-1" role="group" aria-label="Modo del asistente">{(['demo','gemini'] as const).map(value=><button key={value} type="button" disabled={busy||!!unsaved} aria-pressed={mode===value} onClick={()=>{if(value!==mode){open(null);setMode(value);}}} className={'rounded-md px-2 py-1 text-xs transition-colors duration-200 disabled:opacity-50 '+(mode===value?'bg-white shadow-sm font-medium':'text-neutral-500')}>{value==='demo'?'Demo':'Gemini'}</button>)}</div>
       </header>
       <AssistantThread state={state}/>
       <AssistantComposer state={state}/>

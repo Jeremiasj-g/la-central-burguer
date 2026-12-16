@@ -27,6 +27,21 @@ type TableDefinition<Row, Insert, Update> = {
 export interface Database {
   public: {
     Tables: {
+      assistant_conversations: TableDefinition<
+        {id:string;owner_id:string;title:string;model:string|null;pinned:boolean;archived_at:string|null;created_at:string;updated_at:string},
+        {id?:string;title:string;model?:string|null;pinned?:boolean;archived_at?:string|null},
+        {title?:string;model?:string|null;pinned?:boolean;archived_at?:string|null}
+      >;
+      assistant_messages: TableDefinition<
+        {id:string;conversation_id:string;position:number;role:'user'|'assistant';parts:Json;status:'pending'|'completed'|'interrupted'|'error';metadata:Json;created_at:string;updated_at:string},
+        {id?:string;conversation_id:string;position:number;role:'user'|'assistant';parts:Json;status?:'pending'|'completed'|'interrupted'|'error';metadata?:Json},
+        {parts?:Json;status?:'pending'|'completed'|'interrupted'|'error';metadata?:Json}
+      >;
+      assistant_usage: TableDefinition<
+        {message_id:string;model:string;input_tokens:number|null;output_tokens:number|null;duration_ms:number;status:'completed'|'interrupted'|'error';created_at:string},
+        never,
+        never
+      >;
       staff_attendance: TableDefinition<
         { id:string; employee_id:string; work_date:string; attendance_kind:'present'|'absent'; approval_status:'pending'|'approved'; notes:string|null; rate_id:string|null; special_rate_id:string|null; amount_snapshot:number|null; approved_by:string|null; approved_at:string|null; created_at:string; updated_at:string },
         never,
@@ -236,6 +251,7 @@ export interface Database {
       };
     };
     Functions: {
+      assistant_save_turn: { Args: {p_owner_id:string;p_conversation_id:string;p_user_message_id:string;p_assistant_message_id:string;p_expected_tail:string|null;p_position:number;p_question:string;p_answer:string;p_status:'completed'|'interrupted'|'error';p_error:string|null}; Returns: Json };
       admin_save_counter_sale: { Args: {payload:Json}; Returns: Json };
       admin_counter_sales_page: { Args: {p_search?:string;p_status?:string;p_payment?:string;p_mode?:string;p_sort?:string;p_desc?:boolean;p_page?:number};Returns:Json };
       admin_orders_page: { Args: { p_search?: string; p_status?: string; p_delivery?: string; p_sort?: string; p_desc?: boolean; p_page?: number }; Returns: Json };

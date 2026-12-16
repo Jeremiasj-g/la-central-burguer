@@ -1,14 +1,14 @@
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
-export async function streamGemini(question:string, signal:AbortSignal, onText:(text:string)=>void, history:{question:string;answer:string}[] = []) {
+export async function streamGemini(question:string, signal:AbortSignal, onText:(text:string)=>void, history:{question:string;answer:string}[] = [], expectedOwner?:string) {
   const {data:{session}}=await getSupabaseBrowserClient().auth.getSession();
-  if(!session)throw new Error('Iniciá sesión nuevamente.');
+  if(!session||(expectedOwner&&session.user.id!==expectedOwner))throw new Error('Iniciá sesión nuevamente.');
   const response=await fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({question,synthetic:true,history}),signal});
   if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(data?.error||'No se pudo consultar Gemini.');}
   if(!response.body)throw new Error('No se recibió una respuesta.');
   const reader=response.body.getReader();
   const decoder=new TextDecoder();
-  let buffer='',received=false;
+  let buffer='',received=false,finished=false;
   function processEvent(event:string) {
     const raw=event.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
     if(!raw||raw==='[DONE]')return;
@@ -18,7 +18,10 @@ export async function streamGemini(question:string, signal:AbortSignal, onText:(
     for(const part of candidate?.content?.parts??[]) {
       if(typeof part.text==='string'&&!part.thought){received=true;onText(part.text);}
     }
-    if(candidate?.finishReason&&!['STOP','MAX_TOKENS'].includes(candidate.finishReason))throw new Error('Gemini no pudo completar la respuesta.');
+    if(candidate?.finishReason){
+      if(!['STOP','MAX_TOKENS'].includes(candidate.finishReason))throw new Error('Gemini no pudo completar la respuesta.');
+      finished=true;
+    }
   }
   try{
     while(true){
@@ -29,6 +32,7 @@ export async function streamGemini(question:string, signal:AbortSignal, onText:(
       for(const event of events)processEvent(event);
       if(done){if(buffer.trim())processEvent(buffer);break;}
     }
+    if(!finished)throw new Error('La respuesta terminó antes de completarse.');
     if(!received)throw new Error('Gemini no devolvió texto.');
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }

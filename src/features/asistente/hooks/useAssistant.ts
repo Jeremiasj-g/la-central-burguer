@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { streamGemini } from '../services/gemini';
 import { DEMOS, type DemoChat } from '../demo';
-
-type PreviousTurn = {question:string;answer:string;error?:string};
+import type { AssistantChat, SaveTurnInput, TurnStatus } from '../types/assistant.types';
+import { conversationGroup } from '../mappers/assistant.mapper';
+import { loadConversation, saveTurn, renameConversation, deleteConversation } from '../services/assistant-conversations.service';
+import { useConversationHistory } from './useConversationHistory';
+import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 
 const discountAnswer = [
   'El módulo de Descuentos te permite crear promociones para tus productos y configurar cuándo se aplican automáticamente a una venta.',
@@ -17,7 +20,13 @@ const discountAnswer = [
 ].join('\n\n');
 
 export function useAssistant() {
-  const [chats,setChats] = useState<(DemoChat & {real?:boolean; error?:string; previous?:PreviousTurn[]})[]>(DEMOS);
+  const [chats,setChats] = useState<AssistantChat[]>(DEMOS);
+  const [openError,setOpenError]=useState<string|null>(null);
+  const [actionError,setActionError]=useState<string|null>(null);
+  const [saving,setSaving]=useState(false);
+  const [unsaved,setUnsaved]=useState<{owner:string;turn:SaveTurnInput}|null>(null);
+  const loadController=useRef<AbortController|null>(null);
+  const mutation=useRef(false);
   const [selected,setSelected] = useState<string|null>(null);
   const [loadingId,setLoadingId] = useState<string|null>(null);
   const [query,setQuery] = useState('');
@@ -27,18 +36,23 @@ export function useAssistant() {
   const [mode,setMode] = useState<'demo'|'gemini'>('demo');
   const [liveId,setLiveId] = useState<string|null>(null);
   const controller = useRef<AbortController|null>(null);
-  useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>()=>{controller.current?.abort();loadController.current?.abort();},[]);
+  const [dialog,setDialog]=useState<{kind:'edit'|'rename'|'delete'|'send'|'discard';id?:string;index?:number;original?:string;question?:string}|null>(null);
+  const [dialogValue,setDialogValue]=useState('');
+  const clearPrivateHistory=useCallback(()=>{
+    controller.current?.abort();loadController.current?.abort();
+    setChats(items=>items.filter(item=>!item.real));
+    setSelected(null);setLoadingId(null);setLiveId(null);setUnsaved(null);setActionError(null);setOpenError(null);setDialog(null);
+  },[]);
+  const historyStore=useConversationHistory(clearPrivateHistory);
   const running = useRef(false);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const chat = chats.find(item=>item.id===selected);
-  const visible = chats.filter(item=>item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const localItems=chats.filter(item=>!item.real||((item.id===liveId||item.id===unsaved?.turn.conversationId||(saving&&item.id===selected))&&!historyStore.items.some(stored=>stored.id===item.id)));
+  const visible=[...historyStore.items.map(item=>({id:item.id,title:item.title,group:conversationGroup(item.updatedAt),real:true})),...localItems]
+    .filter(item=>item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const loadingHistory = loadingId !== null && loadingId === selected;
-  useEffect(()=>{
-    if(!loadingId)return;
-    const timer=window.setTimeout(()=>setLoadingId(null),800);
-    return ()=>window.clearTimeout(timer);
-  },[loadingId]);
   const activeRun = run?.id === chat?.id ? run : null;
   const live = !!chat && liveId===chat.id;
   const streaming = activeRun?.phase === 'streaming' || (live && !!chat?.answer);
@@ -75,6 +89,7 @@ export function useAssistant() {
     if(area && !loadingHistory && followOutput.current && (activeRun || live)) area.scrollTop=area.scrollHeight;
   },[activeRun,loadingHistory,live,chat?.answer]);
 
+  function handleScroll(){const area=scrollArea.current;if(area)followOutput.current=area.scrollHeight-area.scrollTop-area.clientHeight<150;}
   function stop() {
     if(controller.current){controller.current.abort();return;}
     if (!run) return;
@@ -82,13 +97,32 @@ export function useAssistant() {
     setChats(items=>items.map(item=>item.id===current.id?{...item,answer:current.phase==='thinking'?'Simulación detenida.':item.answer.slice(0,current.length)+'\n\n[Simulación detenida]',rows:current.revealed>=1?item.rows:undefined,bars:current.revealed>=2?item.bars:undefined,report:current.revealed>=3?item.report:undefined}:item));
     running.current=false;setRun(null);
   }
-  function open(id:string|null) {setLoadingId(null);followOutput.current=false;setSelected(id);setCopied(false);scrollArea.current?.scrollTo({top:0});}
-  function openHistory(id:string) {
-    if(id===selected)return;
-    open(id);
+  function open(id:string|null) {
+    loadController.current?.abort();loadController.current=null;
+    setLoadingId(null);setOpenError(null);setActionError(null);followOutput.current=false;
+    setSelected(id);setCopied(false);scrollArea.current?.scrollTo({top:0});
+  }
+  async function openHistory(id:string) {
+    if(running.current||mutation.current||unsaved)return;
+    const summary=historyStore.items.find(item=>item.id===id);
     const target=chats.find(item=>item.id===id);
-    setMode(target?.real?'gemini':'demo');
-    if(run?.id!==id&&liveId!==id)setLoadingId(id);
+    const real=!!summary||!!target?.real||(selected===id&&!!openError);
+    if(!target&&!real)return;
+    open(id);
+    setMode(real?'gemini':'demo');
+    if(!real)return;
+    const owner=historyStore.ownerId;
+    if(!owner){setOpenError('Iniciá sesión nuevamente.');return;}
+    const aborter=new AbortController();loadController.current=aborter;setLoadingId(id);
+    // No mostrar una copia vieja si la lectura falla.
+    setChats(items=>items.filter(item=>item.id!==id));
+    try{
+      const loaded=await loadConversation(owner,id,aborter.signal);
+      if(!aborter.signal.aborted&&historyStore.ownerRef.current===owner)
+        setChats(items=>[loaded,...items.filter(item=>item.id!==id)]);
+    }catch(error){
+      if(!aborter.signal.aborted)setOpenError(error instanceof Error?error.message:'No se pudo abrir la conversación.');
+    }finally{if(loadController.current===aborter){loadController.current=null;setLoadingId(null);}}
   }
   function startDemo(template: DemoChat) {
     if(running.current)return;
@@ -99,64 +133,118 @@ export function useAssistant() {
     open(id);
     followOutput.current=true;
   }
+  async function persistTurn(owner:string,turn:SaveTurnInput) {
+    setSaving(true);setActionError(null);mutation.current=true;
+    try {
+      const saved=await saveTurn(owner,turn);
+      if(historyStore.ownerRef.current!==owner)return;
+      historyStore.upsert(saved,owner);
+      setChats(items=>items.map(item=>item.id===saved.id?{...item,title:saved.title,group:conversationGroup(saved.updatedAt),tailId:turn.assistantMessageId}:item));
+      setUnsaved(null);
+    }catch(error){
+      if(historyStore.ownerRef.current===owner){
+        setUnsaved({owner,turn});
+        setActionError(error instanceof Error?error.message:'No se pudo guardar la conversación.');
+      }
+    }finally{mutation.current=false;setSaving(false);}
+  }
   async function startLive(question:string, replaceIndex?:number) {
-    if(running.current||loadingHistory||!question.trim())return;
-    
+    if(running.current||mutation.current||unsaved||loadingHistory||openError||!question.trim())return;
+    const owner=historyStore.ownerId;
+    if(!owner){setActionError('El historial de Gemini requiere una sesión de desarrollo activa.');return;}
     const existing=chat?.real?chat:null;
+    if(existing&&!existing.tailId){setActionError('Volvé a abrir la conversación antes de continuar.');return;}
     const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
-    const history=previous.filter(turn=>!turn.error&&turn.answer.trim()).slice(-6).map(turn=>({question:turn.question,answer:turn.answer.slice(0,12000)}));
+    const context=previous.filter(turn=>!turn.error&&turn.answer.trim()).slice(-6).map(turn=>({question:turn.question,answer:turn.answer.slice(0,12000)}));
     const id=existing?.id??crypto.randomUUID();
+    const userMessageId=crypto.randomUUID(),assistantMessageId=crypto.randomUUID();
     const aborter=new AbortController();
-    controller.current=aborter;running.current=true;
+    controller.current=aborter;running.current=true;setActionError(null);
     setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
     setLiveId(id);
     if(existing){setCopied(false);}else open(id);
     followOutput.current=true;
+    let fullAnswer='',errorMessage:string|undefined,status:TurnStatus='completed';
     try {
-      await streamGemini(question,aborter.signal,text=>setChats(items=>items.map(item=>item.id===id?{...item,answer:item.answer+text}:item)),history);
+      await streamGemini(question,aborter.signal,text=>{
+        fullAnswer+=text;
+        if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,answer:fullAnswer}:item));
+      },context,owner);
+      if(!fullAnswer.trim())throw new Error('Gemini no devolvió texto.');
     }catch(error){
-      const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
-      setChats(items=>items.map(item=>item.id===id?{...item,error:message}:item));
-    }finally{controller.current=null;running.current=false;setLiveId(null);}
+      status=aborter.signal.aborted?'interrupted':'error';
+      errorMessage=(aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.').slice(0,500);
+      if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,error:errorMessage}:item));
+    }finally{
+      controller.current=null;setLiveId(null);
+      if(historyStore.ownerRef.current===owner){
+        await persistTurn(owner,{conversationId:id,userMessageId,assistantMessageId,expectedTail:existing?.tailId??null,
+          position:previous.length*2,question,answer:fullAnswer,status,error:errorMessage});
+      }
+      running.current=false;
+    }
   }
-  const busy=!!run||!!liveId;
-  const [dialog,setDialog]=useState<{kind:'edit'|'rename'|'delete'|'send';id?:string;index?:number;original?:string;question?:string}|null>(null);
-  const [dialogValue,setDialogValue]=useState('');
+  useAdminUnsavedChanges(!!unsaved||saving||!!liveId||((dialog?.kind==='edit'||dialog?.kind==='rename')&&dialogValue.trim()!==dialog.original));
+  function retrySave(){if(unsaved&&!mutation.current&&historyStore.ownerRef.current===unsaved.owner)void persistTurn(unsaved.owner,unsaved.turn);}
+  const busy=!!run||!!liveId||saving;
   function requestLive(question:string,index?:number) {
-    if(busy||loadingHistory||!question.trim())return;
+    if(busy||unsaved||loadingHistory||openError||!question.trim())return;
     setDialog({kind:'send',question,index});
   }
   function editTurn(index:number,question:string) {
-    if(busy)return;
-    setDialogValue(question);setDialog({kind:'edit',index,original:question});
+    if(busy||unsaved)return;
+    setActionError(null);setDialogValue(question);setDialog({kind:'edit',index,original:question});
   }
   function renameChat(id:string,title:string) {
-    if(busy)return;
-    setDialogValue(title);setDialog({kind:'rename',id,original:title});
+    if(busy||unsaved)return;
+    setActionError(null);setDialogValue(title);setDialog({kind:'rename',id,original:title});
   }
   function deleteChat(id:string) {
-    if(busy)return;
-    setDialog({kind:'delete',id});
+    if(busy||unsaved)return;
+    setActionError(null);setDialog({kind:'delete',id});
   }
-  function confirmAction() {
-    if(!dialog||busy)return;
-    const pending=dialog;setDialog(null);
-    if(pending.kind==='delete'){
+  function discardSave(){if(unsaved&&!busy)setDialog({kind:'discard'});}
+  async function confirmAction() {
+    if(!dialog||busy||mutation.current)return;
+    const pending=dialog;
+    if(pending.kind==='discard'&&unsaved){
+      const id=unsaved.turn.conversationId;
+      setUnsaved(null);setDialog(null);setChats(items=>items.filter(item=>item.id!==id));open(null);historyStore.refresh();return;
+    }
+    if(pending.kind==='delete'&&pending.id){
+      const stored=historyStore.items.some(item=>item.id===pending.id)||chats.some(item=>item.id===pending.id&&item.real);
+      if(stored){
+        const owner=historyStore.ownerId;if(!owner)return;
+        mutation.current=true;setSaving(true);setActionError(null);
+        try{await deleteConversation(pending.id);if(historyStore.ownerRef.current!==owner)return;historyStore.remove(pending.id,owner);}
+        catch(error){setActionError(error instanceof Error?error.message:'No se pudo eliminar.');return;}
+        finally{mutation.current=false;setSaving(false);}
+      }
       setChats(items=>items.filter(item=>item.id!==pending.id));
       if(selected===pending.id)open(null);
-    }else if(pending.kind==='send'&&pending.question)void startLive(pending.question,pending.index);
+      setDialog(null);
+    }else if(pending.kind==='send'&&pending.question){setDialog(null);void startLive(pending.question,pending.index);}
   }
-  function saveDialog() {
-    if(!dialog||busy)return;
+  async function saveDialog() {
+    if(!dialog||busy||mutation.current)return;
     const value=dialogValue.trim();
     if(!value||value===dialog.original)return;
-    if(dialog.kind==='rename'){
-      setChats(items=>items.map(item=>item.id===dialog.id?{...item,title:value}:item));setDialog(null);
-    }else if(dialog.kind==='edit')setDialog({kind:'send',question:value,index:dialog.index});
+    const pending=dialog;
+    if(pending.kind==='rename'&&pending.id){
+      const stored=historyStore.items.some(item=>item.id===pending.id)||chats.some(item=>item.id===pending.id&&item.real);
+      if(stored){
+        const owner=historyStore.ownerId;if(!owner)return;
+        mutation.current=true;setSaving(true);setActionError(null);
+        try{const saved=await renameConversation(pending.id,value);if(historyStore.ownerRef.current!==owner)return;historyStore.upsert(saved,owner);}
+        catch(error){setActionError(error instanceof Error?error.message:'No se pudo renombrar.');return;}
+        finally{mutation.current=false;setSaving(false);}
+      }
+      setChats(items=>items.map(item=>item.id===pending.id?{...item,title:value}:item));setDialog(null);
+    }else if(pending.kind==='edit')setDialog({kind:'send',question:value,index:pending.index});
   }
   function send(text:string) {
-    const question=text.trim(); if(!question||question.length>3000||running.current||loadingHistory||dialog)return;
+    const question=text.trim(); if(!question||question.length>3000||running.current||mutation.current||unsaved||loadingHistory||openError||dialog)return;
     if(mode==='gemini'){requestLive(question);return;}
     const id=crypto.randomUUID();
     const isDiscount = /descuent|promoci/.test(question.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
@@ -165,6 +253,6 @@ export function useAssistant() {
     setChats(items=>[{id,title:isDiscount?'Cómo funcionan los descuentos':question.slice(0,55),group:'Hoy',question,answer:isDiscount?discountAnswer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
     open(id);
   }
-  return {chat, selected, query, setQuery, sidebar, setSidebar, copied, setCopied, run, mode, setMode, liveId, historyToggle, scrollArea, visible, loadingHistory, activeRun, live, streaming, showRows, showChart, showReport, answer, followOutput, busy, dialog, setDialog, dialogValue, setDialogValue, stop, open, openHistory, startDemo, requestLive, editTurn, renameChat, deleteChat, confirmAction, saveDialog, send};
+  return {historyStore, openError, actionError, saving, unsaved, retrySave, discardSave, chat, selected, query, setQuery, sidebar, setSidebar, copied, setCopied, run, mode, setMode, liveId, historyToggle, scrollArea, visible, loadingHistory, activeRun, live, streaming, showRows, showChart, showReport, answer, handleScroll, busy, dialog, setDialog, dialogValue, setDialogValue, stop, open, openHistory, startDemo, requestLive, editTurn, renameChat, deleteChat, confirmAction, saveDialog, send};
 }
 export type AssistantState = ReturnType<typeof useAssistant>;
