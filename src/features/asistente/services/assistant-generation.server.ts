@@ -77,9 +77,12 @@ export async function generateAssistantResponse(options:{
           }
           if(event.type==='error'){issue=classifyProviderError(event.error);break;}
           if(event.type==='abort'){issue=interruption(options.signal,options.timeout);status='interrupted';break;}
+          if(event.type==='finish-step'){
+            inputTokens=tokens(event.usage.inputTokens);outputTokens=tokens(event.usage.outputTokens);
+          }
           if(event.type==='finish'){
             reason=allow(event.finishReason,['stop','length','content-filter','tool-calls','error','other'])??'other';rawReason=allow(event.rawFinishReason,rawFinishReasons)??(event.rawFinishReason?'OTHER':null);
-            inputTokens=tokens(event.totalUsage.inputTokens);outputTokens=tokens(event.totalUsage.outputTokens);
+            inputTokens=tokens(event.totalUsage.inputTokens)??inputTokens;outputTokens=tokens(event.totalUsage.outputTokens)??outputTokens;
             if(observedError)issue=observedError;
             else if((reason==='stop'||reason==='length')&&answer.trim()){
               status='completed';finishReason=reason==='length'?'MAX_TOKENS':'STOP';

@@ -252,6 +252,9 @@ export interface Database {
     };
     Functions: {
       assistant_list_conversations: { Args: {p_owner_id:string;p_query?:string;p_after_pinned?:boolean|null;p_after_updated_at?:string|null;p_after_id?:string|null}; Returns: {id:string;title:string;updated_at:string;pinned:boolean;archived_at:string|null}[] };
+      assistant_list_history: { Args: {p_owner_id:string;p_query?:string;p_after_pinned?:boolean|null;p_after_updated_at?:string|null;p_after_id?:string|null;p_archived?:boolean}; Returns: {id:string;title:string;updated_at:string;pinned:boolean;archived_at:string|null}[] };
+      assistant_manage_conversation: { Args: {p_owner_id:string;p_conversation_id:string;p_action:'pin'|'unpin'|'archive'|'restore'|'rename'|'delete';p_title?:string|null}; Returns:boolean };
+      assistant_finish_turn_usage: { Args: {p_owner_id:string;p_conversation_id:string;p_assistant_message_id:string;p_answer:string;p_status:'completed'|'interrupted'|'error';p_error:string|null;p_diagnostics:Json}; Returns:boolean };
       assistant_begin_turn: { Args: {p_owner_id:string;p_conversation_id:string;p_user_message_id:string;p_assistant_message_id:string;p_expected_tail:string|null;p_position:number;p_question:string}; Returns: Json };
       assistant_finish_turn_diagnostic: { Args: {p_owner_id:string;p_conversation_id:string;p_assistant_message_id:string;p_answer:string;p_status:'completed'|'interrupted'|'error';p_error:string|null;p_diagnostics:Json}; Returns: boolean };
       assistant_finish_turn: { Args: {p_owner_id:string;p_conversation_id:string;p_assistant_message_id:string;p_answer:string;p_status:'completed'|'interrupted'|'error';p_error:string|null}; Returns: boolean };

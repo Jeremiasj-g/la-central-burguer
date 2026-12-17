@@ -14,9 +14,9 @@ function persistenceError(action:string,error:{code?:string}) {
 
 export type HistoryCursor = Pick<Conversation,'id'|'pinned'|'updatedAt'>;
 
-export async function listConversations(ownerId:string,search:string,cursor:HistoryCursor|null,signal:AbortSignal):Promise<{items:Conversation[];nextCursor:HistoryCursor|null}> {
-  const {data,error}=await getSupabaseBrowserClient().rpc('assistant_list_conversations',{
-    p_owner_id:ownerId,p_query:search.trim(),
+export async function listConversations(ownerId:string,search:string,cursor:HistoryCursor|null,signal:AbortSignal,archived=false):Promise<{items:Conversation[];nextCursor:HistoryCursor|null}> {
+  const {data,error}=await getSupabaseBrowserClient().rpc('assistant_list_history',{
+    p_owner_id:ownerId,p_query:search.trim(),p_archived:archived,
     p_after_pinned:cursor?.pinned??null,p_after_updated_at:cursor?.updatedAt??null,p_after_id:cursor?.id??null
   }).abortSignal(signal);
   if(error)throw persistenceError('No se pudo cargar el historial.',error);
@@ -26,7 +26,7 @@ export async function listConversations(ownerId:string,search:string,cursor:Hist
 
 export async function loadConversation(ownerId:string,id:string,signal:AbortSignal) {
   const client=getSupabaseBrowserClient();
-  const {data:conversation,error}=await client.from('assistant_conversations').select('*').eq('id',id).eq('owner_id',ownerId).is('archived_at',null).abortSignal(signal).maybeSingle();
+  const {data:conversation,error}=await client.from('assistant_conversations').select('*').eq('id',id).eq('owner_id',ownerId).abortSignal(signal).maybeSingle();
   if(error||!conversation)throw persistenceError('No se pudo abrir la conversación.',error??{});
   const rows:MessageRow[]=[];
   // Leer páginas ordenadas; nunca presentar un historial truncado como completo.
@@ -43,15 +43,17 @@ export async function loadConversation(ownerId:string,id:string,signal:AbortSign
   return mapConversationChat(mapConversation(conversation),rows);
 }
 
-export async function renameConversation(id:string,title:string):Promise<Conversation> {
-  const parsed=titleSchema.safeParse(title);
-  if(!parsed.success)throw new Error('Ingresá un título de hasta 160 caracteres.');
-  const {data,error}=await getSupabaseBrowserClient().from('assistant_conversations').update({title:parsed.data})
-    .eq('id',id).select('*').maybeSingle();
-  if(error||!data)throw persistenceError('No se pudo renombrar la conversación.',error??{});
-  return mapConversation(data);
-}
-export async function deleteConversation(id:string):Promise<void> {
-  const {data,error}=await getSupabaseBrowserClient().from('assistant_conversations').delete().eq('id',id).select('id').maybeSingle();
-  if(error||!data)throw persistenceError('No se pudo eliminar la conversación.',error??{});
+export type HistoryAction='pin'|'unpin'|'archive'|'restore'|'rename'|'delete';
+
+export async function manageConversation(ownerId:string,id:string,action:HistoryAction,title?:string):Promise<void> {
+  let normalizedTitle:string|null=null;
+  if(action==='rename'){
+    const parsed=titleSchema.safeParse(title);
+    if(!parsed.success)throw new Error('Ingresá un título de hasta 160 caracteres.');
+    normalizedTitle=parsed.data;
+  }
+  const {data,error}=await getSupabaseBrowserClient().rpc('assistant_manage_conversation',{
+    p_owner_id:ownerId,p_conversation_id:id,p_action:action,p_title:normalizedTitle
+  }).abortSignal(AbortSignal.timeout(10000));
+  if(error||data!==true)throw persistenceError('No se pudo modificar la conversación. Volvé a intentar.',error??{});
 }

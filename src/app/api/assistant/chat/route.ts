@@ -26,6 +26,10 @@ export async function POST(request:Request) {
   try {const raw=await request.text();if(raw.length>100000)return failure('Consulta demasiado extensa.',413);body=JSON.parse(raw);}catch{return failure('Consulta inválida.',400);}
   const parsed=beginTurnSchema.safeParse(body);
   if(!parsed.success)return failure('Ingresá una consulta de prueba de hasta 3000 caracteres.',400);
+  // Cliente privilegiado sólo en servidor, separado de la sesión del usuario.
+  const serviceKey=process.env.SUPABASE_SECRET_KEY?.trim()||process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if(!serviceKey)return failure('Configurá SUPABASE_SECRET_KEY o SUPABASE_SERVICE_ROLE_KEY en el servidor de desarrollo para registrar el consumo.',503);
+  const usageClient=createClient(env.supabaseUrl,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
   const key=process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   const model=process.env.ASSISTANT_AI_MODEL||'gemini-3.5-flash-lite';
   if(!key||!/^gemini-[a-z0-9.-]{1,100}$/.test(model))return failure('Revisá la clave y el modelo de Gemini.',503);
@@ -76,7 +80,7 @@ export async function POST(request:Request) {
         let saved=false;
         for(let attempt=0;attempt<2&&!saved;attempt++){
           try{
-            const {data,error}=await supabase.rpc('assistant_finish_turn_diagnostic',args).abortSignal(AbortSignal.timeout(5000));
+            const {data,error}=await usageClient.rpc('assistant_finish_turn_usage',args).abortSignal(AbortSignal.timeout(5000));
             saved=!error&&data===true;
             if(error&&(error.code==='40001'||error.code==='42501'||error.code==='22023'))break;
           }catch{/* Reintento acotado e idempotente. */}

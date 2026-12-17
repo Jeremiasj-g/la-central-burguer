@@ -13,8 +13,8 @@ export function useAssistantRuntime(state: AssistantState) {
     messages:runtimeMessages,
     convertMessage: message => message,
     isRunning:!!activeRun||live,
-    isDisabled:loadingHistory||!!dialog||!!openError,
-    isSendDisabled:busy||!!unsaved||!!openError,
+    isDisabled:loadingHistory||!!dialog||!!openError||!!chat?.archivedAt,
+    isSendDisabled:busy||!!unsaved||!!openError||!!chat?.archivedAt,
     onNew:async message=>{
       const text=message.content.map(part=>part.type==='text'?part.text:'').join('');
       send(text);

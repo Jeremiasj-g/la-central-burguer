@@ -75,3 +75,8 @@ test('contexto no válido no llama al proveedor',async()=>{
   const t=setup([],{contextValid:false});const r=await t.run();
   assert.equal(t.calls(),0);assert.equal(r.diagnostics.terminalCode,'invalid_context');
 });
+test('conserva uso informado por el proveedor aunque el stream falle después del paso',async()=>{
+  const t=setup([[text('parcial'),{type:'finish-step',usage:{inputTokens:12,outputTokens:7}},error(apiError(503,'UNAVAILABLE'))]]);
+  const r=await t.run();
+  assert.equal(r.status,'error');assert.equal(r.diagnostics.attempts[0].inputTokens,12);assert.equal(r.diagnostics.attempts[0].outputTokens,7);
+});

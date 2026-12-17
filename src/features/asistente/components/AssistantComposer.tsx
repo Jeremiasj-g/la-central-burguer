@@ -5,7 +5,8 @@ import { ComposerPrimitive } from '@assistant-ui/react';
 import { ArrowUp, Square } from 'lucide-react';
 
 export function AssistantComposer({state}: {state:AssistantState}) {
-  const {selected,mode,run,liveId,stop}=state;
+  const {selected,mode,run,liveId,stop,chat,busy,changeHistory}=state;
+  if(chat?.archivedAt)return <div className="mx-auto w-full max-w-2xl px-3 pb-4 text-center text-xs text-neutral-600">Conversación archivada. <button type="button" disabled={busy} onClick={()=>void changeHistory(chat.id,'restore')} className="ml-1 text-central-ember underline focus-visible:outline-2 focus-visible:outline-central-orange disabled:opacity-50">Restaurar para continuar</button></div>;
   return (
       <ComposerPrimitive.Root key={selected??"new"} className="mx-auto w-full max-w-2xl px-3 pb-3 pt-2 sm:px-5">
         <div className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-sm transition-colors duration-200 motion-reduce:transition-none focus-within:border-neutral-400">

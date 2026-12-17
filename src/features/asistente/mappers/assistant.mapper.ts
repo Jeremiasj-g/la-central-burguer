@@ -43,6 +43,6 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
   }
   const last=turns.pop();
   if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');
-  return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,
+  return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,archivedAt:conversation.archivedAt,
     previous:turns,tailId:rows[rows.length-1].id,pending:rows[rows.length-1].status==='pending',...last};
 }

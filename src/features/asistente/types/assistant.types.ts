@@ -15,6 +15,7 @@ export interface Conversation {
 }
 export type AssistantChat = DemoChat & {
   real?:boolean;
+  archivedAt?:string|null;
   previous?:PreviousTurn[];
   error?:string;
   tailId?:string;

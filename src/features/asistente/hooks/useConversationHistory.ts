@@ -12,6 +12,8 @@ export function useConversationHistory(onOwnerChange:()=>void) {
   const [error,setError]=useState<string|null>(null);
   const [hasMore,setHasMore]=useState(false);
   const [query,setQueryState]=useState('');
+  const [archived,setArchivedState]=useState(false);
+  const archivedRef=useRef(false);
   const request=useRef<AbortController|null>(null);
   const ownerRef=useRef<string|null>(null);
   const searchRef=useRef('');
@@ -26,12 +28,12 @@ export function useConversationHistory(onOwnerChange:()=>void) {
   const fetchPage=useCallback(async(owner:string,append:boolean)=>{
     if(request.current||(append&&!cursor.current))return;
     const aborter=new AbortController();
-    const search=searchRef.current;
+    const search=searchRef.current,archive=archivedRef.current;
     request.current=aborter;
     setLoading(true);setError(null);
     try{
-      const result=await listConversations(owner,search,append?cursor.current:null,aborter.signal);
-      if(aborter.signal.aborted||ownerRef.current!==owner||searchRef.current!==search)return;
+      const result=await listConversations(owner,search,append?cursor.current:null,aborter.signal,archive);
+      if(aborter.signal.aborted||ownerRef.current!==owner||searchRef.current!==search||archivedRef.current!==archive)return;
       cursor.current=result.nextCursor;
       setItems(previous=>append?[...previous,...result.items.filter(next=>!previous.some(item=>item.id===next.id))]:result.items);
       setHasMore(result.nextCursor!==null);
@@ -60,7 +62,7 @@ export function useConversationHistory(onOwnerChange:()=>void) {
       subscription=getSupabaseBrowserClient().auth.onAuthStateChange((_event,session)=>{
         const owner=session?.user.id??null;
         if(!active||ownerRef.current===owner)return;
-        if(ownerRef.current!==null){onOwnerChange();searchRef.current='';setQueryState('');}
+        if(ownerRef.current!==null){onOwnerChange();searchRef.current='';setQueryState('');archivedRef.current=false;setArchivedState(false);}
         ownerRef.current=owner;setOwnerId(owner);
         // Diferir la consulta hasta que salga el callback de Auth.
         reset(owner);
@@ -77,11 +79,9 @@ export function useConversationHistory(onOwnerChange:()=>void) {
   }
   function refresh(){reset(ownerRef.current);}
   function loadMore(){if(ownerRef.current&&hasMore&&!loading)void fetchPage(ownerRef.current,true);}
-  function upsert(_item:Conversation,owner:string){
-    if(ownerRef.current===owner)refresh();
+  function setArchived(value:boolean){
+    if(value===archivedRef.current)return;
+    archivedRef.current=value;setArchivedState(value);reset(ownerRef.current);
   }
-  function remove(_id:string,owner:string){
-    if(ownerRef.current===owner)refresh();
-  }
-  return {ownerId,ownerRef,items,loading,error,hasMore,query,setQuery,refresh,loadMore,upsert,remove};
+  return {ownerId,ownerRef,items,loading,error,hasMore,query,setQuery,archived,setArchived,refresh,loadMore};
 }
