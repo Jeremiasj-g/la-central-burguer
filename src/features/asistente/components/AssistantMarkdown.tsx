@@ -57,7 +57,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({text, streamin
         components={components}
         plugins={plugins}
         disallowedElements={['img','iframe','video','audio','script','style','object','embed','form','button']}
-        className="min-w-0 max-w-full break-words text-sm leading-relaxed text-neutral-900 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_a]:text-central-ember [&_a]:underline [&_blockquote]:border-neutral-300 [&_blockquote]:text-neutral-600 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_.katex]:inline-block [&_.katex]:max-w-full [&_.katex]:overflow-x-auto [&_.katex]:align-middle [&_.katex]:py-0.5 [&_.katex-display>.katex]:overflow-visible [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1"
+        className="min-w-0 max-w-full break-words text-sm leading-relaxed text-neutral-900 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_a]:text-central-ember [&_a]:underline [&_blockquote]:border-neutral-300 [&_blockquote]:text-neutral-600 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_.katex]:whitespace-normal [&_.katex-display>.katex]:whitespace-nowrap [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1"
       >{normalizeAssistantMath(text)}</Streamdown>
     </div>
   );

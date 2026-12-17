@@ -8,7 +8,7 @@ const {loadSource}=require('../personal/helpers/load-source.cjs');
 const {normalizeAssistantMath:normalize}=loadSource('src/features/asistente/utils/assistant-math.ts');
 let Streamdown,math;
 test.before(async()=>{({Streamdown}=await import('streamdown'));({math}=await import('@streamdown/math'));});
-const render=(text,mode='static')=>renderToStaticMarkup(React.createElement(Streamdown,{mode,plugins:{math},controls:false,disallowedElements:['img','iframe','video','audio','script','style','object','embed','form','button']},normalize(text)));
+const render=(text,mode='static')=>renderToStaticMarkup(React.createElement(Streamdown,{mode,isAnimating:mode==='streaming',plugins:{math},controls:false,disallowedElements:['img','iframe','video','audio','script','style','object','embed','form','button']},normalize(text)));
 const mathCount=html=>(html.match(/class="katex"/g)??[]).length;
 test('precios en pesos no se convierten en fórmulas',()=>{
   const source='Precio $12.500, descuento $1.250 y total $11.250.\n\n| A | B |\n|---|---|\n| $680.000 | $210.000 |';
@@ -58,4 +58,61 @@ $$`;
 test('no habilitar enlaces arbitrarios desde comandos LaTeX',()=>{
   const html=render(String.raw`$$\href{javascript:alert(1)}{click}$$`);
   assert.ok(!/href=["']javascript:/i.test(html));
+});
+
+test('porcentajes y decimales no convierten la explicación en matemática',()=>{
+  const source=String.raw`* Si la tasa es del $10\%$ ($1.1$), el factor de expansión para una inversión de $10000 \text{ ARS}$ se calcula como:`;
+  const expected=String.raw`* Si la tasa es del $$10\%$$ ($$1.1$$), el factor de expansión para una inversión de $$10000 \text{ ARS}$$ se calcula como:`;
+  assert.equal(normalize(source),expected);
+  for(const mode of ['static','streaming']){
+    const html=render(source,mode);
+    assert.equal(mathCount(html),3);assert.ok(html.includes('el factor de expansión para una inversión de'));assert.ok(!html.includes('katex-error'));
+  }
+});
+test('sistemas y matrices multilínea con delimitadores contiguos preservan los encabezados',()=>{
+  const source=String.raw`## 4. Restricciones
+
+El costo ($C_1$) no debe superar el presupuesto.
+
+$$\begin{cases}
+C_1 + C_2 \le 50000 \\
+C_1 \ge 2 C_2
+\end{cases}$$
+
+---
+
+## 5. Sumatorias
+
+$$\sum_{k=1}^{3} k = 6$$
+
+## 6. Matrices
+
+$$M = \begin{pmatrix}
+100 & 150 \\
+200 & 250
+\end{pmatrix}$$
+
+| Costo | Fórmula |
+|---|---|
+| $15.000 | $M \cdot V$ |`;
+  for(const mode of ['static','streaming']){
+    const html=render(source,mode);
+    assert.equal(mathCount(html),5);assert.equal((html.match(/<h2/g)??[]).length,3);
+    assert.ok(html.includes('<table'));assert.ok(!html.includes('katex-error'));assert.ok(!html.includes('$$'));
+  }
+});
+test('precios, porcentajes, moneda y texto LaTeX fuera de fórmula',()=>{
+  const source=String.raw`Pesos argentinos (\text{ARS}), precio $15.000 y total $32.500. Descuento $10%$.`;
+  assert.equal(normalize(source),String.raw`Pesos argentinos (ARS), precio $15.000 y total $32.500. Descuento $$10\%$$.`);
+  assert.ok(!render(source).includes('katex-error'));
+});
+test('delimitador incompleto no absorbe otro encabezado',()=>{
+  const source=String.raw`Ecuación $$\frac{1}{
+
+## Siguiente
+
+La fórmula es $$x^2$$.`;
+  for(const mode of ['static','streaming']){
+    const html=render(source,mode);assert.ok(html.includes('<h2'));assert.equal(mathCount(html),1);
+  }
 });

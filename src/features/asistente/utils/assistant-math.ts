@@ -5,60 +5,81 @@ const escaped=(text:string,index:number)=>{
   while(index>0&&text[--index]==='\\')count++;
   return count%2===1;
 };
-const currencyInsideMath=(text:string)=>text.replace(/\$/g,(value,index)=>escaped(text,index)?value:'\\$');
-const looksLikeMath=(text:string)=>
-  /\\[a-zA-Z]+|[=^_±×÷≤≥∑∫√]|\d\s*[+*/-]\s*\d/.test(text)||
-  /^[a-zA-Z]$/.test(text.trim())||/^[a-zA-Z0-9() .]+[+*/-][a-zA-Z0-9() .+*/-]+$/.test(text.trim())&&!/\p{L}{2,}\s+\p{L}{2,}/u.test(text);
+const literalSymbolsInsideMath=(text:string)=>text.replace(/[$%]/g,(value,index)=>escaped(text,index)?value:'\\'+value);
+const looksLikeMath=(text:string)=>{
+  const body=text.trim();
+  return /^[+-]?\d+(?:[.,]\d+)*(?:\\?%)?$/.test(body)||
+    /\\(?:[a-zA-Z]+|[%{}])|[=^_±×÷≤≥∑∫√]/.test(body)||
+    /^[a-zA-Z]$/.test(body)||
+    (/^[a-zA-Z0-9() .]+[+*/-][a-zA-Z0-9() .+*/-]+$/.test(body)&&!/\p{L}{2,}\s+\p{L}{2,}/u.test(body));
+};
 
-function normalizeLine(line:string):string {
-  let result='',i=0;
-  while(i<line.length){
-    if(line[i]!=='$'||escaped(line,i)){result+=line[i++];continue;}
-    const double=line[i+1]==='$';
-    const start=i+(double?2:1);
-    let end=-1,closeLength=0;
-    if(double){
-      for(let j=start;j<line.length-1;j++){
-        if(line[j]==='$'&&line[j+1]==='$'&&!escaped(line,j)){end=j;closeLength=2;break;}
-      }
+function findSingleClose(text:string,start:number,legacyCurrency=false):number {
+  for(let j=start;j<text.length&&text[j]!=='\n';j++){
+    if(text[j]!=='$'||escaped(text,j))continue;
+    if(text[j+1]==='$'||text[j-1]==='$')return -1;
+    // Sólo saltar signos de moneda internos si ya hay evidencia de una fórmula.
+    if(/\d/.test(text[j+1]??'')){
+      if(legacyCurrency||/\\[a-zA-Z]+|[=^_]/.test(text.slice(start,j)))continue;
+      return -1;
     }
-    if(end<0){
-      // Un $ seguido de un número dentro de la expresión es moneda, no cierre.
-      for(let j=start;j<line.length;j++){
-        if(line[j]==='$'&&!escaped(line,j)&&line[j+1]!=='$'&&!/\d/.test(line[j+1]??'')&&line[j-1]!=='$'){
-          const candidate=line.slice(start,j);
-          if(looksLikeMath(candidate)){end=j;closeLength=1;}
-          break;
-        }
-      }
-    }
-    if(end<0){result+=line.slice(i,start);i=start;continue;}
-    let body=line.slice(start,end);
-    // Respuestas antiguas: $ (delimitador) + $ (moneda), con cierre simple.
-    if(double&&closeLength===1&&/^\d/.test(body))body='$'+body;
-    result+='$$'+currencyInsideMath(body)+'$$';
-    i=end+closeLength;
+    // Nunca buscar otro cierre si el primero no forma una expresión válida.
+    const body=text.slice(start,j);
+    return body&&!/^\s|\s$/.test(body)&&looksLikeMath(body)?j:-1;
   }
+  return -1;
+}
+function findDoubleClose(text:string,start:number):number {
+  for(let j=start;j<text.length-1;j++){
+    if(text[j]==='$'&&text[j+1]==='$'&&!escaped(text,j))return j;
+  }
+  return -1;
+}
+const plainText=(text:string)=>text.replace(/\\text\{([^{}\n]+)\}/g,'$1');
+
+function normalizeParagraph(text:string):string {
+  let result='',plain='',i=0;
+  const flush=()=>{result+=plainText(plain);plain='';};
+  while(i<text.length){
+    let body:string|null=null,end=i,display=false;
+    if(text[i]==='\\'&&!escaped(text,i)&&(text[i+1]==='('||text[i+1]==='[')){
+      const block=text[i+1]==='[',closing=block?'\\]':'\\)';
+      const close=text.indexOf(closing,i+2);
+      if(close>=0){body=text.slice(i+2,close);end=close+2;display=block;}
+    }else if(text[i]==='$'&&!escaped(text,i)){
+      const double=text[i+1]==='$',start=i+(double?2:1);
+      if(double){
+        const close=findDoubleClose(text,start);
+        if(close>=0){body=text.slice(start,close);end=close+2;}
+        else if(/^\d/.test(text.slice(start))){
+          // Históricos con delimitador simple seguido de moneda: $$100 + $200...$
+          const oldClose=findSingleClose(text,start,true);
+          if(oldClose>=0&&/\\[a-zA-Z]+|[=^_]/.test(text.slice(start,oldClose))){
+            body='$'+text.slice(start,oldClose);end=oldClose+1;
+          }
+        }
+        if(body===null){plain+='\\$\\$';i=start;continue;}
+        display=!text.slice(0,i).trim()&&!text.slice(end).trim();
+      }else if(!/\s/.test(text[start]??' ')){
+        const close=findSingleClose(text,start);
+        if(close>=0){body=text.slice(start,close);end=close+1;}
+      }
+    }
+    if(body===null){plain+=text[i++];continue;}
+    flush();
+    const math=literalSymbolsInsideMath(body.trim());
+    // Streamdown requiere delimitadores en líneas propias para bloques multilínea.
+    // Una fórmula inline jamás puede tomar posesión del párrafo siguiente.
+    if(display&&!text.slice(0,i).trim()&&!text.slice(end).trim())result+='$$\n'+math+'\n$$';
+    else result+='$$'+math.replace(/\r?\n/g,' ')+'$$';
+    i=end;
+  }
+  flush();
   return result;
 }
 function normalizeProse(text:string):string {
-  // Delimitadores de bloque explícitos y fórmulas inline tradicionales.
-  // Mantener los bloques completos fuera del escaneo por línea.
-  const blocks=/^([ \t]*)\$\$[ \t]*\r?\n([\s\S]*?)^\1\$\$[ \t]*(?=\r?$)|\\\[([\s\S]*?)\\\]/gm;
-  let output='',last=0;
-  for(const match of text.matchAll(blocks)){
-    const index=match.index??0;
-    output+=normalizeInline(text.slice(last,index));
-    const indent=match[1]??'';
-    const body=currencyInsideMath((match[2]??match[3]??'').trim());
-    output+=indent+'$$\n'+body.split('\n').map(line=>indent+line).join('\n')+'\n'+indent+'$$';
-    last=index+match[0].length;
-  }
-  return output+normalizeInline(text.slice(last));
-}
-function normalizeInline(text:string):string {
-  return text.replace(/\\\(([^\n]*?)\\\)/g,(_match,body:string)=>'$$'+currencyInsideMath(body)+'$$')
-    .split('\n').map(normalizeLine).join('\n');
+  // No emparejar delimitadores a través de títulos, separadores o párrafos.
+  return text.split(/(\r?\n[ \t]*\r?\n)/).map((paragraph,index)=>index%2?paragraph:normalizeParagraph(paragraph)).join('');
 }
 function normalizeOutsideInlineCode(text:string):string {
   let output='',last=0;
