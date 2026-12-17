@@ -167,13 +167,13 @@ export function useAssistant() {
     if(historyStore.archived)historyStore.setArchived(false);
     const existing=chat?.real?chat:null;
     if(existing&&!existing.tailId){setActionError('Volvé a abrir la conversación antes de continuar.');return;}
-    const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error}]:[];
+    const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error,knowledgeSources:existing.knowledgeSources}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
     const id=existing?.id??crypto.randomUUID();
     const userMessageId=crypto.randomUUID(),assistantMessageId=crypto.randomUUID();
     const aborter=new AbortController();
     controller.current=aborter;running.current=true;setActionError(null);
-    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
+    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined,knowledgeSources:undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
     setLiveId(id);
     if(existing){setCopied(false);}else open(id);
     followOutput.current=true;

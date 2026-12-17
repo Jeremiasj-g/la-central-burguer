@@ -4,7 +4,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
 const {randomUUID}=require('node:crypto');
-const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts');
+const sourceSchema=loadSource('src/features/asistente/knowledge/knowledge-source.schema.ts');
+const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts',{'../knowledge/knowledge-source.schema':sourceSchema});
 const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
 const id=randomUUID(),owner=randomUUID(),userId=randomUUID(),assistantId=randomUUID();
 const row={id,owner_id:owner,title:'QA sintético',model:null,pinned:false,archived_at:null,
@@ -82,4 +83,17 @@ test('el request sólo incluye identificadores y pregunta, no historia',async t=
 test('mapper identifica turno pendiente recuperable',()=>{
   const chat=mapper.mapConversationChat(conversation,[question,{...answer,parts:[],status:'pending'}]);
   assert.equal(chat.pending,true);assert.match(chat.error,/pendiente/);
+});
+
+test('mapper recupera evidencia versionada, distingue ausencia y descarta metadata inválida',()=>{
+  const source={id:'demo-recetas-01',title:'Receta ficticia',version:1,classification:'synthetic',source:'Guía de ensayo',content:'Contenido de prueba'};
+  const map=knowledge_sources=>mapper.mapConversationChat(conversation,[question,{...answer,knowledge_sources}]);
+  assert.deepEqual(map([source]).knowledgeSources,[source]);
+  assert.deepEqual(map([]).knowledgeSources,[]);
+  assert.equal(map(null).knowledgeSources,undefined);
+  assert.equal(map([{...source,classification:'private'}]).knowledgeSources,undefined);
+  assert.equal(map([source,source]).knowledgeSources,undefined);
+  const chat=mapper.mapConversationChat(conversation,[question,{...answer,knowledge_sources:[source]},{...question,id:randomUUID(),position:2},{...answer,id:randomUUID(),position:3,knowledge_sources:[]}]);
+  assert.deepEqual(chat.previous[0].knowledgeSources,[source]);
+  assert.deepEqual(chat.knowledgeSources,[]);
 });

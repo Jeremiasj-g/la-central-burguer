@@ -16,3 +16,6 @@ export interface KnowledgeMatch {
   readonly fragment: SyntheticKnowledgeFragment;
   readonly score: number;
 }
+
+/** Instantánea de la evidencia de ensayo que acompañó una respuesta. */
+export type KnowledgeSource = Pick<SyntheticKnowledgeFragment,'id'|'title'|'version'|'classification'|'source'|'content'>;

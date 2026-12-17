@@ -1,10 +1,11 @@
 import type { Database } from '@/lib/supabase/database.types';
+import type { KnowledgeSource } from '../knowledge/knowledge.types';
 import type { DemoChat } from '../demo';
 
 export type ConversationRow = Database['public']['Tables']['assistant_conversations']['Row'];
 export type MessageRow = Database['public']['Tables']['assistant_messages']['Row'];
 export type TurnStatus = 'completed' | 'interrupted' | 'error';
-export type PreviousTurn = {question:string;answer:string;error?:string};
+export type PreviousTurn = {question:string;answer:string;error?:string;knowledgeSources?:readonly KnowledgeSource[]};
 
 export interface Conversation {
   id: string;
@@ -18,6 +19,7 @@ export type AssistantChat = DemoChat & {
   archivedAt?:string|null;
   previous?:PreviousTurn[];
   error?:string;
+  knowledgeSources?:readonly KnowledgeSource[];
   tailId?:string;
   pending?:boolean;
 };

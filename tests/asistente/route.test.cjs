@@ -5,6 +5,9 @@ const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
 const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
+const corpus=loadSource('src/features/asistente/knowledge/synthetic-corpus.server.ts',{'server-only':{}});
+const retrieval=loadSource('src/features/asistente/knowledge/knowledge-retrieval.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus});
+const knowledge=loadSource('src/features/asistente/knowledge/knowledge-context.server.ts',{'server-only':{},'./knowledge-retrieval.server':retrieval});
 const generation=loadSource('src/features/asistente/services/assistant-generation.server.ts');
 const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL'];
 function setup(t, options={}){
@@ -15,7 +18,7 @@ function setup(t, options={}){
   t.mock.method(console,'info',()=>{});
   t.mock.method(console,'error',()=>{});
   const owner=randomUUID(),calls=[],tasks=[],writes=[];
-  const body={conversationId:randomUUID(),userMessageId:randomUUID(),assistantMessageId:randomUUID(),expectedTail:randomUUID(),position:2,question:'Consulta ficticia',synthetic:true};
+  const body={conversationId:randomUUID(),userMessageId:randomUUID(),assistantMessageId:randomUUID(),expectedTail:randomUUID(),position:2,question:options.question??'Consulta ficticia',synthetic:true};
   const userClient={
     auth:{getUser:async()=>({data:{user:options.invalidSession?null:{id:owner}},error:null})},
     rpc:async(name,args)=>{
@@ -28,7 +31,7 @@ function setup(t, options={}){
     },
   };
   const serviceClient={rpc:(name,args)=>{
-    assert.equal(name,'assistant_finish_turn_usage');
+    assert.equal(name,'assistant_finish_turn_knowledge');
     writes.push(args);calls.push('persist');
     return {abortSignal:async()=>({data:options.saveFailure?false:true,error:null})};
   }};
@@ -37,12 +40,19 @@ function setup(t, options={}){
     'next/server':{after:fn=>tasks.push(fn)},
     '@/features/asistente/schemas/assistant.schema':schemas,
     '@/features/asistente/services/assistant-generation.server':generation,
+    '@/features/asistente/knowledge/knowledge-context.server':knowledge,
     '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
     '@ai-sdk/google':{createGoogleGenerativeAI:()=>model=>model},
     'ai':{streamText:args=>{
       calls.push('provider');
-      assert.deepEqual(args.messages,[{role:'user',content:'Producto ficticio'},{role:'assistant',content:'Central Premium'},{role:'user',content:body.question}]);
-      return {fullStream:(async function*(){yield {type:'text-delta',text:'Respuesta ficticia'};yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
+      assert.deepEqual(args.messages,[{role:'user',content:'Producto ficticio'},{role:'assistant',content:'Central Premium'},{role:'user',content:knowledge.prepareKnowledge(body.question).providerMessage}]);
+      assert.match(args.system,/fragmentos de ensayo/);
+      const envelope=JSON.parse(args.messages.at(-1).content);
+      assert.equal(envelope.question,body.question);
+      assert.ok(envelope.knowledge.every(source=>source.classification==='synthetic'));
+      if(options.question)assert.equal(envelope.knowledge[0].id,'demo-promociones-01');
+      else assert.deepEqual(envelope.knowledge,[]);
+      return {fullStream:(async function*(){yield {type:'text-delta',text:'Respuesta ficticia'};if(options.providerFailure){yield {type:'error',error:new Error('QA')};return;}yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
     }}
   });
   const send=(payload=body,token='fake-session')=>POST(new Request('https://example.test/api/assistant/chat',{method:'POST',headers:token?{authorization:'Bearer '+token}:{},body:JSON.stringify(payload)}));
@@ -76,7 +86,7 @@ test('ruta: contexto autorizado, SSE y persistencia final con tokens del proveed
   assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','provider','persist']);
   assert.equal(s.writes.length,1);const write=s.writes[0];
   assert.equal(write.p_owner_id,s.owner);assert.equal(write.p_assistant_message_id,s.body.assistantMessageId);
-  assert.equal(write.p_status,'completed');assert.equal(write.p_answer,'Respuesta ficticia');
+  assert.deepEqual(write.p_sources,[]);assert.equal(write.p_status,'completed');assert.equal(write.p_answer,'Respuesta ficticia');
   assert.equal(write.p_diagnostics.attempts[0].inputTokens,20);assert.equal(write.p_diagnostics.attempts[0].outputTokens,8);
 });
 test('ruta: si no se confirma persistencia no informa un cierre exitoso',async t=>{
@@ -87,4 +97,24 @@ test('ruta: si no se confirma persistencia no informa un cierre exitoso',async t
 test('ruta: prototipo deshabilitado en producción',async t=>{
   const s=setup(t);process.env.NODE_ENV='production';
   assert.equal((await s.send()).status,503);assert.deepEqual(s.calls,[]);
+});
+
+test('ruta: fuentes sintéticas provienen del servidor y se guardan antes del cierre SSE',async t=>{
+  const s=setup(t,{question:'¿Cómo funciona la promoción Cometa?'});
+  const response=await s.send(); const stream=await response.text(); await Promise.all(s.tasks.map(fn=>fn()));
+  assert.match(stream,/"finishReason":"STOP"/);
+  assert.equal(s.writes[0].p_sources.length,1);
+  assert.equal(s.writes[0].p_sources[0].id,'demo-promociones-01');
+  assert.match(s.writes[0].p_sources[0].content,/180 créditos/);
+});
+test('ruta: fuentes inventadas por cliente no pasan validación',async t=>{
+  const s=setup(t);assert.equal((await s.send({...s.body,sources:[{id:'fake'}]})).status,400);
+  assert.deepEqual(s.calls,['get_current_access_context']);
+});
+
+test('ruta: respuesta parcial no atribuye evidencia como si hubiese completado',async t=>{
+  const s=setup(t,{question:'promoción Cometa',providerFailure:true});
+  const response=await s.send(); const stream=await response.text();await Promise.all(s.tasks.map(fn=>fn()));
+  assert.match(stream,/Respuesta ficticia/);assert.doesNotMatch(stream,/"finishReason"/);
+  assert.equal(s.writes[0].p_status,'error');assert.deepEqual(s.writes[0].p_sources,[]);
 });

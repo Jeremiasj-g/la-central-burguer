@@ -1,3 +1,4 @@
+import { knowledgeSourcesSchema } from '../knowledge/knowledge-source.schema';
 import type { Json } from '@/lib/supabase/database.types';
 import type { AssistantChat, Conversation, ConversationRow, MessageRow, PreviousTurn } from '../types/assistant.types';
 
@@ -39,7 +40,9 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
     if(question.conversation_id!==conversation.id||question.role!=='user'||question.position!==i||
       !answer||answer.conversation_id!==conversation.id||answer.role!=='assistant'||answer.position!==i+1)
       throw new Error('El historial tiene mensajes incompletos o desordenados.');
-    turns.push({question:readText(question.parts),answer:readText(answer.parts),error:readError(answer)});
+    const sources=knowledgeSourcesSchema.safeParse(answer.knowledge_sources);
+    turns.push({question:readText(question.parts),answer:readText(answer.parts),error:readError(answer),
+      ...(answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
   }
   const last=turns.pop();
   if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');

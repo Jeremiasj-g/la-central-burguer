@@ -3,7 +3,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
-const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts');
+const sourceSchema=loadSource('src/features/asistente/knowledge/knowledge-source.schema.ts');
+const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts',{'../knowledge/knowledge-source.schema':sourceSchema});
 const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
 function service(data,error,onRpc){
   return loadSource('src/features/asistente/services/assistant-conversations.service.ts',{
