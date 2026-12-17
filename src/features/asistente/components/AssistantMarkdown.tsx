@@ -39,7 +39,7 @@ function MarkdownTable({children}: ComponentProps<'table'>) {
     {error&&<p role="alert" className="px-3 py-2 text-xs text-neutral-600">{error}</p>}
     <div className="overflow-x-auto"><table ref={tableRef} className={tableClass}>{children}</table></div>
     <Modal open={expanded} onClose={()=>setExpanded(false)} title="Vista ampliada de tabla" size="xl" theme="light" panelClassName="bg-white text-neutral-900">
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white"><table className={tableClass}>{children}</table></div>
+      <div className="assistant-markdown overflow-x-auto rounded-lg border border-neutral-200 bg-white"><table className={tableClass}>{children}</table></div>
     </Modal>
   </div>;
 }
@@ -49,7 +49,7 @@ const plugins = {math};
 
 export const AssistantMarkdown = memo(function AssistantMarkdown({text, streaming = false}: {text:string; streaming?:boolean}) {
   return (
-    <div className="min-w-0 max-w-full [--background:#ffffff] [--foreground:#171717] [--muted:#f5f5f5] [--muted-foreground:#737373] [--border:#e5e5e5] [--card:#ffffff] [--card-foreground:#171717] [--popover:#ffffff] [--popover-foreground:#171717] [--accent:#f5f5f5] [--accent-foreground:#171717]">
+    <div className="assistant-markdown min-w-0 max-w-full [--background:#ffffff] [--foreground:#171717] [--muted:#f5f5f5] [--muted-foreground:#737373] [--border:#e5e5e5] [--card:#ffffff] [--card-foreground:#171717] [--popover:#ffffff] [--popover-foreground:#171717] [--accent:#f5f5f5] [--accent-foreground:#171717]">
       <Streamdown
         mode={streaming ? 'streaming' : 'static'}
         isAnimating={streaming}
@@ -57,7 +57,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({text, streamin
         components={components}
         plugins={plugins}
         disallowedElements={['img','iframe','video','audio','script','style','object','embed','form','button']}
-        className="min-w-0 max-w-full break-words text-sm leading-relaxed text-neutral-900 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_a]:text-central-ember [&_a]:underline [&_blockquote]:border-neutral-300 [&_blockquote]:text-neutral-600 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_.katex]:whitespace-normal [&_.katex-display>.katex]:whitespace-nowrap [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1"
+        className="min-w-0 max-w-full break-words text-sm leading-relaxed text-neutral-900 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_a]:text-central-ember [&_a]:underline [&_blockquote]:border-neutral-300 [&_blockquote]:text-neutral-600 [&_pre]:max-w-full [&_pre]:overflow-x-auto"
       >{normalizeAssistantMath(text)}</Streamdown>
     </div>
   );

@@ -215,6 +215,30 @@ select {
   background: linear-gradient(180deg, rgba(237, 160, 43, .95), rgba(216, 137, 24, .9));
 }
 
+/* KaTeX necesita su altura natural y usa elementos internos con recortes propios. */
+.assistant-markdown :is(.katex-display, .katex, .katex-html) {
+  overflow: visible;
+  max-width: none;
+}
+
+.assistant-markdown .katex,
+.assistant-markdown .katex-display > .katex {
+  white-space: normal;
+}
+
+.assistant-markdown .katex-display {
+  padding-block: 0.25rem;
+}
+
+/* No aplicar las barras globales a la geometría interna de las fórmulas. */
+.assistant-markdown :is(.katex-display, .katex, .katex *) {
+  scrollbar-width: none;
+}
+
+.assistant-markdown :is(.katex-display, .katex, .katex *)::-webkit-scrollbar {
+  display: none;
+}
+
 /* En el panel admin el radio debe ser más sobrio y menos “pill” */
 .admin-scope :is(.rounded-xl, .rounded-2xl, .rounded-3xl) {
   border-radius: 0.125rem !important;
