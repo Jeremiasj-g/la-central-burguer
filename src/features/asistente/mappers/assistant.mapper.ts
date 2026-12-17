@@ -1,7 +1,7 @@
 import type { Json } from '@/lib/supabase/database.types';
 import type { AssistantChat, Conversation, ConversationRow, MessageRow, PreviousTurn } from '../types/assistant.types';
 
-export function mapConversation(row:ConversationRow):Conversation {
+export function mapConversation(row:Pick<ConversationRow,'id'|'title'|'updated_at'|'pinned'|'archived_at'>):Conversation {
   return {id:row.id,title:row.title,updatedAt:row.updated_at,pinned:row.pinned,archivedAt:row.archived_at};
 }
 

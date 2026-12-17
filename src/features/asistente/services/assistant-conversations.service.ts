@@ -12,14 +12,16 @@ function persistenceError(action:string,error:{code?:string}) {
   return new Error(action);
 }
 
-export async function listConversations(ownerId:string,offset=0,signal?:AbortSignal):Promise<{items:Conversation[];hasMore:boolean}> {
-  let query=getSupabaseBrowserClient().from('assistant_conversations').select('*').eq('owner_id',ownerId).is('archived_at',null)
-    .order('pinned',{ascending:false}).order('updated_at',{ascending:false}).order('id',{ascending:false})
-    .range(offset,offset+HISTORY_PAGE_SIZE);
-  if(signal)query=query.abortSignal(signal);
-  const {data,error}=await query;
+export type HistoryCursor = Pick<Conversation,'id'|'pinned'|'updatedAt'>;
+
+export async function listConversations(ownerId:string,search:string,cursor:HistoryCursor|null,signal:AbortSignal):Promise<{items:Conversation[];nextCursor:HistoryCursor|null}> {
+  const {data,error}=await getSupabaseBrowserClient().rpc('assistant_list_conversations',{
+    p_owner_id:ownerId,p_query:search.trim(),
+    p_after_pinned:cursor?.pinned??null,p_after_updated_at:cursor?.updatedAt??null,p_after_id:cursor?.id??null
+  }).abortSignal(signal);
   if(error)throw persistenceError('No se pudo cargar el historial.',error);
-  return {items:data.slice(0,HISTORY_PAGE_SIZE).map(mapConversation),hasMore:data.length>HISTORY_PAGE_SIZE};
+  const items=data.slice(0,HISTORY_PAGE_SIZE).map(mapConversation);
+  return {items,nextCursor:data.length>HISTORY_PAGE_SIZE?items[items.length-1]:null};
 }
 
 export async function loadConversation(ownerId:string,id:string,signal:AbortSignal) {

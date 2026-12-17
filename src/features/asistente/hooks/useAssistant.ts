@@ -29,7 +29,6 @@ export function useAssistant() {
   const mutation=useRef(false);
   const [selected,setSelected] = useState<string|null>(null);
   const [loadingId,setLoadingId] = useState<string|null>(null);
-  const [query,setQuery] = useState('');
   const [sidebar,setSidebar] = useState(true);
   const [copied,setCopied] = useState(false);
   const [run,setRun] = useState<{id:string; phase:'thinking'|'streaming'|'details'; length:number; revealed:number}|null>(null);
@@ -45,13 +44,15 @@ export function useAssistant() {
     setSelected(null);setLoadingId(null);setLiveId(null);setUnsaved(null);setActionError(null);setOpenError(null);setDialog(null);
   },[]);
   const historyStore=useConversationHistory(clearPrivateHistory);
+  const {query,setQuery}=historyStore;
   const running = useRef(false);
   const historyToggle = useRef<HTMLButtonElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const chat = chats.find(item=>item.id===selected);
   const localItems=chats.filter(item=>!item.real||((item.id===liveId||item.id===unsaved?.turn.conversationId||(saving&&item.id===selected))&&!historyStore.items.some(stored=>stored.id===item.id)));
-  const visible=[...historyStore.items.map(item=>({id:item.id,title:item.title,group:conversationGroup(item.updatedAt),real:true})),...localItems]
-    .filter(item=>item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const normalizeSearch=(value:string)=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const visible=[...historyStore.items.map(item=>({id:item.id,title:item.title,group:item.pinned?'Fijados':conversationGroup(item.updatedAt),real:true})),
+    ...localItems.filter(item=>normalizeSearch(item.title).includes(normalizeSearch(query.trim())))];
   const loadingHistory = loadingId !== null && loadingId === selected;
   const activeRun = run?.id === chat?.id ? run : null;
   const live = !!chat && liveId===chat.id;
