@@ -61,7 +61,7 @@ export async function POST(request:Request) {
           createStream:onError=>{
             return streamText({
               model:createGoogleGenerativeAI({apiKey:key})(model),
-              system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. No incluyas HTML ni imágenes externas.',
+              system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. Para matemática usá LaTeX delimitado por $$ para fórmulas en línea o en líneas separadas para ecuaciones de bloque. Dentro de una fórmula representá la moneda con \\text{ARS} en vez del signo dólar; fuera de fórmulas escribí los precios argentinos normalmente. No incluyas HTML ni imágenes externas.',
               messages,maxOutputTokens:2048,maxRetries:0,abortSignal:signal,onError:({error})=>onError(error),
             }).fullStream;
           },

@@ -19,10 +19,15 @@
     "lint:personal": "eslint src/features/personal tests/personal scripts/qa-personal-db.cjs"
   },
   "dependencies": {
+    "@ai-sdk/google": "^3.0.0",
+    "@assistant-ui/react": "0.15.39",
     "@radix-ui/react-popover": "^1.1.23",
     "@radix-ui/react-select": "^2.3.7",
+    "@streamdown/math": "1.1.0",
     "@supabase/supabase-js": "2.110.8",
+    "ai": "^6.0.0",
     "cmdk": "^1.1.1",
+    "katex": "0.19.1",
     "lucide-react": "^1.21.0",
     "next": "16.2.10",
     "react": "19.2.4",
@@ -31,12 +36,9 @@
     "react-loading-skeleton": "^3.5.0",
     "react-toastify": "^11.0.5",
     "recharts": "^3.9.1",
-    "swiper": "^14.0.1",
-    "zod": "^3.23.8",
     "streamdown": "2.8.2",
-    "ai": "^6.0.0",
-    "@ai-sdk/google": "^3.0.0",
-    "@assistant-ui/react": "0.15.39"
+    "swiper": "^14.0.1",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

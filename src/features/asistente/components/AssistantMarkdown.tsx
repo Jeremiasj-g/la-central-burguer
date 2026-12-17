@@ -2,6 +2,9 @@
 
 import { memo, useRef, useState, type ComponentProps } from 'react';
 import { Streamdown } from 'streamdown';
+import { math } from '@streamdown/math';
+import 'katex/dist/katex.min.css';
+import { normalizeAssistantMath } from '../utils/assistant-math';
 import { Copy, Check, Download, Maximize2 } from 'lucide-react';
 import { Modal } from '@/shared/components/ui/Modal';
 
@@ -42,6 +45,7 @@ function MarkdownTable({children}: ComponentProps<'table'>) {
 }
 
 const components = {table: MarkdownTable};
+const plugins = {math};
 
 export const AssistantMarkdown = memo(function AssistantMarkdown({text, streaming = false}: {text:string; streaming?:boolean}) {
   return (
@@ -51,9 +55,11 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({text, streamin
         isAnimating={streaming}
         controls={false}
         components={components}
+        plugins={plugins}
         disallowedElements={['img','iframe','video','audio','script','style','object','embed','form','button']}
-        className="min-w-0 max-w-full break-words text-sm leading-relaxed text-neutral-900 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_a]:text-central-ember [&_a]:underline [&_blockquote]:border-neutral-300 [&_blockquote]:text-neutral-600 [&_pre]:max-w-full [&_pre]:overflow-x-auto"
-      >{text}</Streamdown>
+        className="min-w-0 max-w-full break-words text-sm leading-relaxed text-neutral-900 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_strong]:font-semibold [&_a]:text-central-ember [&_a]:underline [&_blockquote]:border-neutral-300 [&_blockquote]:text-neutral-600 [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_.katex]:inline-block [&_.katex]:max-w-full [&_.katex]:overflow-x-auto [&_.katex]:align-middle [&_.katex]:py-0.5 [&_.katex-display>.katex]:overflow-visible [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1"
+      >{normalizeAssistantMath(text)}</Streamdown>
     </div>
   );
 });
+
