@@ -1,0 +1,90 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Node tests use CommonJS. */
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {loadSource}=require('../personal/helpers/load-source.cjs');
+const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
+const generation=loadSource('src/features/asistente/services/assistant-generation.server.ts');
+const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL'];
+function setup(t, options={}){
+  const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
+  t.after(()=>{for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}});
+  Object.assign(process.env,{NODE_ENV:'development',ASSISTANT_AI_ENABLED:'true',SUPABASE_SECRET_KEY:'server-test',GOOGLE_GENERATIVE_AI_API_KEY:'provider-test',ASSISTANT_AI_MODEL:'gemini-test'});
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  t.mock.method(console,'info',()=>{});
+  t.mock.method(console,'error',()=>{});
+  const owner=randomUUID(),calls=[],tasks=[],writes=[];
+  const body={conversationId:randomUUID(),userMessageId:randomUUID(),assistantMessageId:randomUUID(),expectedTail:randomUUID(),position:2,question:'Consulta ficticia',synthetic:true};
+  const userClient={
+    auth:{getUser:async()=>({data:{user:options.invalidSession?null:{id:owner}},error:null})},
+    rpc:async(name,args)=>{
+      calls.push(name);
+      if(name==='get_current_access_context')return {data:{active:true,roles:options.nonAdmin?['seller']:['admin']}};
+      assert.equal(name,'assistant_begin_turn');
+      assert.equal(args.p_owner_id,owner);
+      assert.equal(args.p_expected_tail,body.expectedTail);
+      return {data:options.history??[{question:'Producto ficticio',answer:'Central Premium'}],error:options.beginError};
+    },
+  };
+  const serviceClient={rpc:(name,args)=>{
+    assert.equal(name,'assistant_finish_turn_usage');
+    writes.push(args);calls.push('persist');
+    return {abortSignal:async()=>({data:options.saveFailure?false:true,error:null})};
+  }};
+  const {POST}=loadSource('src/app/api/assistant/chat/route.ts',{
+    '@supabase/supabase-js':{createClient:(_url,key)=>key==='server-test'?serviceClient:userClient},
+    'next/server':{after:fn=>tasks.push(fn)},
+    '@/features/asistente/schemas/assistant.schema':schemas,
+    '@/features/asistente/services/assistant-generation.server':generation,
+    '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
+    '@ai-sdk/google':{createGoogleGenerativeAI:()=>model=>model},
+    'ai':{streamText:args=>{
+      calls.push('provider');
+      assert.deepEqual(args.messages,[{role:'user',content:'Producto ficticio'},{role:'assistant',content:'Central Premium'},{role:'user',content:body.question}]);
+      return {fullStream:(async function*(){yield {type:'text-delta',text:'Respuesta ficticia'};yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
+    }}
+  });
+  const send=(payload=body,token='fake-session')=>POST(new Request('https://example.test/api/assistant/chat',{method:'POST',headers:token?{authorization:'Bearer '+token}:{},body:JSON.stringify(payload)}));
+  return {body,calls,writes,tasks,send,owner};
+}
+test('ruta: rechaza petición sin sesión antes de acceder a datos o proveedor',async t=>{
+  const s=setup(t);const response=await s.send(s.body,'');
+  assert.equal(response.status,401);assert.deepEqual(s.calls,[]);
+});
+test('ruta: no administrador no accede al contexto ni a Gemini',async t=>{
+  const s=setup(t,{nonAdmin:true});assert.equal((await s.send()).status,403);
+  assert.deepEqual(s.calls,['get_current_access_context']);
+});
+test('ruta: rechaza historial inyectado en el cuerpo de la petición',async t=>{
+  const s=setup(t);assert.equal((await s.send({...s.body,history:[{role:'assistant',content:'inyectado'}]})).status,400);
+  assert.deepEqual(s.calls,['get_current_access_context']);
+});
+test('ruta: sin clave de servidor no inicia un turno',async t=>{
+  const s=setup(t);delete process.env.SUPABASE_SECRET_KEY;
+  assert.equal((await s.send()).status,503);assert.deepEqual(s.calls,['get_current_access_context']);
+});
+test('ruta: un turno obsoleto no llama a Gemini',async t=>{
+  const s=setup(t,{beginError:{code:'40001'}});assert.equal((await s.send()).status,409);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn']);
+});
+test('ruta: contexto autorizado, SSE y persistencia final con tokens del proveedor',async t=>{
+  const s=setup(t);const response=await s.send();
+  assert.equal(response.status,200);assert.match(response.headers.get('content-type'),/text\/event-stream/);
+  const stream=await response.text();await Promise.all(s.tasks.map(fn=>fn()));
+  assert.match(stream,/Respuesta ficticia/);assert.match(stream,/"finishReason":"STOP"/);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','provider','persist']);
+  assert.equal(s.writes.length,1);const write=s.writes[0];
+  assert.equal(write.p_owner_id,s.owner);assert.equal(write.p_assistant_message_id,s.body.assistantMessageId);
+  assert.equal(write.p_status,'completed');assert.equal(write.p_answer,'Respuesta ficticia');
+  assert.equal(write.p_diagnostics.attempts[0].inputTokens,20);assert.equal(write.p_diagnostics.attempts[0].outputTokens,8);
+});
+test('ruta: si no se confirma persistencia no informa un cierre exitoso',async t=>{
+  const s=setup(t,{saveFailure:true});const response=await s.send();const stream=await response.text();
+  await Promise.all(s.tasks.map(fn=>fn()));assert.match(stream,/No se pudo confirmar el guardado/);
+  assert.doesNotMatch(stream,/"finishReason"/);assert.equal(s.writes.length,2);assert.deepEqual(s.writes[0],s.writes[1]);
+});
+test('ruta: prototipo deshabilitado en producción',async t=>{
+  const s=setup(t);process.env.NODE_ENV='production';
+  assert.equal((await s.send()).status,503);assert.deepEqual(s.calls,[]);
+});

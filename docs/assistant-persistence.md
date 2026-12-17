@@ -67,3 +67,31 @@ Migración: `20261217142647_assistant_history_actions_usage.sql`.
 - Uso por respuesta: modelo, tokens de entrada/salida (suma de intentos sólo cuando todos tienen dato; NULL cuando se desconoce), duración total en ms incluyendo reintentos, y estado final. No se estima consumo ni se hace backfill desde diagnósticos editables. La FK existente elimina las métricas de respuestas eliminadas/regeneradas; no es un libro mayor de facturación ni un total histórico de cuotas. La caída del servidor antes del cierre puede dejar pendiente sin métrica. Demo sigue sin consumo.
 - QA: `supabase/tests/assistant_history_actions_usage.sql` (transacción con rollback), pruebas del servicio y generación `npm run test:asistente`. Para prueba funcional: fijar/desfijar, renombrar, archivar, consultar/restaurar, eliminar un chat ficticio; generar respuesta y verificar su fila en assistant_usage. No cambiar datos de negocio.
 - Reversión: restaurar código anterior, retirar funciones nuevas en migración separada y restablecer la función diagnóstica original; conservar las métricas existentes.
+
+## Fase 3 — cierre técnico de implementación (17/12/2026)
+
+Las secciones anteriores son una bitácora histórica; para el comportamiento vigente prevalecen las últimas migraciones y el código actual. Las seis migraciones assistant están instaladas en central-burguer-dev, con RLS habilitado en las tres tablas. Sin cambios en producción.
+
+### Evidencia de validación
+
+- 47/47 pruebas de asistente, incluyendo ocho nuevas pruebas de integración de la ruta HTTP con adaptadores de Supabase y Google simulados: autenticación, autorización, cuerpo estricto, clave de servicio, conflicto, SSE/contexto/consumo, fallo de persistencia y bloqueo de producción.
+- Typecheck y ESLint del módulo, ruta y tests sin errores en el conjunto de archivos del asistente disponible para QA.
+- SQL contra desarrollo con transacción y rollback: streaming (contexto, concurrencia, reintento, edición y permisos); historial (RPC vigente assistant_list_history, búsqueda literal y paginación); acciones y consumo (assistant_history_actions_usage: OK, seguridad de la métrica, idempotencia, archivado/restauración y borrado en cascada).
+- El catálogo confirma las seis migraciones, RLS en las tres tablas y una sola cuenta admin activa. El registro assistant_usage no contiene filas al momento de la consulta; las pruebas sintéticas con rollback no representan consumo real de Gemini.
+
+### Aceptación final en un clon completo
+
+La implementación de los nueve bloques funcionales de fase 3 está terminada; queda confirmar la validación integral de extremo a extremo. La copia de trabajo de QA no contiene el proyecto completo: no acredita el build ni las suites de otros módulos. Ejecutar en el clon completo, con configuración local de desarrollo:
+
+```sh
+git switch feature/asistente-ai
+git pull --ff-only
+npm ci
+npm run typecheck
+npm run lint
+npm run test:asistente
+npm test
+npm run build
+```
+
+Luego iniciar el modo desarrollo. Usar datos exclusivamente ficticios: crear chat, recargar, continuar el contexto desde otra sesión del mismo administrador, buscar, fijar/desfijar, renombrar, archivar/restaurar y eliminar; cancelar una generación y regenerar. Confirmar en desarrollo una fila de assistant_usage antes de borrar la conversación. Comprobar aislamiento entre dos admins activos cuando exista una segunda cuenta de QA. No modificar cuentas reales para simular la prueba. No desplegar Gemini ni incorporar datos del negocio hasta la siguiente fase y una revisión de seguridad.

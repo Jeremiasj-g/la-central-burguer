@@ -39,34 +39,34 @@ begin
   perform set_config('request.jwt.claims',json_build_object('sub',admin_id,'role','authenticated')::text,true);
   set local role authenticated;
 
-  if (select count(*) from public.assistant_list_conversations(admin_id,search_term))<>51 then
+  if (select count(*) from public.assistant_list_history(admin_id,search_term))<>51 then
     raise exception 'La búsqueda no devuelve el límite esperado';
   end if;
-  if (select id from public.assistant_list_conversations(admin_id,search_term) limit 1)<>pinned_id then
+  if (select id from public.assistant_list_history(admin_id,search_term) limit 1)<>pinned_id then
     raise exception 'Fijados no aparecen primero';
   end if;
   select array_agg(id) into page_ids from (
-    select id from public.assistant_list_conversations(admin_id,search_term) limit 50
+    select id from public.assistant_list_history(admin_id,search_term) limit 50
   ) page;
-  select * into last_seen from public.assistant_list_conversations(admin_id,search_term) offset 49 limit 1;
-  select array_agg(id) into next_ids from public.assistant_list_conversations(
+  select * into last_seen from public.assistant_list_history(admin_id,search_term) offset 49 limit 1;
+  select array_agg(id) into next_ids from public.assistant_list_history(
     admin_id,search_term,last_seen.pinned,last_seen.updated_at,last_seen.id);
   if cardinality(next_ids) is distinct from 3 or page_ids && next_ids then
     raise exception 'Paginación duplicada o incompleta';
   end if;
-  if exists(select 1 from public.assistant_list_conversations(other_id,search_term)) then
+  if exists(select 1 from public.assistant_list_history(other_id,search_term)) then
     raise exception 'Historial ajeno visible';
   end if;
-  if exists(select 1 from public.assistant_list_conversations(admin_id,marker || ' sin coincidencias')) then
+  if exists(select 1 from public.assistant_list_history(admin_id,marker || ' sin coincidencias')) then
     raise exception 'Búsqueda sin resultados incorrecta';
   end if;
   begin
-    perform 1 from public.assistant_list_conversations(admin_id,repeat('x',161));
+    perform 1 from public.assistant_list_history(admin_id,repeat('x',161));
     raise exception 'Consulta demasiado larga aceptada';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform 1 from public.assistant_list_conversations(admin_id,search_term,true);
+    perform 1 from public.assistant_list_history(admin_id,search_term,true);
     raise exception 'Cursor incompleto aceptado';
   exception when invalid_parameter_value then null;
   end;
@@ -75,13 +75,13 @@ begin
   perform set_config('request.jwt.claim.sub',other_id::text,true);
   perform set_config('request.jwt.claims',json_build_object('sub',other_id,'role','authenticated')::text,true);
   set local role authenticated;
-  if exists(select 1 from public.assistant_list_conversations(other_id,search_term)) then
+  if exists(select 1 from public.assistant_list_history(other_id,search_term)) then
     raise exception 'Usuario no administrador puede buscar';
   end if;
   reset role;
   set local role anon;
   begin
-    perform 1 from public.assistant_list_conversations(admin_id,search_term);
+    perform 1 from public.assistant_list_history(admin_id,search_term);
     raise exception 'Anónimo puede ejecutar RPC';
   exception when insufficient_privilege then null;
   end;
