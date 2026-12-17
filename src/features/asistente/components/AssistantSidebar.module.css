@@ -1,0 +1,24 @@
+/* Sólo el historial del asistente: neutral, fino y sin el naranja global. */
+.historyScroll {
+  scrollbar-width: thin;
+  scrollbar-color: #909090 #fafafa;
+  scrollbar-gutter: stable;
+}
+
+.historyScroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.historyScroll::-webkit-scrollbar-track {
+  background: #fafafa;
+}
+
+.historyScroll::-webkit-scrollbar-thumb {
+  background: #a3a3a3;
+  border: 1px solid #fafafa;
+  border-radius: 999px;
+}
+
+.historyScroll::-webkit-scrollbar-thumb:hover {
+  background: #737373;
+}
