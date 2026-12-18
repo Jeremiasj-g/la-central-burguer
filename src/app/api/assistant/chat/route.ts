@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { after } from 'next/server';
 import { beginTurnSchema, contextSchema } from '@/features/asistente/schemas/assistant.schema';
-import { streamText, type ModelMessage } from 'ai';
+import { streamText, stepCountIs, type ModelMessage } from 'ai';
+import { createAssistantTools, MAX_TOOL_STEPS, TOOL_INSTRUCTIONS } from '@/features/asistente/tools/assistant-tools.server';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateAssistantResponse } from '@/features/asistente/services/assistant-generation.server';
 import { prepareKnowledge, KNOWLEDGE_INSTRUCTIONS } from '@/features/asistente/knowledge/knowledge-context.server';
@@ -52,6 +53,12 @@ export async function POST(request:Request) {
   const cancel=new AbortController();
   const timeout=AbortSignal.timeout(45000);
   const signal=AbortSignal.any([request.signal,cancel.signal,timeout]);
+  const toolsEnabled=process.env.ASSISTANT_SYNTHETIC_TOOLS_ENABLED==='true' && env.supabaseUrl.replace(/\/$/,'')===KNOWLEDGE_DEV_URL;
+  const tools=toolsEnabled?createAssistantTools({signal,authorize:async toolSignal=>{
+    const {data,error}=await supabase.rpc('get_current_access_context').abortSignal(toolSignal);
+    return !error&&data?.active===true&&Array.isArray(data.roles)&&data.roles.includes('admin');
+  }}):undefined;
+  const argentinaDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const messages:ModelMessage[]=[];
   if(context.success)for(const turn of context.data)messages.push({role:'user',content:turn.question},{role:'assistant',content:turn.answer});
   messages.push({role:'user',content:knowledge.providerMessage});
@@ -70,7 +77,8 @@ export async function POST(request:Request) {
           createStream:onError=>{
             return streamText({
               model:createGoogleGenerativeAI({apiKey:key})(model),
-              system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial, documentación real ni herramientas; sólo a fragmentos de ensayo sintéticos cuando se proporcionen. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. Para matemática usá LaTeX delimitado por $$ para fórmulas en línea o en líneas separadas para ecuaciones de bloque. Dentro de una fórmula representá la moneda con \\text{ARS} en vez del signo dólar; fuera de fórmulas escribí los precios argentinos normalmente. No incluyas HTML ni imágenes externas. '+KNOWLEDGE_INSTRUCTIONS,
+              system:'Sos Central Assistant, un prototipo de prueba en español. No tenés acceso a información comercial ni documentación real; sólo a fragmentos de ensayo sintéticos cuando se proporcionen. No inventes datos del negocio como si fueran reales. Usá ejemplos ficticios claramente identificados. Respondé con Markdown claro cuando ayude: títulos, listas, tablas y bloques de código. Para matemática usá LaTeX delimitado por $$ para fórmulas en línea o en líneas separadas para ecuaciones de bloque. Dentro de una fórmula representá la moneda con \\text{ARS} en vez del signo dólar; fuera de fórmulas escribí los precios argentinos normalmente. No incluyas HTML ni imágenes externas. '+KNOWLEDGE_INSTRUCTIONS+(tools?' '+TOOL_INSTRUCTIONS+' Fecha argentina: '+argentinaDate+'.':' No tenés herramientas disponibles.'),
+              ...(tools?{tools,stopWhen:stepCountIs(MAX_TOOL_STEPS),prepareStep:({stepNumber}:{stepNumber:number})=>stepNumber>=MAX_TOOL_STEPS-1?{toolChoice:'none' as const,activeTools:[]}:undefined}:{}),
               messages,maxOutputTokens:2048,maxRetries:0,abortSignal:signal,onError:({error})=>onError(error),
             }).fullStream;
           },

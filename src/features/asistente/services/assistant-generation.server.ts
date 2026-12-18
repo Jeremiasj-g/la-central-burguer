@@ -66,6 +66,7 @@ export async function generateAssistantResponse(options:{
     const attemptStart=performance.now();
     let issue:Failure|null=null;
     let observedError:Failure|null=null;
+    let toolUsed=false;
     let attemptFirstText:number|null=null,reason:string|null=null,rawReason:string|null=null,inputTokens:number|null=null,outputTokens:number|null=null;
     try{
       if(options.signal.aborted)throw options.signal.reason;
@@ -75,10 +76,14 @@ export async function generateAssistantResponse(options:{
           if(event.type==='text-delta'&&event.text){
             attemptFirstText??=elapsed(attemptStart);firstTextMs??=elapsed(started);answer+=event.text;options.onText(event.text);
           }
+          if(event.type==='tool-call'||event.type==='tool-result')toolUsed=true;
+          if(event.type==='tool-error'){toolUsed=true;issue=failure('tool_error','No se pudo ejecutar la herramienta de prueba. Intentá nuevamente.');break;}
           if(event.type==='error'){issue=classifyProviderError(event.error);break;}
           if(event.type==='abort'){issue=interruption(options.signal,options.timeout);status='interrupted';break;}
           if(event.type==='finish-step'){
-            inputTokens=tokens(event.usage.inputTokens);outputTokens=tokens(event.usage.outputTokens);
+            const stepInput=tokens(event.usage.inputTokens),stepOutput=tokens(event.usage.outputTokens);
+            if(stepInput!==null)inputTokens=(inputTokens??0)+stepInput;
+            if(stepOutput!==null)outputTokens=(outputTokens??0)+stepOutput;
           }
           if(event.type==='finish'){
             reason=allow(event.finishReason,['stop','length','content-filter','tool-calls','error','other'])??'other';rawReason=allow(event.rawFinishReason,rawFinishReasons)??(event.rawFinishReason?'OTHER':null);
@@ -99,7 +104,7 @@ export async function generateAssistantResponse(options:{
     attempts.push({durationMs:elapsed(attemptStart),firstTextMs:attemptFirstText,finishReason:reason,providerFinishReason:rawReason,
       errorCode:issue?.code??null,httpStatus:issue?.httpStatus??null,providerStatus:issue?.providerStatus??null,networkCode:issue?.networkCode??null,inputTokens,outputTokens});
     errorMessage=issue?.message??null;
-    if(status==='completed'||status==='interrupted'||answer.length>0||!issue?.retryable||index===1)break;
+    if(status==='completed'||status==='interrupted'||answer.length>0||toolUsed||!issue?.retryable||index===1)break;
     try{await delay(500,undefined,{signal:options.signal});}
     catch{status='interrupted';errorMessage=interruption(options.signal,options.timeout).message;break;}
   }

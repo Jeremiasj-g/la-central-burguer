@@ -9,22 +9,29 @@ const corpus=loadSource('src/features/asistente/knowledge/synthetic-corpus.serve
 const retrieval=loadSource('src/features/asistente/knowledge/knowledge-retrieval.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus});
 const knowledge=loadSource('src/features/asistente/knowledge/knowledge-context.server.ts',{'server-only':{},'./knowledge-retrieval.server':retrieval});
 const generation=loadSource('src/features/asistente/services/assistant-generation.server.ts');
-const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED'];
+const fixture=loadSource('src/features/asistente/tools/synthetic-business.server.ts',{'server-only':{}});
+const registry=loadSource('src/features/asistente/tools/assistant-tools.server.ts',{'server-only':{},'./synthetic-business.server':fixture});
+const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED'];
 function setup(t, options={}){
   const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
   t.after(()=>{for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}});
   Object.assign(process.env,{NODE_ENV:'development',ASSISTANT_AI_ENABLED:'true',SUPABASE_SECRET_KEY:'server-test',GOOGLE_GENERATIVE_AI_API_KEY:'provider-test',ASSISTANT_AI_MODEL:'gemini-test'});
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.ASSISTANT_KNOWLEDGE_HYBRID_ENABLED=options.hybrid?'true':'false';
+  process.env.ASSISTANT_SYNTHETIC_TOOLS_ENABLED=options.tools?'true':'false';
   t.mock.method(console,'info',()=>{});
   t.mock.method(console,'error',()=>{});
   const owner=randomUUID(),calls=[],tasks=[],writes=[];
   const body={conversationId:randomUUID(),userMessageId:randomUUID(),assistantMessageId:randomUUID(),expectedTail:randomUUID(),position:2,question:options.question??'Consulta ficticia',synthetic:true};
+  let checks=0;
   const userClient={
     auth:{getUser:async()=>({data:{user:options.invalidSession?null:{id:owner}},error:null})},
-    rpc:async(name,args)=>{
+    rpc:(name,args)=>{
       calls.push(name);
-      if(name==='get_current_access_context')return {data:{active:true,roles:options.nonAdmin?['seller']:['admin']}};
+      if(name==='get_current_access_context'){
+        const result={data:{active:true,roles:options.nonAdmin||(++checks>1&&options.revoked)?['seller']:['admin']}};
+        return {...result,abortSignal:async()=>result};
+      }
       assert.equal(name,'assistant_begin_turn');
       assert.equal(args.p_owner_id,owner);
       assert.equal(args.p_expected_tail,body.expectedTail);
@@ -41,12 +48,13 @@ function setup(t, options={}){
     'next/server':{after:fn=>tasks.push(fn)},
     '@/features/asistente/schemas/assistant.schema':schemas,
     '@/features/asistente/services/assistant-generation.server':generation,
+    '@/features/asistente/tools/assistant-tools.server':registry,
     '@/features/asistente/knowledge/knowledge-context.server':knowledge,
     '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
     '@/features/asistente/knowledge/knowledge-hybrid.server':{prepareHybridKnowledge:async(question,client,key)=>{assert.ok(options.hybrid);assert.equal(client,serviceClient);assert.equal(key,'provider-test');calls.push('hybrid');return knowledge.prepareKnowledge(question);}},
-    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:options.hybrid?'https://example.test':'https://dev.invalid'},
+    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools)?'https://example.test':'https://dev.invalid'},
     '@ai-sdk/google':{createGoogleGenerativeAI:()=>model=>model},
-    'ai':{streamText:args=>{
+    'ai':{stepCountIs:require('ai').stepCountIs,streamText:args=>{
       calls.push('provider');
       assert.deepEqual(args.messages,[{role:'user',content:'Producto ficticio'},{role:'assistant',content:'Central Premium'},{role:'user',content:knowledge.prepareKnowledge(body.question).providerMessage}]);
       assert.match(args.system,/fragmentos de ensayo/);
@@ -55,7 +63,19 @@ function setup(t, options={}){
       assert.ok(envelope.knowledge.every(source=>source.classification==='synthetic'));
       if(options.question)assert.equal(envelope.knowledge[0].id,'demo-promociones-01');
       else assert.deepEqual(envelope.knowledge,[]);
-      return {fullStream:(async function*(){yield {type:'text-delta',text:'Respuesta ficticia'};if(options.providerFailure){yield {type:'error',error:new Error('QA')};return;}yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
+      assert.equal(Boolean(args.tools),Boolean(options.tools&& (options.devTools||options.hybrid)));
+      return {fullStream:(async function*(){
+        if(args.tools){
+          assert.match(args.system,/synthetic-business-v1/);
+          assert.equal(args.prepareStep({stepNumber:2}).toolChoice,'none');
+          yield {type:'tool-call',toolName:'getTopCustomers'};
+          try{
+            const result=await args.tools.getTopCustomers.execute({from:'2026-12-01',to:'2026-12-31',metric:'amount',limit:10},{});
+            assert.equal(result.rows.length,10);
+            yield {type:'tool-result',output:result};
+          }catch(error){yield {type:'tool-error',error};return;}
+        }
+        yield {type:'text-delta',text:'Respuesta ficticia'};if(options.providerFailure){yield {type:'error',error:new Error('QA')};return;}yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
     }}
   });
   const send=(payload=body,token='fake-session')=>POST(new Request('https://example.test/api/assistant/chat',{method:'POST',headers:token?{authorization:'Bearer '+token}:{},body:JSON.stringify(payload)}));
@@ -127,4 +147,21 @@ test('ruta: recuperación híbrida únicamente después de autorizar e iniciar t
   const response=await s.send();await response.text();await Promise.all(s.tasks.map(fn=>fn()));
   assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','hybrid','provider','persist']);
   assert.equal(s.writes[0].p_sources[0].id,'demo-promociones-01');
+});
+
+test('ruta: tools de ensayo sólo en DEV con flag, revalidación de sesión y respuesta persistida',async t=>{
+  const s=setup(t,{tools:true,devTools:true});
+  const r=await s.send();assert.match(await r.text(),/finishReason/);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','provider','get_current_access_context','persist']);
+  assert.equal(s.writes[0].p_status,'completed');
+});
+test('ruta: flag de tools no habilita herramientas en otro proyecto',async t=>{
+  const s=setup(t,{tools:true});
+  const r=await s.send();assert.match(await r.text(),/finishReason/);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','provider','persist']);
+});
+test('ruta: si el permiso cambió durante el turno se rechaza la herramienta',async t=>{
+  const s=setup(t,{tools:true,devTools:true,revoked:true});
+  const r=await s.send();const body=await r.text();assert.doesNotMatch(body,/finishReason/);
+  assert.equal(s.writes[0].p_status,'error');assert.equal(s.writes[0].p_diagnostics.terminalCode,'tool_error');
 });

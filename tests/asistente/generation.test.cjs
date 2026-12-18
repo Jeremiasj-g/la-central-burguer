@@ -80,3 +80,14 @@ test('conserva uso informado por el proveedor aunque el stream falle después de
   const r=await t.run();
   assert.equal(r.status,'error');assert.equal(r.diagnostics.attempts[0].inputTokens,12);assert.equal(r.diagnostics.attempts[0].outputTokens,7);
 });
+test('múltiples pasos suman tokens informados si falla antes del cierre',async()=>{
+  const r=await setup([[{type:'tool-call'}, {type:'finish-step',usage:{inputTokens:12,outputTokens:7}},
+    {type:'finish-step',usage:{inputTokens:20,outputTokens:4}},error(apiError(503,'UNAVAILABLE'))]]).run();
+  assert.equal(r.status,'error');assert.equal(r.diagnostics.attempts.length,1);
+  assert.equal(r.diagnostics.attempts[0].inputTokens,32);assert.equal(r.diagnostics.attempts[0].outputTokens,11);
+});
+test('tool-error no expone errores crudos ni permite éxito',async()=>{
+  const r=await setup([[{type:'tool-error',error:new Error('SECRET')},text('inventado'),finish]]).run();
+  assert.equal(r.status,'error');assert.equal(r.answer,'');assert.equal(r.diagnostics.terminalCode,'tool_error');
+  assert.doesNotMatch(JSON.stringify(r),/SECRET/);
+});
