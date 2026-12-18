@@ -37,8 +37,9 @@ function setup(t, options={}){
         return {...result,abortSignal:async()=>result};
       }
       if(name==='assistant_private_metrics'){
-        assert.deepEqual(args,{p_kind:'summary',p_from:'2026-01-01',p_to:'2026-01-01',p_metric:null,p_limit:null});
-        return {abortSignal:async()=>({data:{kind:'summary',classification:'private',source:'orders-v1',currency:'ARS',from:'2026-01-01',to:'2026-01-01',grossAmountArs:123,validOrders:1,cancelledOrders:0,linkedCustomers:1,unlinkedOrders:0}})};
+        const period=options.privatePeriod??{from:'2026-01-01',to:'2026-01-01'};
+        assert.deepEqual(args,{p_kind:'summary',p_from:period.from,p_to:period.to,p_metric:null,p_limit:null});
+        return {abortSignal:async()=>({data:{kind:'summary',classification:'private',source:'orders-v1',currency:'ARS',...period,grossAmountArs:123,validOrders:1,cancelledOrders:0,linkedCustomers:1,unlinkedOrders:0}})};
       }
       assert.equal(name,options.private?'assistant_begin_turn_routed':'assistant_begin_turn');
       if(options.private)assert.equal(args.p_private,true);
@@ -213,4 +214,15 @@ test('flag privado apagado no degrada a Gemini',async t=>{
 test('el RPC previo impide enviar un chat privado al proveedor aunque el cliente solicite synthetic',async t=>{
   const s=setup(t,{beginError:{code:'42501'}});
   assert.equal((await s.send()).status,403);assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn']);
+});
+
+test('consulta coloquial de noviembre ejecuta RPC de métricas y no llama Gemini',async t=>{
+  const today=privateSchema.businessToday();
+  const month=Number(today.slice(5,7)),year=Number(today.slice(0,4))-(month<11?1:0);
+  const from=year+'-11-01',to=month===11?today:year+'-11-30';
+  const s=setup(t,{private:true,noKey:true,question:'Hola, dime cuanto vendimos en noviembre porfa',privatePeriod:{from,to}});
+  const response=await s.send();
+  const body=await response.text();
+  assert.equal(response.status,200);assert.match(body,/Facturación bruta/);assert.ok(body.includes(from)&&body.includes(to));
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn_routed','assistant_private_metrics','persist']);
 });

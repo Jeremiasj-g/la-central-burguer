@@ -30,25 +30,48 @@ function normalize(question:string){
 export function isPrivateQuestion(question:string){
   const text=normalize(question);
   if(/\b(fictici[oa]s?|imaginari[oa]s?|simulad[oa]s?|inventad[oa]s?)\b/.test(text))return false;
-  return /\b(top\s*\d*\s*(de )?clientes|ranking de clientes|mejores clientes|resumen de ventas|facturacion|cuanto vendimos|cuanto se vendio|ventas reales|clientes reales|datos reales|pedidos reales|telefonos de clientes|mis ventas|nuestros clientes|productos mas vendidos|cuanto facture|cuanto facturamos|rentabilidad de productos|ganancia neta)\b/.test(text);
+  return /\b(top\s*\d*\s*(de )?clientes|ranking de clientes|mejores clientes|resumen de ventas|ventas (?:totales|de|en|este mes|del mes)|facturacion|cuanto vendimos|cuanto se vendio|ventas reales|clientes reales|datos reales|pedidos reales|telefonos de clientes|mis ventas|nuestros clientes|productos mas vendidos|cuanto facture|cuanto facturamos|rentabilidad de productos|ganancia neta)\b/.test(text);
 }
-export const PRIVATE_HELP='Para consultar datos reales, indicá un período y criterio. Por ejemplo:\n\n- Top 10 clientes por facturación este mes\n- Top 10 clientes por pedidos del 2026-12-01 al 2026-12-18\n- Resumen de ventas este mes\n\nEste chat es privado: no se envía a Gemini. Para preguntas generales o ficticias, iniciá un nuevo chat.';
-/** Gramática cerrada, validada nuevamente en el servidor. */
+export const PRIVATE_HELP='Para consultar datos reales, indicá un período y criterio. Por ejemplo:\n\n- ¿Cuánto vendimos en noviembre?\n- Top 10 clientes por facturación este mes\n- Top 10 clientes por pedidos del 2026-12-01 al 2026-12-18\n\nEste chat es privado: no se envía a Gemini. Para preguntas generales o ficticias, iniciá un nuevo chat.';
+const months=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const monthPattern=new RegExp('^(?:(?:en|de|durante|del) (?:el )?)?(?:mes de )?('+months.join('|')+'|setiembre)(?:(?: de)? ([0-9]{4}))?$');
+function monthRange(year:number,month:number,today:string):{from:string;to:string}|null{
+  if(year<1||year>9999||month<1||month>12)return null;
+  const from=String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-01';
+  if(from>today)return null;
+  const end=new Date(from+'T00:00:00Z');
+  end.setUTCMonth(end.getUTCMonth()+1,0);
+  const to=end.toISOString().slice(0,10);
+  return {from,to:to>today?today:to};
+}
+function resolvePeriod(text:string,today:string):{from:string;to:string}|null{
+  const explicit=/^(?:del|desde el|desde) (\d{4}-\d{2}-\d{2}) (?:al|hasta el|hasta) (\d{4}-\d{2}-\d{2})$/.exec(text);
+  if(explicit)return {from:explicit[1],to:explicit[2]};
+  const year=Number(today.slice(0,4)),month=Number(today.slice(5,7));
+  if(/^(?:(?:de|durante|en) )?(?:este mes|mes actual)$/.test(text))return monthRange(year,month,today);
+  if(/^(?:(?:del|durante el|en el|el) )?mes pasado$/.test(text))return monthRange(month===1?year-1:year,month===1?12:month-1,today);
+  const named=monthPattern.exec(text);
+  if(!named)return null;
+  const namedMonth=months.indexOf(named[1]==='setiembre'?'septiembre':named[1])+1;
+  // Sin año: ocurrencia más reciente del mes, sin inventar ventas futuras.
+  const namedYear=named[2]?Number(named[2]):namedMonth>month?year-1:year;
+  return monthRange(namedYear,namedMonth,today);
+}
+/** Gramática cerrada y parámetros validados; nunca se genera SQL ni se llama a Gemini. */
 export function parsePrivateQuestion(question:string, today=businessToday()):PrivateMetricsInput|null {
-  let text=normalize(question).replace(/^(mostrame|dame|decime|quiero ver|genera|generame|cual fue|cual es) (el |la |un )?/,'');
-  text=text.replace(/^top (\d{1,2}) de clientes /,'top $1 clientes ');
-  text=text.replace(/\b(?:(?:de|durante|en) )?(este mes|mes actual)$/, 'del '+today.slice(0,7)+'-01 al '+today);
-  const previousEnd=new Date(today.slice(0,7)+'-01T00:00:00Z');
-  previousEnd.setUTCDate(0);
-  const lastDay=previousEnd.toISOString().slice(0,10);
-  text=text.replace(/\b(?:(?:del|durante el|en el) )?mes pasado$/, 'del '+lastDay.slice(0,7)+'-01 al '+lastDay);
-  text=text.replace(/^cuanto vendimos /,'resumen de ventas ').replace(/^facturacion (total )?/,'resumen de ventas ');
-  let candidate:unknown;
-  const summary=/^resumen de ventas del (\d{4}-\d{2}-\d{2}) al (\d{4}-\d{2}-\d{2})$/.exec(text);
-  const ranking=/^top (\d{1,2}) clientes por (facturacion|pedidos) del (\d{4}-\d{2}-\d{2}) al (\d{4}-\d{2}-\d{2})$/.exec(text);
-  if(summary)candidate={kind:'summary',from:summary[1],to:summary[2]};
-  else if(ranking)candidate={kind:'ranking',limit:Number(ranking[1]),metric:ranking[2]==='facturacion'?'amount':'orders',from:ranking[3],to:ranking[4]};
-  else return null;
+  if(!date.safeParse(today).success)return null;
+  const text=normalize(question)
+    .replace(/^(?:hola|buenas(?: tardes| noches)?|buen dia|buenos dias)[,!: ]+/,'')
+    .replace(/^(?:mostrame|muestrame|dame|dime|decime|quiero ver|genera|generame|cual fue|cual es) (?:el |la |un )?/,'')
+    .replace(/^[¿¡]+/,'')
+    .replace(/(?:[,;]?\s+(?:por favor|porfa|porfis|gracias))+[?.!]*$/,'')
+    .replace(/[?.!]+$/,'').trim();
+  const summary=/^(?:resumen de ventas|cuanto vendimos|cuanto se vendio|cuanto facturamos|cuanto facture|facturacion(?: total)?|ventas(?: totales)?) (.+)$/.exec(text);
+  const ranking=/^top (\d{1,2}) (?:de )?clientes por (facturacion|pedidos) (.+)$/.exec(text);
+  if(!summary&&!ranking)return null;
+  const range=resolvePeriod(summary?summary[1]:ranking![3],today);
+  if(!range)return null;
+  const candidate=summary?{kind:'summary',...range}:{kind:'ranking',...range,limit:Number(ranking![1]),metric:ranking![2]==='facturacion'?'amount':'orders'};
   const parsed=privateMetricsInputSchema.safeParse(candidate);
   return parsed.success&&parsed.data.to<=today?parsed.data:null;
 }

@@ -57,3 +57,22 @@ test('enrutamiento de consultas naturales reales y ejemplos ficticios',()=>{
   assert.deepEqual(schema.parsePrivateQuestion('¿Cuánto vendimos este mes?','2026-12-18'),{kind:'summary',from:'2026-12-01',to:'2026-12-18'});
   assert.deepEqual(schema.parsePrivateQuestion('Mostrame el top 10 clientes por facturación este mes','2026-12-18'),{kind:'ranking',metric:'amount',limit:10,from:'2026-12-01',to:'2026-12-18'});
 });
+
+test('consulta coloquial de la captura resuelve noviembre completo, sin consultar al proveedor',()=>{
+  const today='2026-12-18';
+  const prompt='Hola, dime cuanto vendimos en noviembre porfa';
+  assert.equal(schema.isPrivateQuestion(prompt),true);
+  assert.deepEqual(schema.parsePrivateQuestion(prompt,today),{kind:'summary',from:'2026-11-01',to:'2026-11-30'});
+  assert.deepEqual(schema.parsePrivateQuestion('Buenas tardes, ¿cuánto facturamos en noviembre de 2025, por favor?',today),{kind:'summary',from:'2025-11-01',to:'2025-11-30'});
+  assert.deepEqual(schema.parsePrivateQuestion('Top 10 de clientes por facturación en noviembre de 2026',today),{kind:'ranking',metric:'amount',limit:10,from:'2026-11-01',to:'2026-11-30'});
+  assert.deepEqual(schema.parsePrivateQuestion('¿Cuánto vendimos en diciembre?',today),{kind:'summary',from:'2026-12-01',to:today});
+  assert.deepEqual(schema.parsePrivateQuestion('Top 5 clientes por pedidos el mes pasado',today),{kind:'ranking',metric:'orders',limit:5,from:'2026-11-01',to:'2026-11-30'});
+});
+test('mes sin año usa última ocurrencia, año bisiesto y fechas futuras no inventadas',()=>{
+  assert.deepEqual(schema.parsePrivateQuestion('Resumen de ventas en noviembre','2027-01-15'),{kind:'summary',from:'2026-11-01',to:'2026-11-30'});
+  assert.deepEqual(schema.parsePrivateQuestion('Cuánto vendimos en febrero 2024','2026-12-18'),{kind:'summary',from:'2024-02-01',to:'2024-02-29'});
+  assert.equal(schema.parsePrivateQuestion('Cuánto vendimos en enero de 2027','2026-12-18'),null);
+  assert.equal(schema.parsePrivateQuestion('Cuánto vendimos en noviembre y diciembre','2026-12-18'),null);
+  assert.equal(schema.parsePrivateQuestion('Cuánto vendimos en noviembre; select *','2026-12-18'),null);
+  assert.equal(schema.parsePrivateQuestion('Cuánto vendimos en noviembre ficticio','2026-12-18'),null);
+});

@@ -235,3 +235,15 @@ La prueba SQL comprueba aislamiento, edición, idempotencia, acceso del dueño y
 ausencia de consumo. No se implementan todavía las referencias visuales de
 herramientas ni nuevas métricas. Validación de Gemini en vivo y build integral
 siguen pendientes en el entorno local del usuario.
+
+#### Fechas y lenguaje coloquial en el chat privado
+
+El reconocimiento local admite saludos y cortesías comunes, «en noviembre»,
+«noviembre de 2026», «este mes» y «el mes pasado». Los meses sin año se
+resuelven como su ocurrencia más reciente en la zona de negocio Argentina;
+el mes en curso se limita a hoy. Un año futuro explícito, intervalos inválidos,
+filtros no soportados o texto adicional no reconocido se rechazan localmente.
+La pregunta «Hola, dime cuanto vendimos en noviembre porfa» se resuelve
+como resumen de ventas, del 1 al 30 de noviembre de 2026 si la fecha actual
+es diciembre de 2026. Se conserva la RPC y el aislamiento previo; no hay
+migración ni ampliación de permisos.
