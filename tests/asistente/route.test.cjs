@@ -9,12 +9,13 @@ const corpus=loadSource('src/features/asistente/knowledge/synthetic-corpus.serve
 const retrieval=loadSource('src/features/asistente/knowledge/knowledge-retrieval.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus});
 const knowledge=loadSource('src/features/asistente/knowledge/knowledge-context.server.ts',{'server-only':{},'./knowledge-retrieval.server':retrieval});
 const generation=loadSource('src/features/asistente/services/assistant-generation.server.ts');
-const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL'];
+const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED'];
 function setup(t, options={}){
   const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
   t.after(()=>{for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}});
   Object.assign(process.env,{NODE_ENV:'development',ASSISTANT_AI_ENABLED:'true',SUPABASE_SECRET_KEY:'server-test',GOOGLE_GENERATIVE_AI_API_KEY:'provider-test',ASSISTANT_AI_MODEL:'gemini-test'});
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.ASSISTANT_KNOWLEDGE_HYBRID_ENABLED=options.hybrid?'true':'false';
   t.mock.method(console,'info',()=>{});
   t.mock.method(console,'error',()=>{});
   const owner=randomUUID(),calls=[],tasks=[],writes=[];
@@ -42,6 +43,8 @@ function setup(t, options={}){
     '@/features/asistente/services/assistant-generation.server':generation,
     '@/features/asistente/knowledge/knowledge-context.server':knowledge,
     '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
+    '@/features/asistente/knowledge/knowledge-hybrid.server':{prepareHybridKnowledge:async(question,client,key)=>{assert.ok(options.hybrid);assert.equal(client,serviceClient);assert.equal(key,'provider-test');calls.push('hybrid');return knowledge.prepareKnowledge(question);}},
+    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:options.hybrid?'https://example.test':'https://dev.invalid'},
     '@ai-sdk/google':{createGoogleGenerativeAI:()=>model=>model},
     'ai':{streamText:args=>{
       calls.push('provider');
@@ -117,4 +120,11 @@ test('ruta: respuesta parcial no atribuye evidencia como si hubiese completado',
   const response=await s.send(); const stream=await response.text();await Promise.all(s.tasks.map(fn=>fn()));
   assert.match(stream,/Respuesta ficticia/);assert.doesNotMatch(stream,/"finishReason"/);
   assert.equal(s.writes[0].p_status,'error');assert.deepEqual(s.writes[0].p_sources,[]);
+});
+
+test('ruta: recuperación híbrida únicamente después de autorizar e iniciar turno',async t=>{
+  const s=setup(t,{hybrid:true,question:'promoción Cometa'});
+  const response=await s.send();await response.text();await Promise.all(s.tasks.map(fn=>fn()));
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','hybrid','provider','persist']);
+  assert.equal(s.writes[0].p_sources[0].id,'demo-promociones-01');
 });

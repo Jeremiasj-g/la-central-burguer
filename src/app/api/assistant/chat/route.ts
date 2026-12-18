@@ -5,6 +5,8 @@ import { streamText, type ModelMessage } from 'ai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateAssistantResponse } from '@/features/asistente/services/assistant-generation.server';
 import { prepareKnowledge, KNOWLEDGE_INSTRUCTIONS } from '@/features/asistente/knowledge/knowledge-context.server';
+import { prepareHybridKnowledge } from '@/features/asistente/knowledge/knowledge-hybrid.server';
+import { KNOWLEDGE_DEV_URL } from '@/features/asistente/knowledge/knowledge-embedding-config';
 import { env } from '@/lib/config/env';
 
 export const runtime = 'nodejs';
@@ -45,7 +47,8 @@ export async function POST(request:Request) {
   });
   if(beginError)return failure(beginError.code==='40001'||beginError.code==='23505'?'La conversación cambió o tiene una respuesta pendiente. Volvé a abrirla.':'No se pudo iniciar la conversación.',beginError.code==='42501'?403:beginError.code==='40001'||beginError.code==='23505'?409:502);
   const context=contextSchema.safeParse(history);
-  const knowledge=prepareKnowledge(v.question);
+  const knowledge=process.env.ASSISTANT_KNOWLEDGE_HYBRID_ENABLED==='true' && env.supabaseUrl.replace(/\/$/,'')===KNOWLEDGE_DEV_URL
+    ? await prepareHybridKnowledge(v.question,usageClient,key,request.signal) : prepareKnowledge(v.question);
   const cancel=new AbortController();
   const timeout=AbortSignal.timeout(45000);
   const signal=AbortSignal.any([request.signal,cancel.signal,timeout]);

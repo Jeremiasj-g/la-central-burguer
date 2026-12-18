@@ -1,10 +1,10 @@
 import 'server-only';
 import { retrieveSyntheticKnowledge } from './knowledge-retrieval.server';
-import type { KnowledgeSource } from './knowledge.types';
+import type { KnowledgeSource, SyntheticKnowledgeFragment } from './knowledge.types';
 
 /** Instantáneas independientes del modelo. Nunca incorporar archivos o texto del cliente. */
-export function prepareKnowledge(question: string): { sources: KnowledgeSource[]; providerMessage: string } {
-  const sources: KnowledgeSource[] = retrieveSyntheticKnowledge(question).map(({fragment})=>({
+export function prepareKnowledge(question: string, fragments: readonly SyntheticKnowledgeFragment[] = retrieveSyntheticKnowledge(question).map(match=>match.fragment)): { sources: KnowledgeSource[]; providerMessage: string } {
+  const sources: KnowledgeSource[] = fragments.map(fragment=>({
     id:fragment.id, title:fragment.title, version:fragment.version,
     source:fragment.source, classification:'synthetic', content:fragment.content,
   }));
