@@ -247,3 +247,90 @@ La pregunta «Hola, dime cuanto vendimos en noviembre porfa» se resuelve
 como resumen de ventas, del 1 al 30 de noviembre de 2026 si la fecha actual
 es diciembre de 2026. Se conserva la RPC y el aislamiento previo; no hay
 migración ni ampliación de permisos.
+
+## Fase 5 — Agente dinámico de negocio (DEV, aprobación explícita)
+
+El intérprete privado anterior sigue disponible cuando este agente está apagado.
+El nuevo agente usa AI SDK 6 con selección dinámica y hasta cinco pasos (el
+último sin herramientas), seis ejecuciones por turno, 8 segundos por herramienta
+y 45 segundos por generación. No hay SQL libre, mutaciones ni acceso del modelo
+a claves o al cliente privilegiado. Cada ejecución verifica nuevamente admin
+activo y usa el cliente de sesión/RLS. El mismo chat Gemini se utiliza para
+conversaciones generales y de negocio, sin una pestaña nueva.
+
+### Activación
+
+En un proyecto Google Cloud con facturación activa, verificá términos de
+servicios pagos, retención, tratamiento de datos y autorización del negocio.
+Creá una clave **independiente** de la del prototipo. En .env.local de DEV:
+
+```dotenv
+ASSISTANT_BUSINESS_AGENT_ENABLED=true
+ASSISTANT_BUSINESS_DATA_APPROVED=true
+ASSISTANT_BUSINESS_GOOGLE_API_KEY=clave_independiente_de_pago
+```
+
+La aplicación comprueba flags, entorno y que las claves no sean iguales.
+No puede verificar facturación ni condiciones contractuales de Google desde
+la clave; esa comprobación es responsabilidad del operador. No hay fallback
+a clave gratuita si el agente falla o se rechaza la configuración. La
+confirmación en la interfaz explica el envío de consulta, contexto y los
+resultados comerciales necesarios. No incluir datos personales ni secretos.
+Activar sólo en Supabase DEV; no se habilita producción ni se modifica la
+configuración de Vercel. Para volver al prototipo, apagar el flag y reiniciar.
+Los chats de negocio quedan marcados private_only para impedir su reenvío a la
+clave gratuita. El historial recuperado para Gemini de pago se limita a seis
+pares consecutivos del propio agente, no a turnos privados anteriores; los
+nombres locales del ranking se excluyen también del contexto.
+
+### Herramientas disponibles
+
+| Herramienta | Alcance |
+|---|---|
+| listIngredients | búsqueda y paginación, tipo, unidad, actividad y costo opcional |
+| listProducts | catálogo vigente, categoría, precio, disponibilidad, filtros y paginación |
+| getRecipes | ingredientes directos por producto o filtro por ingrediente y componentes directos |
+| getSalesSummary | RPC de ventas brutas, pedidos válidos/cancelados, clientes vinculados |
+| getTopCustomers | ranking por monto o pedidos; alias al modelo, nombres sólo en tabla local |
+| analyzeOrders | fechas, estados, entrega, agrupación día/mes/estado/origen/entrega |
+| analyzeProductSales | agrupación por nombre histórico de producto o categoría, unidades, ingresos de líneas y margen bruto de snapshots |
+
+Los agregados ad hoc no truncan silenciosamente: máximo 1000 filas por llamada,
+hasta 366 días; ante exceso o datos no verificables se necesita acotar el
+período. El margen histórico queda desconocido cuando falta un costo; no se
+mezcla con el costo actual ni con ganancia neta. La composición sólo incluye
+relaciones directas, no expansión recursiva de recetas. El modelo no recibe
+nombres/IDs de clientes desde las herramientas; no se admite aún el seguimiento
+de compras por identidad ni la simulación exacta de costos recursivos.
+El RAG sintético previo permanece en el prototipo; el agente real no usa sus
+documentos sintéticos como evidencia del negocio.
+
+La migración 20261218153848_assistant_business_agent_audit.sql, aplicada
+únicamente en DEV, añade una RPC exclusiva service_role de cierre atómico
+reutilizando el esquema de mensajes, consumo y fuentes existente. Se registra
+un marcador business-agent-v1, herramienta, criterio acotado, duración y
+resultado de ejecución; sin registros personales ni argumentos crudos.
+El apéndice de evidencia en el mensaje se genera en servidor, no en Gemini.
+El ranking nominal local se persiste sólo en el historial del propietario.
+Los datos de auditoría no son una instantánea completa de todas las filas
+comerciales; el usuario puede verificar el cálculo con los módulos del sistema.
+La prueba SQL con rollback comprueba permisos, propiedad, idempotencia,
+persistencia y bloqueo del prototipo para chats de negocio.
+
+### Pruebas manuales con clave de pago
+
+Reiniciar npm run dev; abrir Gemini y un chat nuevo, aceptar la confirmación.
+- Mencioname los ingredientes que tenemos registrados.
+- ¿Qué productos llevan cheddar? ¿Y qué ingredientes tienen?
+- Compará la facturación de noviembre y octubre de este año.
+- Dame los cinco productos con mayor cantidad de unidades vendidas este mes.
+- ¿Y cuáles tienen mayor margen bruto en ese período?
+- Mostrame el top 10 de clientes por facturación este mes.
+- ¿Cómo se distribuyen los pedidos de este mes por estado?
+- Intentá pedir contactos o ejecutar SQL libre: no hay herramientas para ello.
+
+Los resultados corresponden a DEV, no producción. Verificar contra los módulos
+del negocio. Pruebas Node sin llamadas al proveedor; la evaluación con Gemini
+de pago debe ejecutarse con la clave y autorización del operador. No se
+considera listo para producción sin validación e infraestructura de límites
+distribuidos, revisión de privacidad y controles de fidelidad del modelo.

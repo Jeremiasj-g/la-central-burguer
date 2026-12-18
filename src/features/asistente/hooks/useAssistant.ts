@@ -33,6 +33,13 @@ export function useAssistant() {
   const [sidebar,setSidebar] = useState(true);
   const [copied,setCopied] = useState(false);
   const [run,setRun] = useState<{id:string; phase:'thinking'|'streaming'|'details'; length:number; revealed:number}|null>(null);
+  const [businessAgent,setBusinessAgent]=useState(false);
+  useEffect(()=>{
+    const aborter=new AbortController();
+    fetch('/api/assistant/chat',{signal:aborter.signal,cache:'no-store'}).then(r=>r.ok?r.json():null)
+      .then(data=>{if(!aborter.signal.aborted)setBusinessAgent(data?.businessAgent===true);}).catch(()=>{});
+    return ()=>aborter.abort();
+  },[]);
   const [mode,setMode] = useState<'demo'|'gemini'>('demo');
   const [liveId,setLiveId] = useState<string|null>(null);
   const controller = useRef<AbortController|null>(null);
@@ -170,12 +177,12 @@ export function useAssistant() {
     if(existing&&!existing.tailId){setActionError('Volvé a abrir la conversación antes de continuar.');return;}
     const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error,knowledgeSources:existing.knowledgeSources,origin:existing.origin}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
-    const privateRequest=!!existing?.privateOnly||isPrivateQuestion(question);
+    const privateRequest=businessAgent||!!existing?.privateOnly||isPrivateQuestion(question);
     const id=existing?.id??crypto.randomUUID();
     const userMessageId=crypto.randomUUID(),assistantMessageId=crypto.randomUUID();
     const aborter=new AbortController();
     controller.current=aborter;running.current=true;setActionError(null);
-    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined,knowledgeSources:undefined,privateOnly:privateRequest,origin:privateRequest?'private':undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true,privateOnly:privateRequest,origin:privateRequest?'private':undefined},...items]);
+    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined,knowledgeSources:undefined,privateOnly:privateRequest,origin:businessAgent?'business':privateRequest?'private':undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true,privateOnly:privateRequest,origin:businessAgent?'business':privateRequest?'private':undefined},...items]);
     setLiveId(id);
     if(existing){setCopied(false);}else open(id);
     followOutput.current=true;
@@ -185,7 +192,7 @@ export function useAssistant() {
       await streamGemini(turn,aborter.signal,text=>{
         fullAnswer+=text;
         if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,answer:fullAnswer}:item));
-      },owner,privateRequest);
+      },owner,privateRequest,businessAgent);
     }catch(error){
       rejected=error instanceof GeminiRequestError;
       const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
@@ -207,7 +214,7 @@ export function useAssistant() {
   const busy=!!run||!!liveId||saving;
   function requestLive(question:string,index?:number) {
     if(busy||unsaved||loadingHistory||openError||chat?.archivedAt||!question.trim())return;
-    if(chat?.privateOnly||isPrivateQuestion(question)){void startLive(question,index);return;}
+    if(!businessAgent&&(chat?.privateOnly||isPrivateQuestion(question))){void startLive(question,index);return;}
     setDialog({kind:'send',question,index});
   }
   function editTurn(index:number,question:string) {
@@ -262,7 +269,7 @@ export function useAssistant() {
       const stored=historyStore.items.some(item=>item.id===pending.id)||chats.some(item=>item.id===pending.id&&item.real);
       if(stored&&!await changeHistory(pending.id,'rename',value))return;
       setChats(items=>items.map(item=>item.id===pending.id?{...item,title:value}:item));setDialog(null);
-    }else if(pending.kind==='edit'){if(chat?.privateOnly||isPrivateQuestion(value)){setDialog(null);void startLive(value,pending.index);}else setDialog({kind:'send',question:value,index:pending.index});}
+    }else if(pending.kind==='edit'){if(!businessAgent&&(chat?.privateOnly||isPrivateQuestion(value))){setDialog(null);void startLive(value,pending.index);}else setDialog({kind:'send',question:value,index:pending.index});}
   }
   function send(text:string) {
     const question=text.trim(); if(!question||question.length>3000||running.current||mutation.current||unsaved||loadingHistory||openError||chat?.archivedAt||dialog)return;
@@ -275,6 +282,6 @@ export function useAssistant() {
     setChats(items=>[{id,title:isDiscount?'Cómo funcionan los descuentos':question.slice(0,55),group:'Hoy',question,answer:isDiscount?discountAnswer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
     open(id);
   }
-  return {historyStore, openError, actionError, saving, unsaved, retrySave, discardSave, chat, selected, query, setQuery, sidebar, setSidebar, copied, setCopied, run, mode, setMode, liveId, historyToggle, scrollArea, visible, loadingHistory, activeRun, live, streaming, showRows, showChart, showReport, answer, handleScroll, busy, dialog, setDialog, dialogValue, setDialogValue, stop, open, newChat, switchHistory, changeHistory, openHistory, startDemo, requestLive, editTurn, renameChat, deleteChat, confirmAction, saveDialog, send};
+  return {businessAgent,historyStore, openError, actionError, saving, unsaved, retrySave, discardSave, chat, selected, query, setQuery, sidebar, setSidebar, copied, setCopied, run, mode, setMode, liveId, historyToggle, scrollArea, visible, loadingHistory, activeRun, live, streaming, showRows, showChart, showReport, answer, handleScroll, busy, dialog, setDialog, dialogValue, setDialogValue, stop, open, newChat, switchHistory, changeHistory, openHistory, startDemo, requestLive, editTurn, renameChat, deleteChat, confirmAction, saveDialog, send};
 }
 export type AssistantState = ReturnType<typeof useAssistant>;

@@ -13,12 +13,16 @@ const fixture=loadSource('src/features/asistente/tools/synthetic-business.server
 const registry=loadSource('src/features/asistente/tools/assistant-tools.server.ts',{'server-only':{},'./synthetic-business.server':fixture});
 const privateSchema=loadSource('src/features/asistente/private/private-metrics.schema.ts');
 const privateAnswer=loadSource('src/features/asistente/private/private-answer.server.ts',{'server-only':{}});
-const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED','ASSISTANT_PRIVATE_METRICS_ENABLED'];
+const businessConfig=loadSource('src/features/asistente/business/business-config.server.ts',{'server-only':{}});
+const envKeys=['ASSISTANT_BUSINESS_AGENT_ENABLED','ASSISTANT_BUSINESS_DATA_APPROVED','ASSISTANT_BUSINESS_GOOGLE_API_KEY','NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED','ASSISTANT_PRIVATE_METRICS_ENABLED'];
 function setup(t, options={}){
   const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
   t.after(()=>{for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}});
   Object.assign(process.env,{NODE_ENV:'development',ASSISTANT_AI_ENABLED:'true',SUPABASE_SECRET_KEY:'server-test',GOOGLE_GENERATIVE_AI_API_KEY:'provider-test',ASSISTANT_AI_MODEL:'gemini-test'});
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.ASSISTANT_BUSINESS_AGENT_ENABLED=options.agent?'true':'false';
+  process.env.ASSISTANT_BUSINESS_DATA_APPROVED=options.approved?'true':'false';
+  process.env.ASSISTANT_BUSINESS_GOOGLE_API_KEY=options.sameKey?'provider-test':'paid-test';
   process.env.ASSISTANT_KNOWLEDGE_HYBRID_ENABLED=options.hybrid?'true':'false';
   process.env.ASSISTANT_SYNTHETIC_TOOLS_ENABLED=options.tools?'true':'false';
   process.env.ASSISTANT_PRIVATE_METRICS_ENABLED=options.private?'true':'false';
@@ -41,15 +45,15 @@ function setup(t, options={}){
         assert.deepEqual(args,{p_kind:'summary',p_from:period.from,p_to:period.to,p_metric:null,p_limit:null});
         return {abortSignal:async()=>({data:{kind:'summary',classification:'private',source:'orders-v1',currency:'ARS',...period,grossAmountArs:123,validOrders:1,cancelledOrders:0,linkedCustomers:1,unlinkedOrders:0}})};
       }
-      assert.equal(name,options.private?'assistant_begin_turn_routed':'assistant_begin_turn');
-      if(options.private)assert.equal(args.p_private,true);
+      assert.equal(name,(options.private||options.agent)?'assistant_begin_turn_routed':'assistant_begin_turn');
+      if(options.private||options.agent)assert.equal(args.p_private,true);
       assert.equal(args.p_owner_id,owner);
       assert.equal(args.p_expected_tail,body.expectedTail);
       return {data:options.history??[{question:'Producto ficticio',answer:'Central Premium'}],error:options.beginError};
     },
   };
   const serviceClient={rpc:(name,args)=>{
-    assert.equal(name,options.private?'assistant_finish_private_turn':'assistant_finish_turn_tools');
+    assert.equal(name,options.agent?'assistant_finish_business_turn':options.private?'assistant_finish_private_turn':'assistant_finish_turn_tools');
     writes.push(args);calls.push('persist');
     return {abortSignal:async()=>({data:options.saveFailure?false:true,error:null})};
   }};
@@ -57,6 +61,9 @@ function setup(t, options={}){
     '@supabase/supabase-js':{createClient:(_url,key)=>key==='server-test'?serviceClient:userClient},
     'next/server':{after:fn=>tasks.push(fn)},
     '@/features/asistente/schemas/assistant.schema':schemas,
+    '@/features/asistente/business/business-config.server':businessConfig,
+    '@/features/asistente/business/business-tools.server':{BUSINESS_STEPS:5,createBusinessTools:()=>({listIngredients:{}}),renderBusinessEvidence:()=>'\n\nEvidencia DEV'},
+    '@/features/asistente/business/business-context.server':{loadBusinessContext:async()=>[]},
     '@/features/asistente/services/assistant-generation.server':generation,
     '@/features/asistente/private/private-metrics.schema':privateSchema,
     '@/features/asistente/private/private-answer.server':privateAnswer,
@@ -64,10 +71,16 @@ function setup(t, options={}){
     '@/features/asistente/knowledge/knowledge-context.server':knowledge,
     '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
     '@/features/asistente/knowledge/knowledge-hybrid.server':{prepareHybridKnowledge:async(question,client,key)=>{assert.ok(options.hybrid);assert.equal(client,serviceClient);assert.equal(key,'provider-test');calls.push('hybrid');return knowledge.prepareKnowledge(question);}},
-    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools||options.private)?'https://example.test':'https://dev.invalid'},
-    '@ai-sdk/google':{createGoogleGenerativeAI:()=>model=>model},
+    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools||options.private||options.agent)?'https://example.test':'https://dev.invalid'},
+    '@ai-sdk/google':{createGoogleGenerativeAI:({apiKey})=>{assert.equal(apiKey,options.agent?'paid-test':'provider-test');return model=>model}},
     'ai':{stepCountIs:require('ai').stepCountIs,streamText:args=>{
       calls.push('provider');
+      if(options.agent){
+        assert.equal(args.messages.at(-1).content,body.question);
+        assert.ok(args.tools.listIngredients);
+        assert.equal(args.prepareStep({stepNumber:4}).toolChoice,'none');
+        return {fullStream:(async function*(){yield {type:'text-delta',text:'Agente DEV'};yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
+      }
       assert.deepEqual(args.messages,[{role:'user',content:'Producto ficticio'},{role:'assistant',content:'Central Premium'},{role:'user',content:knowledge.prepareKnowledge(body.question).providerMessage}]);
       assert.match(args.system,/fragmentos de ensayo/);
       const envelope=JSON.parse(args.messages.at(-1).content);
@@ -225,4 +238,26 @@ test('consulta coloquial de noviembre ejecuta RPC de métricas y no llama Gemini
   const body=await response.text();
   assert.equal(response.status,200);assert.match(body,/Facturación bruta/);assert.ok(body.includes(from)&&body.includes(to));
   assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn_routed','assistant_private_metrics','persist']);
+});
+
+test('agente requiere consentimiento, aprobación y clave diferente',async t=>{
+  const s=setup(t,{agent:true,approved:false});
+  assert.equal((await s.send()).status,409);
+  assert.equal((await s.send({...s.body,synthetic:false,agent:true})).status,503);
+  assert.ok(!s.calls.includes('provider'));
+});
+test('agente no permite reutilizar clave de prototipo',async t=>{
+  const s=setup(t,{agent:true,approved:true,sameKey:true});
+  assert.equal((await s.send({...s.body,synthetic:false,agent:true})).status,503);
+  assert.ok(!s.calls.includes('provider'));
+});
+test('agente usa clave paga, turno aislado, evidencia y métricas',async t=>{
+  const s=setup(t,{agent:true,approved:true,question:'Mencioná los ingredientes del negocio'});
+  const response=await s.send({...s.body,synthetic:false,agent:true});
+  assert.equal(response.status,200);
+  assert.match(await response.text(),/Evidencia DEV/);
+  assert.ok(s.calls.includes('assistant_begin_turn_routed'));
+  assert.ok(s.calls.includes('provider'));
+  assert.equal(s.writes[0].p_tool_invocations[0].classification,'business-agent-v1');
+  assert.match(s.writes[0].p_answer,/Evidencia DEV/);
 });

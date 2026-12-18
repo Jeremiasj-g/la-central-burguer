@@ -1,3 +1,4 @@
+import { isBusinessAudit } from '../business/business-origin';
 import { knowledgeSourcesSchema } from '../knowledge/knowledge-source.schema';
 import type { Json } from '@/lib/supabase/database.types';
 import type { AssistantChat, Conversation, ConversationRow, MessageRow, PreviousTurn } from '../types/assistant.types';
@@ -41,8 +42,10 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
       !answer||answer.conversation_id!==conversation.id||answer.role!=='assistant'||answer.position!==i+1)
       throw new Error('El historial tiene mensajes incompletos o desordenados.');
     const sources=knowledgeSourcesSchema.safeParse(answer.knowledge_sources);
-    const origin=answer.metadata&&typeof answer.metadata==='object'&&!Array.isArray(answer.metadata)&&answer.metadata.origin==='private'?'private':undefined;
-    turns.push({...(origin?{origin}:{}),question:readText(question.parts),answer:readText(answer.parts),error:readError(answer),
+    const answerText=readText(answer.parts);
+    const business=conversation.privateOnly&&isBusinessAudit(answer.tool_invocations);
+    const origin=business?'business':answer.metadata&&typeof answer.metadata==='object'&&!Array.isArray(answer.metadata)&&answer.metadata.origin==='private'?'private':undefined;
+    turns.push({...(origin?{origin}:{}),question:readText(question.parts),answer:answerText,error:readError(answer),
       ...(!origin&&answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
   }
   const last=turns.pop();

@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
 const {randomUUID}=require('node:crypto');
 const sourceSchema=loadSource('src/features/asistente/knowledge/knowledge-source.schema.ts');
-const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts',{'../knowledge/knowledge-source.schema':sourceSchema});
+const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts',{'../knowledge/knowledge-source.schema':sourceSchema,'../business/business-origin':loadSource('src/features/asistente/business/business-origin.ts')});
 const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
 const id=randomUUID(),owner=randomUUID(),userId=randomUUID(),assistantId=randomUUID();
 const row={id,owner_id:owner,title:'QA sintético',model:null,pinned:false,archived_at:null,

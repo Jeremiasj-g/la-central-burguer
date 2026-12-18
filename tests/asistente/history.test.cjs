@@ -4,7 +4,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
 const sourceSchema=loadSource('src/features/asistente/knowledge/knowledge-source.schema.ts');
-const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts',{'../knowledge/knowledge-source.schema':sourceSchema});
+const mapper=loadSource('src/features/asistente/mappers/assistant.mapper.ts',{'../knowledge/knowledge-source.schema':sourceSchema,'../business/business-origin':loadSource('src/features/asistente/business/business-origin.ts')});
 const schemas=loadSource('src/features/asistente/schemas/assistant.schema.ts');
 function service(data,error,onRpc){
   return loadSource('src/features/asistente/services/assistant-conversations.service.ts',{
