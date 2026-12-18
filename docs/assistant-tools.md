@@ -204,3 +204,34 @@ conectar datos reales a un proveedor se necesita una revisión de privacidad,
 acuerdo de tratamiento y control explícito del flujo; no se debe hacer en el
 prototipo gratuito. Pendientes: evaluación real con Gemini, prueba visual y
 build integral, referencias verificables del chat y revisión de producción.
+
+### Integración en una única pestaña Gemini
+
+El modo separado Datos reales de la entrega inicial se retiró. El mismo
+compositor, streaming y historial reconocen consultas reales con una gramática
+local y validación del backend. Por ejemplo: «Top 10 clientes por facturación
+este mes», «Resumen de ventas del 2026-12-01 al 2026-12-18», «Cuánto vendimos
+este mes». Si faltan parámetros, se pide aclaración localmente. Las preguntas
+explícitamente ficticias (y las generales) conservan el flujo Gemini y su
+confirmación de envío, sin que una herramienta real sea visible para el modelo.
+
+**Aislamiento irreversible por conversación**: desde el primer turno privado
+se marca private_only bajo bloqueo de fila. El RPC de inicio de turnos
+existente rechaza la recuperación externa de ese chat incluso si un cliente
+obsoleto intenta enviar synthetic=true. El RPC privado devuelve historial vacío.
+Los turnos privados se confirman con origen private, sin registrar tokens ni
+llamar a embeddings/Gemini. La información queda sólo en Supabase DEV y en el
+navegador autorizado, vinculada al historial del propietario. El usuario puede
+eliminar/archivar chats normalmente. Para volver a Gemini general/ficticio
+se abre un chat nuevo; no se desclasifica el anterior ni al editar su primer turno.
+Las consultas locales no requieren clave de Gemini. Si el flag privado está
+apagado, una consulta real reconocida falla sin fallback a Gemini.
+
+La migración 20261218142252_assistant_unified_private_chat.sql se aplicó sólo
+en DEV. Los resultados privados no se guardan en las invocaciones sintéticas
+ni se muestran como fuentes RAG. Se conserva la RPC de métricas previa y el
+endpoint privado por compatibilidad, pero la interfaz usa /api/assistant/chat.
+La prueba SQL comprueba aislamiento, edición, idempotencia, acceso del dueño y
+ausencia de consumo. No se implementan todavía las referencias visuales de
+herramientas ni nuevas métricas. Validación de Gemini en vivo y build integral
+siguen pendientes en el entorno local del usuario.

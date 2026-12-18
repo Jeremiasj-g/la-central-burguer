@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isPrivateQuestion } from '../private/private-metrics.schema';
 import { GeminiRequestError, streamGemini } from '../services/gemini';
 import { DEMOS, type DemoChat } from '../demo';
 import type { AssistantChat, BeginTurnInput } from '../types/assistant.types';
@@ -167,13 +168,14 @@ export function useAssistant() {
     if(historyStore.archived)historyStore.setArchived(false);
     const existing=chat?.real?chat:null;
     if(existing&&!existing.tailId){setActionError('Volvé a abrir la conversación antes de continuar.');return;}
-    const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error,knowledgeSources:existing.knowledgeSources}]:[];
+    const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error,knowledgeSources:existing.knowledgeSources,origin:existing.origin}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
+    const privateRequest=!!existing?.privateOnly||isPrivateQuestion(question);
     const id=existing?.id??crypto.randomUUID();
     const userMessageId=crypto.randomUUID(),assistantMessageId=crypto.randomUUID();
     const aborter=new AbortController();
     controller.current=aborter;running.current=true;setActionError(null);
-    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined,knowledgeSources:undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true},...items]);
+    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined,knowledgeSources:undefined,privateOnly:privateRequest,origin:privateRequest?'private':undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true,privateOnly:privateRequest,origin:privateRequest?'private':undefined},...items]);
     setLiveId(id);
     if(existing){setCopied(false);}else open(id);
     followOutput.current=true;
@@ -183,7 +185,7 @@ export function useAssistant() {
       await streamGemini(turn,aborter.signal,text=>{
         fullAnswer+=text;
         if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,answer:fullAnswer}:item));
-      },owner);
+      },owner,privateRequest);
     }catch(error){
       rejected=error instanceof GeminiRequestError;
       const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
@@ -205,6 +207,7 @@ export function useAssistant() {
   const busy=!!run||!!liveId||saving;
   function requestLive(question:string,index?:number) {
     if(busy||unsaved||loadingHistory||openError||chat?.archivedAt||!question.trim())return;
+    if(chat?.privateOnly||isPrivateQuestion(question)){void startLive(question,index);return;}
     setDialog({kind:'send',question,index});
   }
   function editTurn(index:number,question:string) {
@@ -259,7 +262,7 @@ export function useAssistant() {
       const stored=historyStore.items.some(item=>item.id===pending.id)||chats.some(item=>item.id===pending.id&&item.real);
       if(stored&&!await changeHistory(pending.id,'rename',value))return;
       setChats(items=>items.map(item=>item.id===pending.id?{...item,title:value}:item));setDialog(null);
-    }else if(pending.kind==='edit')setDialog({kind:'send',question:value,index:pending.index});
+    }else if(pending.kind==='edit'){if(chat?.privateOnly||isPrivateQuestion(value)){setDialog(null);void startLive(value,pending.index);}else setDialog({kind:'send',question:value,index:pending.index});}
   }
   function send(text:string) {
     const question=text.trim(); if(!question||question.length>3000||running.current||mutation.current||unsaved||loadingHistory||openError||chat?.archivedAt||dialog)return;

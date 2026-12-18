@@ -11,7 +11,9 @@ const knowledge=loadSource('src/features/asistente/knowledge/knowledge-context.s
 const generation=loadSource('src/features/asistente/services/assistant-generation.server.ts');
 const fixture=loadSource('src/features/asistente/tools/synthetic-business.server.ts',{'server-only':{}});
 const registry=loadSource('src/features/asistente/tools/assistant-tools.server.ts',{'server-only':{},'./synthetic-business.server':fixture});
-const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED'];
+const privateSchema=loadSource('src/features/asistente/private/private-metrics.schema.ts');
+const privateAnswer=loadSource('src/features/asistente/private/private-answer.server.ts',{'server-only':{}});
+const envKeys=['NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED','ASSISTANT_PRIVATE_METRICS_ENABLED'];
 function setup(t, options={}){
   const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
   t.after(()=>{for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}});
@@ -19,6 +21,8 @@ function setup(t, options={}){
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.ASSISTANT_KNOWLEDGE_HYBRID_ENABLED=options.hybrid?'true':'false';
   process.env.ASSISTANT_SYNTHETIC_TOOLS_ENABLED=options.tools?'true':'false';
+  process.env.ASSISTANT_PRIVATE_METRICS_ENABLED=options.private?'true':'false';
+  if(options.noKey)delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   t.mock.method(console,'info',()=>{});
   t.mock.method(console,'error',()=>{});
   const owner=randomUUID(),calls=[],tasks=[],writes=[];
@@ -32,14 +36,19 @@ function setup(t, options={}){
         const result={data:{active:true,roles:options.nonAdmin||(++checks>1&&options.revoked)?['seller']:['admin']}};
         return {...result,abortSignal:async()=>result};
       }
-      assert.equal(name,'assistant_begin_turn');
+      if(name==='assistant_private_metrics'){
+        assert.deepEqual(args,{p_kind:'summary',p_from:'2026-01-01',p_to:'2026-01-01',p_metric:null,p_limit:null});
+        return {abortSignal:async()=>({data:{kind:'summary',classification:'private',source:'orders-v1',currency:'ARS',from:'2026-01-01',to:'2026-01-01',grossAmountArs:123,validOrders:1,cancelledOrders:0,linkedCustomers:1,unlinkedOrders:0}})};
+      }
+      assert.equal(name,options.private?'assistant_begin_turn_routed':'assistant_begin_turn');
+      if(options.private)assert.equal(args.p_private,true);
       assert.equal(args.p_owner_id,owner);
       assert.equal(args.p_expected_tail,body.expectedTail);
       return {data:options.history??[{question:'Producto ficticio',answer:'Central Premium'}],error:options.beginError};
     },
   };
   const serviceClient={rpc:(name,args)=>{
-    assert.equal(name,'assistant_finish_turn_tools');
+    assert.equal(name,options.private?'assistant_finish_private_turn':'assistant_finish_turn_tools');
     writes.push(args);calls.push('persist');
     return {abortSignal:async()=>({data:options.saveFailure?false:true,error:null})};
   }};
@@ -48,11 +57,13 @@ function setup(t, options={}){
     'next/server':{after:fn=>tasks.push(fn)},
     '@/features/asistente/schemas/assistant.schema':schemas,
     '@/features/asistente/services/assistant-generation.server':generation,
+    '@/features/asistente/private/private-metrics.schema':privateSchema,
+    '@/features/asistente/private/private-answer.server':privateAnswer,
     '@/features/asistente/tools/assistant-tools.server':registry,
     '@/features/asistente/knowledge/knowledge-context.server':knowledge,
     '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
     '@/features/asistente/knowledge/knowledge-hybrid.server':{prepareHybridKnowledge:async(question,client,key)=>{assert.ok(options.hybrid);assert.equal(client,serviceClient);assert.equal(key,'provider-test');calls.push('hybrid');return knowledge.prepareKnowledge(question);}},
-    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools)?'https://example.test':'https://dev.invalid'},
+    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools||options.private)?'https://example.test':'https://dev.invalid'},
     '@ai-sdk/google':{createGoogleGenerativeAI:()=>model=>model},
     'ai':{stepCountIs:require('ai').stepCountIs,streamText:args=>{
       calls.push('provider');
@@ -176,4 +187,30 @@ test('ruta: herramienta ejecutada pero respuesta fallida conserva auditoría sin
   const write=s.writes[0];assert.equal(write.p_status,'error');assert.deepEqual(write.p_sources,[]);
   assert.equal(write.p_tool_invocations[0].outcome,'completed');
   assert.equal(write.p_tool_invocations[0].result.rows.length,10);
+});
+
+test('consulta real en chat unificado no requiere clave, ni consulta Gemini/RAG, ni registra consumo',async t=>{
+  const s=setup(t,{private:true,hybrid:true,noKey:true,question:'Resumen de ventas del 2026-01-01 al 2026-01-01',history:[{question:'SECRETO',answer:'SECRETO'}]});
+  const r=await s.send();const body=await r.text();
+  assert.equal(r.status,200);assert.match(body,/Resumen de ventas/);assert.match(body,/123/);assert.match(body,/finishReason/);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn_routed','assistant_private_metrics','persist']);
+  assert.doesNotMatch(JSON.stringify(s.writes),/SECRETO|p_diagnostics|p_sources/);
+});
+test('consulta privada incompleta pide aclaración sin llamar modelo ni métricas',async t=>{
+  const s=setup(t,{private:true,question:'Top 10 clientes'});
+  const r=await s.send();assert.match(await r.text(),/indicá un período/);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn_routed','persist']);
+});
+test('chat ya privado no envía seguimiento arbitrario al proveedor',async t=>{
+  const s=setup(t,{private:true,question:'¿Y cuáles son sus teléfonos?'});
+  const r=await s.send({...s.body,synthetic:false});assert.match(await r.text(),/Este chat es privado/);
+  assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn_routed','persist']);
+});
+test('flag privado apagado no degrada a Gemini',async t=>{
+  const s=setup(t,{question:'Top 10 clientes'});
+  assert.equal((await s.send()).status,503);assert.deepEqual(s.calls,['get_current_access_context']);
+});
+test('el RPC previo impide enviar un chat privado al proveedor aunque el cliente solicite synthetic',async t=>{
+  const s=setup(t,{beginError:{code:'42501'}});
+  assert.equal((await s.send()).status,403);assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn']);
 });

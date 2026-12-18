@@ -97,3 +97,9 @@ test('mapper recupera evidencia versionada, distingue ausencia y descarta metada
   assert.deepEqual(chat.previous[0].knowledgeSources,[source]);
   assert.deepEqual(chat.knowledgeSources,[]);
 });
+
+test('mapper conserva aislamiento del chat y etiqueta de origen privado',()=>{
+  const c=mapper.mapConversation({...row,private_only:true});
+  const chat=mapper.mapConversationChat(c,[question,{...answer,metadata:{origin:'private'},knowledge_sources:[]}]);
+  assert.equal(chat.privateOnly,true);assert.equal(chat.origin,'private');assert.equal(chat.knowledgeSources,undefined);
+});

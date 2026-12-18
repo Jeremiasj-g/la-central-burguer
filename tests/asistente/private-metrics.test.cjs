@@ -49,3 +49,11 @@ test('ruta privada utiliza exclusivamente sesión, RPC tipada y respuesta sin ca
 for(const [name,options,status] of [['producción',{production:true},503],['flag deshabilitado',{disabled:true},503],['proyecto diferente',{other:true},503],['sin sesión',{invalidSession:true},401],['sin rol',{denied:true},403],['respuesta con campos no permitidos',{malformed:true},502]]){
   test('ruta privada rechaza '+name,async t=>{const s=setup(t,options);assert.equal((await s.send()).status,status);if(status!==502)assert.ok(!s.calls.includes('assistant_private_metrics'));});
 }
+
+test('enrutamiento de consultas naturales reales y ejemplos ficticios',()=>{
+  assert.equal(schema.isPrivateQuestion('Mostrame el top 10 clientes por facturación este mes'),true);
+  assert.equal(schema.isPrivateQuestion('Top 10 clientes ficticios por facturación'),false);
+  assert.equal(schema.isPrivateQuestion('Hola, cómo funciona la promoción Cometa'),false);
+  assert.deepEqual(schema.parsePrivateQuestion('¿Cuánto vendimos este mes?','2026-12-18'),{kind:'summary',from:'2026-12-01',to:'2026-12-18'});
+  assert.deepEqual(schema.parsePrivateQuestion('Mostrame el top 10 clientes por facturación este mes','2026-12-18'),{kind:'ranking',metric:'amount',limit:10,from:'2026-12-01',to:'2026-12-18'});
+});

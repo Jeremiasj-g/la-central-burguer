@@ -2,8 +2,8 @@ import { knowledgeSourcesSchema } from '../knowledge/knowledge-source.schema';
 import type { Json } from '@/lib/supabase/database.types';
 import type { AssistantChat, Conversation, ConversationRow, MessageRow, PreviousTurn } from '../types/assistant.types';
 
-export function mapConversation(row:Pick<ConversationRow,'id'|'title'|'updated_at'|'pinned'|'archived_at'>):Conversation {
-  return {id:row.id,title:row.title,updatedAt:row.updated_at,pinned:row.pinned,archivedAt:row.archived_at};
+export function mapConversation(row:Pick<ConversationRow,'id'|'title'|'updated_at'|'pinned'|'archived_at'>&{private_only?:boolean}):Conversation {
+  return {id:row.id,title:row.title,updatedAt:row.updated_at,pinned:row.pinned,archivedAt:row.archived_at,...(row.private_only?{privateOnly:true}:{})};
 }
 
 const argentinaDay = (date:Date) => new Intl.DateTimeFormat('en-CA',{
@@ -41,11 +41,12 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
       !answer||answer.conversation_id!==conversation.id||answer.role!=='assistant'||answer.position!==i+1)
       throw new Error('El historial tiene mensajes incompletos o desordenados.');
     const sources=knowledgeSourcesSchema.safeParse(answer.knowledge_sources);
-    turns.push({question:readText(question.parts),answer:readText(answer.parts),error:readError(answer),
-      ...(answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
+    const origin=answer.metadata&&typeof answer.metadata==='object'&&!Array.isArray(answer.metadata)&&answer.metadata.origin==='private'?'private':undefined;
+    turns.push({...(origin?{origin}:{}),question:readText(question.parts),answer:readText(answer.parts),error:readError(answer),
+      ...(!origin&&answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
   }
   const last=turns.pop();
   if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');
-  return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,archivedAt:conversation.archivedAt,
+  return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,archivedAt:conversation.archivedAt,...(conversation.privateOnly?{privateOnly:true}:{}),
     previous:turns,tailId:rows[rows.length-1].id,pending:rows[rows.length-1].status==='pending',...last};
 }

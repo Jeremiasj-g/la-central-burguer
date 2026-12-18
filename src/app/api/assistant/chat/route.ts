@@ -8,6 +8,8 @@ import { generateAssistantResponse } from '@/features/asistente/services/assista
 import { prepareKnowledge, KNOWLEDGE_INSTRUCTIONS } from '@/features/asistente/knowledge/knowledge-context.server';
 import { prepareHybridKnowledge } from '@/features/asistente/knowledge/knowledge-hybrid.server';
 import { KNOWLEDGE_DEV_URL } from '@/features/asistente/knowledge/knowledge-embedding-config';
+import { isPrivateQuestion, parsePrivateQuestion, privateMetricsResultSchema, PRIVATE_HELP } from '@/features/asistente/private/private-metrics.schema';
+import { renderPrivateAnswer } from '@/features/asistente/private/private-answer.server';
 import { env } from '@/lib/config/env';
 
 export const runtime = 'nodejs';
@@ -16,7 +18,7 @@ const lastRequest = new Map<string,number>();
 const failure = (error:string,status:number) => Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
 
 export async function POST(request:Request) {
-  if(process.env.NODE_ENV!=='development'||process.env.ASSISTANT_AI_ENABLED!=='true') return failure('Gemini está deshabilitado. Activá el prototipo local en .env.local.',503);
+  if(process.env.NODE_ENV!=='development') return failure('Gemini está deshabilitado. Activá el prototipo local en .env.local.',503);
   const token=request.headers.get('authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];
   if(!token)return failure('Iniciá sesión nuevamente.',401);
   if(!env.supabaseUrl||!env.supabasePublishableKey)return failure('Autenticación no configurada.',503);
@@ -30,26 +32,75 @@ export async function POST(request:Request) {
   try {const raw=await request.text();if(raw.length>100000)return failure('Consulta demasiado extensa.',413);body=JSON.parse(raw);}catch{return failure('Consulta inválida.',400);}
   const parsed=beginTurnSchema.safeParse(body);
   if(!parsed.success)return failure('Ingresá una consulta de prueba de hasta 3000 caracteres.',400);
+  const v=parsed.data;
+  const privateRequest=!v.synthetic||isPrivateQuestion(v.question);
+  if(privateRequest&&(process.env.ASSISTANT_PRIVATE_METRICS_ENABLED!=='true'||env.supabaseUrl.replace(/\/$/,'')!==KNOWLEDGE_DEV_URL))
+    return failure('Consultas privadas deshabilitadas. Activá el modo privado en Supabase DEV.',503);
+  if(!privateRequest&&process.env.ASSISTANT_AI_ENABLED!=='true')return failure('Gemini está deshabilitado.',503);
   // Cliente privilegiado sólo en servidor, separado de la sesión del usuario.
   const serviceKey=process.env.SUPABASE_SECRET_KEY?.trim()||process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if(!serviceKey)return failure('Configurá SUPABASE_SECRET_KEY o SUPABASE_SERVICE_ROLE_KEY en el servidor de desarrollo para registrar el consumo.',503);
   const usageClient=createClient(env.supabaseUrl,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
   const key=process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   const model=process.env.ASSISTANT_AI_MODEL||'gemini-3.5-flash-lite';
-  if(!key||!/^gemini-[a-z0-9.-]{1,100}$/.test(model))return failure('Revisá la clave y el modelo de Gemini.',503);
+  if(!privateRequest&&(!key||!/^gemini-[a-z0-9.-]{1,100}$/.test(model)))return failure('Revisá la clave y el modelo de Gemini.',503);
   const now=Date.now();
   for(const [id,time] of lastRequest)if(now-time>60000)lastRequest.delete(id);
   if(now-(lastRequest.get(user.id)||0)<10000)return failure('Esperá unos segundos antes de otra consulta.',429);
   lastRequest.set(user.id,now);
-  const v=parsed.data;
-  const {data:history,error:beginError}=await supabase.rpc('assistant_begin_turn',{
+  const {data:history,error:beginError}=await supabase.rpc(privateRequest?'assistant_begin_turn_routed':'assistant_begin_turn',{
     p_owner_id:user.id,p_conversation_id:v.conversationId,p_user_message_id:v.userMessageId,
-    p_assistant_message_id:v.assistantMessageId,p_expected_tail:v.expectedTail,p_position:v.position,p_question:v.question,
+    p_assistant_message_id:v.assistantMessageId,p_expected_tail:v.expectedTail,p_position:v.position,p_question:v.question,...(privateRequest?{p_private:true}:{}),
   });
   if(beginError)return failure(beginError.code==='40001'||beginError.code==='23505'?'La conversación cambió o tiene una respuesta pendiente. Volvé a abrirla.':'No se pudo iniciar la conversación.',beginError.code==='42501'?403:beginError.code==='40001'||beginError.code==='23505'?409:502);
+  if(privateRequest){
+    // Este brazo termina antes de leer contexto, recuperar embeddings o crear Gemini.
+    const cancel=new AbortController();
+    const signal=AbortSignal.any([request.signal,cancel.signal,AbortSignal.timeout(10000)]);
+    const encoder=new TextEncoder();
+    let disconnected=false;
+    let completion:Promise<void>;
+    const stream=new ReadableStream<Uint8Array>({
+      start(controller){
+        const emit=(value:unknown)=>{if(!disconnected)try{controller.enqueue(encoder.encode('data: '+JSON.stringify(value)+'\n\n'));}catch{disconnected=true;cancel.abort();}};
+        completion=(async()=>{
+          let answer='',status:'completed'|'error'|'interrupted'='completed',errorMessage:string|null=null;
+          try{
+            if(signal.aborted)throw Error('cancel');
+            const input=parsePrivateQuestion(v.question);
+            if(!input)answer=PRIVATE_HELP;
+            else{
+              const {data,error}=await supabase.rpc('assistant_private_metrics',{p_kind:input.kind,p_from:input.from,p_to:input.to,
+                p_metric:input.kind==='ranking'?input.metric:null,p_limit:input.kind==='ranking'?input.limit:null}).abortSignal(signal);
+              const result=privateMetricsResultSchema.safeParse(data);
+              if(error||!result.success||result.data.kind!==input.kind||result.data.from!==input.from||result.data.to!==input.to||
+                (input.kind==='ranking'&&(result.data.kind!=='ranking'||result.data.metric!==input.metric||result.data.limit!==input.limit)))throw Error('metrics');
+              answer=renderPrivateAnswer(result.data);
+            }
+            if(signal.aborted)throw Error('cancel');
+          }catch{answer='';status=signal.aborted?'interrupted':'error';errorMessage=signal.aborted?'Consulta privada detenida o tiempo agotado.':'No se pudo verificar el reporte privado.';}
+          const args={p_owner_id:user.id,p_conversation_id:v.conversationId,p_assistant_message_id:v.assistantMessageId,
+            p_answer:answer,p_status:status,p_error:errorMessage};
+          let saved=false;
+          for(let attempt=0;attempt<2&&!saved;attempt++){
+            try{const {data,error}=await usageClient.rpc('assistant_finish_private_turn',args).abortSignal(AbortSignal.timeout(5000));
+              saved=!error&&data===true;if(error&&['40001','42501','22023'].includes(error.code))break;
+            }catch{/* retry idempotente */}
+          }
+          if(!saved)emit({error:{message:'No se pudo confirmar el guardado. Volvé a abrir la conversación.'}});
+          else if(status==='completed'){emit({candidates:[{content:{parts:[{text:answer}]}}]});emit({candidates:[{finishReason:'STOP'}]});}
+          else emit({error:{message:errorMessage}});
+          if(!disconnected)try{controller.close();}catch{/* lector cerrado */}
+        })();
+      },
+      cancel(){disconnected=true;cancel.abort();return completion;},
+    });
+    after(async()=>{await completion;});
+    return new Response(stream,{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'private, no-store','X-Accel-Buffering':'no'}});
+  }
   const context=contextSchema.safeParse(history);
   const knowledge=process.env.ASSISTANT_KNOWLEDGE_HYBRID_ENABLED==='true' && env.supabaseUrl.replace(/\/$/,'')===KNOWLEDGE_DEV_URL
-    ? await prepareHybridKnowledge(v.question,usageClient,key,request.signal) : prepareKnowledge(v.question);
+    ? await prepareHybridKnowledge(v.question,usageClient,key!,request.signal) : prepareKnowledge(v.question);
   const cancel=new AbortController();
   const timeout=AbortSignal.timeout(45000);
   const signal=AbortSignal.any([request.signal,cancel.signal,timeout]);
