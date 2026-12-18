@@ -17,7 +17,8 @@ function setup(t,{fts=[],vector=[],count=6,fail,embedValue=embedding}={}){
     calls.push(name);assert.ok(signal instanceof AbortSignal);
     if(name.endsWith('_text')) return fail==='fts'?{error:{code:'broken'}}:{data:{matches:fts,indexed_count:count,document_count:6}};
     assert.equal(JSON.parse(args.p_embedding).length,768);
-    assert.equal(args.p_min_similarity,0.65);
+    assert.equal(name,'assistant_knowledge_vector_candidates');
+    assert.equal(Object.hasOwn(args,'p_min_similarity'),false);
     return fail==='vector'?{error:{code:'broken'}}:{data:vector};
   }})};
   const hybrid=loadSource(base+'knowledge-hybrid.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus,'./knowledge-retrieval.server':retrieval,
@@ -37,7 +38,7 @@ test('FTS y vector combinados con lexical y fuentes canónicas',async t=>{
   const {run,calls}=setup(t,{fts:[row('promociones',0.8),row('catalogo',0.1)],vector:[row('promociones',0.85),row('cobros',0.83),row('recetas',0.69)]});
   const result=await run('promoción Cometa');
   assert.deepEqual(result.sources.map(s=>s.id),['demo-promociones-01','demo-cobros-01']);
-  assert.deepEqual(calls,['assistant_knowledge_search_text','embed','assistant_knowledge_search_vector']);
+  assert.deepEqual(calls,['assistant_knowledge_search_text','embed','assistant_knowledge_vector_candidates']);
   assert.equal(result.sources[0].content,corpus.syntheticCorpus[2].content);
 });
 test('semántica sin términos comunes sólo incorpora evidencia sobre umbral inicial',async t=>{
@@ -63,4 +64,34 @@ test('vector incorrecto se descarta sin consultar pgvector',async t=>{
   assert.deepEqual(calls,['assistant_knowledge_search_text','embed']);
   assert.equal(config.validEmbedding(Array(768).fill(0)),false);
   assert.equal(config.validEmbedding(Array(768).fill(NaN)),false);
+});
+
+test('diagnóstico conserva candidatos débiles, explica descarte y no cambia el umbral activo',async t=>{
+  const {run,hybrid,calls}=setup(t,{fts:[row('pedidos',0.30)],vector:[row('promociones',0.62),row('pedidos',0.47),row('inventado',0.99)]});
+  const result=await run('¿Cuánto se ahorra en la compra imaginaria?');
+  assert.deepEqual(result.sources,[]);
+  assert.equal(result.retrievalCandidates.vector.length,2);
+  const baseline=hybrid.selectKnowledge(result.retrievalCandidates);
+  assert.equal(baseline.diagnostics.vector[0].decision,'below_threshold');
+  assert.equal(baseline.diagnostics.vector[0].threshold,0.75);
+  const alternative=hybrid.selectKnowledge(result.retrievalCandidates,{fts:0.4,supported:0.55,semantic:0.6});
+  assert.deepEqual(alternative.fragments.map(f=>f.id),['demo-promociones-01']);
+  assert.equal(alternative.diagnostics.vector[0].decision,'selected');
+  assert.equal(calls.filter(x=>x==='embed').length,1);
+});
+test('diagnóstico distingue candidato aceptado fuera de top 3',t=>{
+  const {hybrid}=setup(t);
+  const result=hybrid.selectKnowledge({lexical:[],fts:[],vector:['catalogo','recetas','pedidos','cobros'].map(m=>row(m,0.9))});
+  assert.equal(result.fragments.length,3);
+  assert.equal(result.diagnostics.vector.filter(x=>x.decision==='outside_top3').length,1);
+});
+test('perfil de calibración top1 exige ventaja sobre segundo y no altera selección activa',t=>{
+  const {hybrid}=setup(t);
+  const raw={lexical:[],fts:[],vector:[row('promociones',0.62),row('pedidos',0.58)]};
+  const profile={fts:0.4,supported:0.60,semantic:0.55,semanticTopOnly:true,minLead:0.05};
+  assert.deepEqual(hybrid.selectKnowledge(raw,profile).fragments,[]);
+  assert.equal(hybrid.selectKnowledge(raw,profile).diagnostics.vector[0].decision,'semantic_rank_gate');
+  raw.vector[1].score=0.55;
+  assert.deepEqual(hybrid.selectKnowledge(raw,profile).fragments.map(f=>f.id),['demo-promociones-01']);
+  assert.deepEqual(hybrid.selectKnowledge(raw).fragments,[]);
 });

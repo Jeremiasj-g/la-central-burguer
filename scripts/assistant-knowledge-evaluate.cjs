@@ -3,7 +3,7 @@
 const {loadEnvConfig}=require('@next/env');
 const {createClient}=require('@supabase/supabase-js');
 const {loadSource}=require('../tests/personal/helpers/load-source.cjs');
-const {exploratory}=require('../tests/asistente/fixtures/knowledge-evaluation.cjs');
+const {exploratory,cases}=require('../tests/asistente/fixtures/knowledge-evaluation.cjs');
 const base='src/features/asistente/knowledge/';
 const corpus=loadSource(base+'synthetic-corpus.server.ts',{'server-only':{}});
 const config=loadSource(base+'knowledge-embedding-config.ts');
@@ -20,6 +20,20 @@ function metrics(results){
   }
   return {cases:results.length,exact,precision:retrieved?hits/retrieved:0,recall:relevant?hits/relevant:0,abstain,negative};
 }
+// Perfiles de calibración: no se aplican al chat ni requieren embeddings adicionales.
+const profiles=[
+  {name:'actual',fts:0.4,supported:0.65,semantic:0.75},
+  {name:'sem70',fts:0.4,supported:0.60,semantic:0.70},
+  {name:'sem65',fts:0.4,supported:0.55,semantic:0.65},
+  {name:'sem60',fts:0.4,supported:0.50,semantic:0.60},
+  {name:'sem55',fts:0.4,supported:0.45,semantic:0.55},
+  {name:'sem50',fts:0.4,supported:0.40,semantic:0.50},
+  {name:'fts50_sem65',fts:0.5,supported:0.55,semantic:0.65},
+  {name:'fts35_sem65',fts:0.35,supported:0.55,semantic:0.65},
+  {name:'top1_sem60_gap03',fts:0.4,supported:0.60,semantic:0.60,semanticTopOnly:true,minLead:0.03},
+  {name:'top1_sem55_gap05',fts:0.4,supported:0.60,semantic:0.55,semanticTopOnly:true,minLead:0.05},
+  {name:'top1_sem50_gap05',fts:0.4,supported:0.60,semantic:0.50,semanticTopOnly:true,minLead:0.05},
+];
 async function main(){
   loadEnvConfig(process.cwd(),true);
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/,'');
@@ -31,16 +45,36 @@ async function main(){
   if(error||data?.indexed_count!==corpus.syntheticCorpus.length||data?.document_count!==corpus.syntheticCorpus.length)throw Error('Ejecutá primero npm run assistant:knowledge:index.');
   const hybrid=loadSource(base+'knowledge-hybrid.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus,'./knowledge-retrieval.server':lexical,
     './knowledge-context.server':context,'./knowledge-embedding-config':config,ai:await import('ai'),'@ai-sdk/google':await import('@ai-sdk/google')});
-  const baseline=[],results=[];
-  console.log('Evaluación: 18 consultas sintéticas, máximo 18 solicitudes de embeddings; sin generación de chat.');
-  for(const {question,expected} of exploratory){
+  const args=process.argv.slice(2);
+  const single=args.find(arg=>arg.startsWith('--case='));
+  if(args.some(arg=>arg!=='--regression'&&!arg.startsWith('--case='))||args.length>1)throw Error('Usá sin argumentos, --regression o --case=1..18.');
+  const index=single?Number(single.slice(7)):null;
+  if(single&&(!Number.isInteger(index)||index<1||index>exploratory.length))throw Error('Caso fuera de rango (1..18).');
+  const dataset=single?[exploratory[index-1]]:args.includes('--regression')?cases:exploratory;
+  const baseline=[],results=new Map(profiles.map(p=>[p.name,[]]));
+  console.log('Evaluación: '+dataset.length+' consultas sintéticas, máximo '+dataset.length+' solicitudes de embeddings; sin generación de chat.');
+  for(let i=0;i<dataset.length;i++){
+    const {question,expected}=dataset[i];
     baseline.push({ids:lexical.retrieveSyntheticKnowledge(question).map(m=>m.fragment.id),expected});
     const result=await hybrid.prepareHybridKnowledge(question,db,apiKey,new AbortController().signal);
     if(result.retrievalMode!=='hybrid')throw Error('Evaluación incompleta: hubo degradación a '+result.retrievalMode+'. Revisá cuota/conectividad y reintentá.');
-    const ids=result.sources.map(s=>s.id);results.push({ids,expected});
-    if(ids.length!==expected.length||!ids.every(id=>expected.includes(id)))console.log('Caso '+results.length+': esperado '+expected.join(',')+' / obtenido '+ids.join(','));
-    await new Promise(resolve=>setTimeout(resolve,10000));
+    for(const profile of profiles){
+      const ids=hybrid.selectKnowledge(result.retrievalCandidates,profile).fragments.map(f=>f.id);
+      results.get(profile.name).push({ids,expected});
+    }
+    const ids=result.sources.map(s=>s.id);
+    console.log('Caso '+(single?index:i+1)+': esperado '+(expected.join(',')||'ninguno')+' / actual '+(ids.join(',')||'ninguno'));
+    if(single)console.table(profiles.map(p=>({perfil:p.name,fuentes:results.get(p.name)[0].ids.join(',')||'ninguna'})));
+    if(i<dataset.length-1)await new Promise(resolve=>setTimeout(resolve,10000));
   }
-  console.log(JSON.stringify({lexical:metrics(baseline),hybrid:metrics(results)},null,2));
+  const rows=profiles.map(p=>({...p,...metrics(results.get(p.name))}));
+  console.table([{name:'lexical',...metrics(baseline)},...rows]);
+  if(single){console.log('Diagnóstico individual; no permite seleccionar un umbral seguro.');return;}
+  const actual=rows[0],lexicalMetrics=metrics(baseline);
+  const eligible=rows.slice(1).filter(p=>p.abstain===p.negative && p.recall>Math.max(actual.recall,lexicalMetrics.recall)
+    && p.precision>=Math.max(actual.precision,lexicalMetrics.precision,0.85))
+    .sort((a,b)=>b.recall-a.recall||b.precision-a.precision||b.exact-a.exact||b.semantic-a.semantic);
+  console.log(eligible.length?'Candidato provisional (no aplicado): '+JSON.stringify(eligible[0])+'; contrastar contra el otro conjunto antes de modificar el chat.'
+    :'Ningún perfil mejoró cobertura sin sacrificar precisión y abstención. No cambiar umbrales aún.');
 }
 main().catch(error=>{console.error(error instanceof Error?error.message:'No se pudo evaluar.');process.exitCode=1;});

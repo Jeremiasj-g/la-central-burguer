@@ -8,7 +8,7 @@ import { prepareKnowledge } from './knowledge-context.server';
 import { EMBEDDING_DIMENSION, EMBEDDING_MODEL, SEMANTIC_MIN_SIMILARITY, validEmbedding } from './knowledge-embedding-config';
 import type { SyntheticKnowledgeFragment } from './knowledge.types';
 
-type Candidate = { id: string; version: number; score: number };
+export type Candidate = { id: string; version: number; score: number };
 const keyOf = (id: string, version: number) => id + ':' + version;
 const approved = new Map<string, SyntheticKnowledgeFragment>(syntheticCorpus.map(f => [keyOf(f.id,f.version), f]));
 
@@ -31,46 +31,82 @@ export function fuseKnowledge(channels: readonly { candidates: readonly Candidat
     .slice(0,3).map(([key]) => approved.get(key)!);
 }
 
+/** Las únicas identidades admisibles son las versiones del corpus revisado. */
 function candidates(value: unknown): Candidate[] {
   return Array.isArray(value) ? value.filter((x): x is Candidate =>
-    !!x && typeof x.id === 'string' && Number.isInteger(x.version) && Number.isFinite(x.score)) : [];
+    !!x && typeof x.id === 'string' && Number.isInteger(x.version) && Number.isFinite(x.score)
+    && approved.has(keyOf(x.id,x.version))).map(({id,version,score})=>({id,version,score})) : [];
+}
+
+export type RetrievalCandidates = { lexical: Candidate[]; fts: Candidate[]; vector: Candidate[] };
+export const DEFAULT_THRESHOLDS = { fts:0.4, supported:SEMANTIC_MIN_SIMILARITY, semantic:0.75 } as const;
+export type RetrievalThresholds = { fts:number; supported:number; semantic:number; semanticTopOnly?:boolean; minLead?:number };
+
+/** Usado por el flujo real y la evaluación offline sobre exactamente los mismos candidatos. */
+export function selectKnowledge(raw: RetrievalCandidates, thresholds: RetrievalThresholds = DEFAULT_THRESHOLDS) {
+  const lexical = candidates(raw.lexical);
+  const lexicalKeys = new Set(lexical.map(x=>keyOf(x.id,x.version)));
+  const fts = candidates(raw.fts).map(x=>{
+    const threshold = lexicalKeys.has(keyOf(x.id,x.version)) ? 0 : thresholds.fts;
+    return {...x,threshold,accepted:x.score>0 && x.score>=threshold};
+  });
+  const supportedKeys = new Set([...lexical,...fts.filter(x=>x.accepted)].map(x=>keyOf(x.id,x.version)));
+  const rankedVector = candidates(raw.vector);
+  const lead = rankedVector.length>1 ? rankedVector[0].score-rankedVector[1].score : undefined;
+  const vector = rankedVector.map((x,index)=>{
+    const supported = supportedKeys.has(keyOf(x.id,x.version));
+    const threshold = supported?thresholds.supported:thresholds.semantic;
+    const rankAllowed = supported || !thresholds.semanticTopOnly || (index===0 && (thresholds.minLead===undefined || (lead!==undefined && lead>=thresholds.minLead)));
+    const aboveThreshold = x.score>0 && x.score>=threshold;
+    return {...x,threshold,accepted:aboveThreshold && rankAllowed,
+      rejection:!aboveThreshold?'below_threshold':!rankAllowed?'semantic_rank_gate':null};
+  });
+  const fragments = fuseKnowledge([{candidates:lexical,weight:2},
+    {candidates:fts.filter(x=>x.accepted),weight:1},{candidates:vector.filter(x=>x.accepted),weight:1}]);
+  const selected = new Set(fragments.map(x=>keyOf(x.id,x.version)));
+  const explain = (x: Candidate & {threshold:number;accepted:boolean;rejection?:string|null})=>({...x,
+    decision:!x.accepted?(x.rejection??'below_threshold'):selected.has(keyOf(x.id,x.version))?'selected':'outside_top3'});
+  return {fragments, diagnostics:{lexical:lexical.map(x=>({...x,selected:selected.has(keyOf(x.id,x.version))})),
+    fts:fts.map(explain),vector:vector.map(explain),selected:fragments.map(x=>x.id)}};
 }
 
 /** Sólo invocar después de autorización y validación del turno. Nunca recuperar texto externo. */
 export async function prepareHybridKnowledge(question: string, db: SupabaseClient, apiKey: string, requestSignal: AbortSignal) {
-  const lexical = retrieveSyntheticKnowledge(question).map(({fragment,score})=>({id:fragment.id,version:fragment.version,score}));
-  const channels = [{candidates:lexical,weight:2}];
+  const raw: RetrievalCandidates = {lexical:retrieveSyntheticKnowledge(question).map(({fragment,score})=>({id:fragment.id,version:fragment.version,score})),fts:[],vector:[]};
   const signal = AbortSignal.any([requestSignal,AbortSignal.timeout(5000)]);
   let mode = 'lexical';
-  let embeddingTokens: number | undefined;
+  let embeddingTokens: number | null = null;
+  let stage = 'fts';
+  let fallbackReason: string | null = null;
   const started = Date.now();
   try {
     const {data,error} = await db.rpc('assistant_knowledge_search_text',{p_query:question}).abortSignal(signal);
     if (error || !data || !Array.isArray(data.matches)) throw new Error('fts_unavailable');
-    const lexicalKeys = new Set(lexical.map(x=>keyOf(x.id,x.version)));
-    // FTS OR es deliberadamente amplio: una coincidencia débil no incorpora una fuente nueva.
-    const fts = candidates(data.matches).filter(x=>lexicalKeys.has(keyOf(x.id,x.version)) || x.score>=0.4);
-    channels.push({candidates:fts,weight:1});
+    raw.fts = candidates(data.matches);
     mode = 'fts';
     if (data.indexed_count === syntheticCorpus.length && data.document_count === syntheticCorpus.length && !signal.aborted) {
+      stage = 'embedding';
       const result = await embed({
         model:createGoogleGenerativeAI({apiKey}).embeddingModel(EMBEDDING_MODEL),
         value:question, providerOptions:{google:{outputDimensionality:EMBEDDING_DIMENSION,taskType:'RETRIEVAL_QUERY'}},
         maxRetries:0,abortSignal:signal,
       });
-      embeddingTokens = result.usage.tokens;
-      if (!validEmbedding(result.embedding)) throw new Error('embedding_invalid');
-      const {data:vector,error:vectorError} = await db.rpc('assistant_knowledge_search_vector',{
-        p_embedding:JSON.stringify(result.embedding),p_min_similarity:SEMANTIC_MIN_SIMILARITY,
+      embeddingTokens = Number.isFinite(result.usage?.tokens)?result.usage.tokens:null;
+      if (!validEmbedding(result.embedding)) { stage = 'embedding_invalid'; throw new Error('embedding_invalid'); }
+      stage = 'vector';
+      const {data:vector,error:vectorError} = await db.rpc('assistant_knowledge_vector_candidates',{
+        p_embedding:JSON.stringify(result.embedding),
       }).abortSignal(signal);
       if (vectorError || !Array.isArray(vector)) throw new Error('vector_unavailable');
-      const supportedKeys = new Set([...lexical,...fts].map(x=>keyOf(x.id,x.version)));
-      // Mayor exigencia para evidencia puramente semántica; umbral inicial por calibrar.
-      channels.push({candidates:candidates(vector).filter(x=>x.score>=(supportedKeys.has(keyOf(x.id,x.version))?SEMANTIC_MIN_SIMILARITY:0.75)),weight:1});
+      raw.vector = candidates(vector);
       mode = 'hybrid';
-    }
-  } catch { /* Degradación segura: conservar los canales ya confirmados. */ }
-  const fragments = fuseKnowledge(channels);
-  console.info('[assistant.retrieval]',JSON.stringify({mode,sourceCount:fragments.length,durationMs:Date.now()-started,embeddingTokens}));
-  return {...prepareKnowledge(question, fragments), retrievalMode:mode};
+    } else fallbackReason = signal.aborted?'timeout_or_abort':'index_incomplete';
+  } catch {
+    // No registrar errores crudos, prompts, vectores, tokens de sesión ni claves.
+    fallbackReason = signal.aborted?'timeout_or_abort':stage+'_unavailable';
+  }
+  const {fragments,diagnostics} = selectKnowledge(raw);
+  console.info('[assistant.retrieval]',JSON.stringify({mode,sourceCount:fragments.length,durationMs:Date.now()-started,embeddingTokens,fallbackReason}));
+  console.info('[assistant.retrieval.scores]',JSON.stringify(diagnostics));
+  return {...prepareKnowledge(question, fragments), retrievalMode:mode, retrievalCandidates:raw};
 }

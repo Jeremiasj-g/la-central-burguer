@@ -150,3 +150,22 @@ El usuario confirmó typecheck, tests y build del lote anterior. Se adelanta el 
 ### QA y límites del piloto
 
 La prueba SQL reversible `supabase/tests/assistant_knowledge_hybrid.sql` pasó: FTS, permisos, RLS, distancia coseno y umbral con vectores artificiales únicamente dentro de una transacción revertida. No se sembraron embeddings falsos. La evaluación real de FTS sobre las 52 consultas dio 26/34 y 6/18 conjuntos exactos, abstención 8/10 y 1/6 respectivamente; al combinar lexical y FTS con el filtro conservador, 34/34 y 12/18, abstención 10/10 y 6/6. No mejora el baseline todavía; muestra por qué hace falta medir semántica real. No se ha ejecutado Gemini para indexación/evaluación en esta sesión porque la clave está en el entorno local del usuario. Los resultados vectoriales reales siguen pendientes. Reversión: poner flag false, conservar datos/migración y volver al flujo lexical. No desplegar producción.
+
+## 4.7 · Diagnóstico y calibración de recuperación (18/12/2026)
+
+Jeremias confirmó la indexación 6/6 con Gemini real. En la consulta exploratoria «¿Cuánto se ahorra en la compra imaginaria?» el log informó mode hybrid, sourceCount 0 y 1903 ms. Gemini completó y se abstuvo de afirmar un hecho sin fuente. El consumo de embedding fue null (no informado, no equivalente a cero). No se ha demostrado todavía que bajar umbrales mejore la calidad.
+
+- Migración `20261218122413_assistant_knowledge_vector_candidates.sql` instalada sólo en DEV. RPC nueva SECURITY INVOKER, ejecución sólo service_role, devuelve seis IDs/versiones y similitudes coseno exactas sin filtrar por umbral. RPC anterior intacta; se mantienen modelo, dimensiones y vectores existentes. El backend resuelve únicamente IDs/versiones autorizados; no registra pregunta, contenido, vector o secretos.
+- `[assistant.retrieval.scores]` explica candidatos lexical, FTS y vectorial, puntuación, umbral aplicable, aceptación/descarte y selección final RRF (incluye candidatos fuera de top 3). El log resumen añade fallbackReason con códigos acotados. Los umbrales activos siguen 0,4 FTS, 0,65 con respaldo textual y 0,75 semántica exclusiva, pesos RRF 2/1/1.
+- El diagnóstico sobre el embedding DOCUMENT de Cometa contra los almacenados dio 1 para sí mismo y 0,69–0,78 para los otros cinco; son similitudes entre documentos, no de la consulta problemática. Su cercanía advierte contra reducir indiscriminadamente el umbral.
+- QA SQL `supabase/tests/assistant_knowledge_vector_candidates.sql` aprobado sin modificar embeddings: permisos browser denegados, seis candidatos, ranking del propio vector y equivalencia con umbral 0,65 del RPC anterior. 75 tests del asistente, types y lint focalizado aprobados en la copia parcial; build completo pendiente en el clon del usuario.
+
+### Ejecutar localmente
+
+```bash
+npm run assistant:knowledge:evaluate -- --case=6
+npm run assistant:knowledge:evaluate
+npm run assistant:knowledge:evaluate -- --regression
+```
+
+El primer comando diagnostica únicamente la pregunta problemática (una llamada de embeddings). El segundo compara once perfiles (umbral FTS, semántico con/sin respaldo y variantes que sólo aceptan el primer candidato semántico exclusivo si supera al segundo por un margen mínimo), más lexical, con las mismas 18 consultas exploratorias y **una única llamada de embedding por consulta**, separadas 10 s. El tercero usa 34 casos de regresión y sirve para contrastar el candidato; son conjuntos sintéticos ya conocidos, no un holdout independiente. Las tablas muestran precisión, recall, coincidencia exacta y abstención. Sólo se sugiere un perfil provisional si mejora recall sobre lexical y el híbrido actual, sin empeorar precisión ni introducir falsas fuentes en los negativos del conjunto. No se activa automáticamente. Si se degrada a FTS/lexical se interrumpe la evaluación sin declarar mejora. Antes de adoptar un perfil, revisar negativos, positivos y casos ambiguos en ambos conjuntos; si ninguno mejora, mantener la configuración y estudiar representaciones o un reranker. No se envía información operativa real, no se hace generación de chat y no se aplican cambios productivos.
