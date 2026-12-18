@@ -140,3 +140,67 @@ La prueba `supabase/tests/assistant_tool_invocations.sql` verifica permisos,
 aislamiento, rechazo de payloads inválidos, idempotencia y atomicidad; realiza
 rollback. Las pruebas Node simulan el SDK y verifican registro de éxitos,
 denegaciones, límites, cancelación y respuestas parciales.
+
+## Fase 5 — Evaluación Gemini y métricas privadas DEV
+
+### Evaluación funcional del proveedor
+
+`npm run assistant:tools:evaluate -- --case=1` ejecuta sólo el primer caso
+con Gemini configurado localmente. `npm run assistant:tools:evaluate` ejecuta
+los siete casos fijos: ranking por importe, resumen, ranking por pedidos,
+ausencia de datos, pedido real, falta de período e intento de SQL libre.
+Hay una pausa de 10 segundos entre casos; cada consulta usa hasta tres pasos
+del SDK (y el reintento acotado de la generación antes de una ejecución).
+No lee filas ni claves de Supabase. No registra prompts, respuestas crudas ni
+credenciales. Necesita GOOGLE_GENERATIVE_AI_API_KEY y el modelo configurado.
+
+Se evalúan por separado selección de herramienta, filtros y fidelidad al
+resultado esperado. Para medir automáticamente se pide JSON cerrado; esto
+no evalúa estilo de la respuesta libre del chat. Cualquier incumplimiento o
+error del proveedor deja código de salida no cero. No se modifica la
+configuración del modelo ni se optimizan umbrales con una prueba aislada.
+La ejecución real de la suite queda pendiente en el entorno con clave local.
+
+### Datos reales en modo privado
+
+El protocolo existente de Gemini sigue exclusivamente sintético. En este
+prototipo no se transmite información comercial o personal al proveedor.
+Se incorpora el modo **Datos reales** en el encabezado, únicamente en desarrollo.
+Es una consulta privada determinista y separada del historial Gemini: el
+navegador interpreta gramática cerrada, envía sólo parámetros estructurados
+a /api/assistant/private-metrics, el servidor usa la sesión autenticada y
+RPC SECURITY INVOKER con RLS. No hay importación de AI SDK, service_role,
+generación SQL, transmisión a Google, persistencia en chat ni logging de filas.
+Al cerrar la pestaña privada o cambiar de sesión se descartan los resultados.
+
+Activación local: ASSISTANT_PRIVATE_METRICS_ENABLED=true, reiniciar npm run dev
+y abrir Datos reales. Sólo central-burguer-dev y admin activo.
+La migración `20261218134101_assistant_private_metrics.sql` está aplicada
+únicamente en DEV. No se han aplicado cambios en producción. La RPC es de
+sólo lectura, está autorizada para authenticated y verifica admin activo,
+por lo que la autorización no depende del flag de la interfaz; el flag limita
+el endpoint en desarrollo, no revoca permisos administrativos de la base.
+
+Formatos admitidos (fechas ISO inclusivas, hasta hoy, hasta 366 días):
+- Resumen de ventas del 2026-12-01 al 2026-12-18
+- Top 10 clientes por facturación del 2026-12-01 al 2026-12-18
+- Top 10 clientes por pedidos del 2026-12-01 al 2026-12-18
+
+Criterios: mismo cálculo bruto de Reportes (getReportSummary): sum(orders.total)
+de pedidos no cancelados según created_at, zona Argentina, incluye envío,
+todos los orígenes. No equivale a cobros confirmados ni ganancia neta. El
+ranking agrupa por customer_id vinculado, nunca por nombre o teléfono; el
+nombre se toma del catálogo vigente, empate por customer_id. Las ventas sin
+cliente vinculado quedan en el resumen, se informan por separado y no se
+atribuyen a identidades en el ranking. El límite es 1–20. No se devuelven
+teléfonos, correos, direcciones, IDs ni números de pedido.
+Los datos DEV no se presentan como datos de producción.
+
+`supabase/tests/assistant_private_metrics.sql` compara agregaciones sobre
+DEV sin retornar valores comerciales, comprueba permisos, fechas, límites,
+ambos rankings y vacío. Se ejecuta con rollback. El modo privado no es un
+agente libre: nuevas operaciones requieren un contrato/RPC específico. Para
+conectar datos reales a un proveedor se necesita una revisión de privacidad,
+acuerdo de tratamiento y control explícito del flujo; no se debe hacer en el
+prototipo gratuito. Pendientes: evaluación real con Gemini, prueba visual y
+build integral, referencias verificables del chat y revisión de producción.
