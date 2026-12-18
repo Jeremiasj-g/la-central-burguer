@@ -39,7 +39,8 @@ function candidates(value: unknown): Candidate[] {
 }
 
 export type RetrievalCandidates = { lexical: Candidate[]; fts: Candidate[]; vector: Candidate[] };
-export const DEFAULT_THRESHOLDS = { fts:0.4, supported:SEMANTIC_MIN_SIMILARITY, semantic:0.75 } as const;
+/** sem70: piloto sintético calibrado con 18 casos exploratorios y 34 de regresión. */
+export const DEFAULT_THRESHOLDS = { fts:0.4, supported:SEMANTIC_MIN_SIMILARITY, semantic:0.70 } as const;
 export type RetrievalThresholds = { fts:number; supported:number; semantic:number; semanticTopOnly?:boolean; minLead?:number };
 
 /** Usado por el flujo real y la evaluación offline sobre exactamente los mismos candidatos. */

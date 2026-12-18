@@ -20,10 +20,9 @@ function metrics(results){
   }
   return {cases:results.length,exact,precision:retrieved?hits/retrieved:0,recall:relevant?hits/relevant:0,abstain,negative};
 }
-// Perfiles de calibración: no se aplican al chat ni requieren embeddings adicionales.
-const profiles=[
-  {name:'actual',fts:0.4,supported:0.65,semantic:0.75},
-  {name:'sem70',fts:0.4,supported:0.60,semantic:0.70},
+// Alternativas de calibración: no cambian el chat ni requieren embeddings adicionales.
+const alternatives=[
+  {name:'anterior_sem75',fts:0.4,supported:0.65,semantic:0.75},
   {name:'sem65',fts:0.4,supported:0.55,semantic:0.65},
   {name:'sem60',fts:0.4,supported:0.50,semantic:0.60},
   {name:'sem55',fts:0.4,supported:0.45,semantic:0.55},
@@ -45,6 +44,7 @@ async function main(){
   if(error||data?.indexed_count!==corpus.syntheticCorpus.length||data?.document_count!==corpus.syntheticCorpus.length)throw Error('Ejecutá primero npm run assistant:knowledge:index.');
   const hybrid=loadSource(base+'knowledge-hybrid.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus,'./knowledge-retrieval.server':lexical,
     './knowledge-context.server':context,'./knowledge-embedding-config':config,ai:await import('ai'),'@ai-sdk/google':await import('@ai-sdk/google')});
+  const profiles=[{name:'actual',...hybrid.DEFAULT_THRESHOLDS},...alternatives];
   const args=process.argv.slice(2);
   const single=args.find(arg=>arg.startsWith('--case='));
   if(args.some(arg=>arg!=='--regression'&&!arg.startsWith('--case='))||args.length>1)throw Error('Usá sin argumentos, --regression o --case=1..18.');
@@ -74,6 +74,9 @@ async function main(){
   const eligible=rows.slice(1).filter(p=>p.abstain===p.negative && p.recall>Math.max(actual.recall,lexicalMetrics.recall)
     && p.precision>=Math.max(actual.precision,lexicalMetrics.precision,0.85))
     .sort((a,b)=>b.recall-a.recall||b.precision-a.precision||b.exact-a.exact||b.semantic-a.semantic);
+  if(actual.exact===dataset.length && actual.precision===1 && actual.recall===1 && actual.abstain===actual.negative){
+    console.log('Perfil actual: coincidencia exacta, precisión, cobertura y abstención máximas en este conjunto. No hay margen de mejora aquí; no demuestra calidad fuera del conjunto.');return;
+  }
   console.log(eligible.length?'Candidato provisional (no aplicado): '+JSON.stringify(eligible[0])+'; contrastar contra el otro conjunto antes de modificar el chat.'
     :'Ningún perfil mejoró cobertura sin sacrificar precisión y abstención. No cambiar umbrales aún.');
 }

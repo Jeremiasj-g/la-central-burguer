@@ -41,8 +41,8 @@ test('FTS y vector combinados con lexical y fuentes canónicas',async t=>{
   assert.deepEqual(calls,['assistant_knowledge_search_text','embed','assistant_knowledge_vector_candidates']);
   assert.equal(result.sources[0].content,corpus.syntheticCorpus[2].content);
 });
-test('semántica sin términos comunes sólo incorpora evidencia sobre umbral inicial',async t=>{
-  const {run}=setup(t,{vector:[row('recetas',0.81),row('pedidos',0.71)]});
+test('semántica sin términos comunes aplica el umbral calibrado',async t=>{
+  const {run}=setup(t,{vector:[row('recetas',0.81),row('pedidos',0.69)]});
   assert.deepEqual((await run('cocinar ese ejemplo')).sources.map(s=>s.id),['demo-recetas-01']);
 });
 test('índice incompleto: usa FTS sin consumir embeddings',async t=>{
@@ -51,7 +51,7 @@ test('índice incompleto: usa FTS sin consumir embeddings',async t=>{
   assert.deepEqual(calls,['assistant_knowledge_search_text']);
 });
 test('FTS débil no añade fuentes a una pregunta ajena',async t=>{
-  const {run}=setup(t,{fts:[row('pedidos',0.325),row('recetas',0.3)],vector:[row('pedidos',0.72)]});
+  const {run}=setup(t,{fts:[row('pedidos',0.325),row('recetas',0.3)],vector:[row('pedidos',0.69)]});
   assert.deepEqual((await run('¿Estás preparado para ayudar?')).sources,[]);
 });
 for(const fail of ['fts','embed','vector'])test('fallback cuando falla '+fail,async t=>{
@@ -73,7 +73,7 @@ test('diagnóstico conserva candidatos débiles, explica descarte y no cambia el
   assert.equal(result.retrievalCandidates.vector.length,2);
   const baseline=hybrid.selectKnowledge(result.retrievalCandidates);
   assert.equal(baseline.diagnostics.vector[0].decision,'below_threshold');
-  assert.equal(baseline.diagnostics.vector[0].threshold,0.75);
+  assert.equal(baseline.diagnostics.vector[0].threshold,0.70);
   const alternative=hybrid.selectKnowledge(result.retrievalCandidates,{fts:0.4,supported:0.55,semantic:0.6});
   assert.deepEqual(alternative.fragments.map(f=>f.id),['demo-promociones-01']);
   assert.equal(alternative.diagnostics.vector[0].decision,'selected');
@@ -93,5 +93,18 @@ test('perfil de calibración top1 exige ventaja sobre segundo y no altera selecc
   assert.equal(hybrid.selectKnowledge(raw,profile).diagnostics.vector[0].decision,'semantic_rank_gate');
   raw.vector[1].score=0.55;
   assert.deepEqual(hybrid.selectKnowledge(raw,profile).fragments.map(f=>f.id),['demo-promociones-01']);
+  assert.deepEqual(hybrid.selectKnowledge(raw).fragments,[]);
+});
+
+test('sem70 es el perfil activo: umbrales inclusivos y respaldo sólo de FTS aceptado o lexical',t=>{
+  const {hybrid}=setup(t);
+  assert.deepEqual(hybrid.DEFAULT_THRESHOLDS,{fts:0.4,supported:0.60,semantic:0.70});
+  const raw={lexical:[row('recetas',1)],fts:[row('cobros',0.4),row('pedidos',0.39)],vector:[row('promociones',0.70),row('recetas',0.60),row('cobros',0.5999),row('pedidos',0.6999)]};
+  const {diagnostics}=hybrid.selectKnowledge(raw);
+  assert.deepEqual(diagnostics.vector.map(x=>[x.threshold,x.accepted]),[[0.7,true],[0.6,true],[0.6,false],[0.7,false]]);
+});
+test('consulta de compra imaginaria: el perfil calibrado sigue absteniéndose con los scores medidos',t=>{
+  const {hybrid}=setup(t);
+  const raw={lexical:[],fts:[row('pedidos',0.303964)],vector:[row('promociones',0.683039),row('reportes',0.671611),row('cobros',0.655166)]};
   assert.deepEqual(hybrid.selectKnowledge(raw).fragments,[]);
 });

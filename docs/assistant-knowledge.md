@@ -169,3 +169,20 @@ npm run assistant:knowledge:evaluate -- --regression
 ```
 
 El primer comando diagnostica únicamente la pregunta problemática (una llamada de embeddings). El segundo compara once perfiles (umbral FTS, semántico con/sin respaldo y variantes que sólo aceptan el primer candidato semántico exclusivo si supera al segundo por un margen mínimo), más lexical, con las mismas 18 consultas exploratorias y **una única llamada de embedding por consulta**, separadas 10 s. El tercero usa 34 casos de regresión y sirve para contrastar el candidato; son conjuntos sintéticos ya conocidos, no un holdout independiente. Las tablas muestran precisión, recall, coincidencia exacta y abstención. Sólo se sugiere un perfil provisional si mejora recall sobre lexical y el híbrido actual, sin empeorar precisión ni introducir falsas fuentes en los negativos del conjunto. No se activa automáticamente. Si se degrada a FTS/lexical se interrumpe la evaluación sin declarar mejora. Antes de adoptar un perfil, revisar negativos, positivos y casos ambiguos en ambos conjuntos; si ninguno mejora, mantener la configuración y estudiar representaciones o un reranker. No se envía información operativa real, no se hace generación de chat y no se aplican cambios productivos.
+
+## 4.8 · Selección del perfil sem70 (18/12/2026)
+
+Resultados reales de Gemini reportados por Jeremias mediante capturas de las dos evaluaciones en su clon local:
+
+| Conjunto | Perfil | Exactos | Precisión | Recall | Abstención en negativos |
+|---|---|---:|---:|---:|---:|
+| Exploratorio (18) | lexical / anterior sem75 | 12/18 | 85,71% | 50% | 6/6 |
+| Exploratorio (18) | sem70 | 13/18 | 88,89% | 66,67% | 6/6 |
+| Exploratorio (18) | sem65 | 12/18 | 62,50% | 83,33% | 6/6 |
+| Regresión (34) | lexical / anterior sem75 | 34/34 | 100% | 100% | 10/10 |
+| Regresión (34) | sem70 | 34/34 | 100% | 100% | 10/10 |
+| Regresión (34) | sem65 | 24/34 | 70% | 100% | 8/10 |
+
+Se selecciona **sem70** por mayor cobertura exploratoria, precisión superior y ausencia de regresiones en las métricas del conjunto conocido: FTS 0,40, vector con respaldo textual 0,60, vector exclusivo 0,70. RRF 2/1/1 y top 3, modelo y dimensión, RLS, fallback y persistencia permanecen iguales. No se necesita reindexación ni nueva migración. Se preserva el perfil anterior como comparación en la CLI; la fila actual ahora deriva del valor efectivo del backend.
+
+La consulta «¿Cuánto se ahorra en la compra imaginaria?» sigue sin fuente (similitud de Cometa 0,683039 frente a umbral 0,70; FTS de pedidos 0,303964 frente a 0,40). Es una abstención conservadora, no un fallo del proveedor. No se fuerza el caso ni se incorpora reranker todavía. Las métricas corresponden a recuperación de fuentes, no a exactitud de respuesta generada; los 52 casos conocidos no son una certificación externa ni exhaustiva. Fase 4 piloto sintético validado en recuperación por el usuario, nuevo build completo y comprobación de chat final pendientes. Datos reales y producción continúan excluidos. Reversión: restaurar los umbrales anteriores o desactivar el flag híbrido.
