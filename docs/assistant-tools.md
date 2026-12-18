@@ -93,3 +93,50 @@ cuota de Gemini y verifican el ciclo de SDK, límites, permisos y persistencia.
 - [OWASP — Tool Misuse and Exploitation](https://genai.owasp.org/agentic-applications-2026/asi02-tool-misuse-and-exploitation/)
 - [Node.js Best Practices](https://github.com/goldbergyoni/nodebestpractices)
 - AGENTS.md, arquitectura Next/Supabase y convenciones existentes del proyecto.
+
+## Fase 5 — Auditoría de invocaciones
+
+La migración `20261218133234_assistant_tool_invocations.sql` agrega una
+instantánea JSONB a cada mensaje del asistente. No sustituye a las fuentes
+documentales de RAG ni cambia la recuperación. Los mensajes viejos quedan en
+NULL; [] indica un turno cerrado sin ejecuciones admitidas. Cada elemento
+registra nombre de herramienta, outcome, duración y, únicamente si se ejecutó
+con éxito, el resultado exacto del fixture sintético (incluye período, criterio,
+moneda y valores). No registra argumentos no validados ni errores crudos.
+
+El registro comprende hasta tres ejecuciones admitidas por turno, en orden de
+inicio. Los rechazos del SDK antes de invocar execute y llamadas que excedan
+el presupuesto no generan una entrada adicional; se conservan los diagnósticos
+del turno y el log acotado de ejecución cuando corresponda. Una invocación
+pendiente al cerrar el stream se registra como interrumpida, sin resultado ni
+duración confirmada. Se conserva el resultado de una invocación completada aun
+si la respuesta posterior falla, sin confundir el éxito de la herramienta con
+el éxito del turno. La escritura se confirma atómicamente con mensaje, fuentes
+y consumo mediante `assistant_finish_turn_tools`, RPC exclusiva service_role.
+RLS y los grants existentes preservan el acceso del propietario y bloquean
+modificaciones del navegador; la instantánea no puede reemplazarse al reintentar.
+La auditoría pertenece al historial: se elimina con el turno/conversación,
+no es un log forense independiente.
+
+Migración aplicada y prueba SQL ejecutada únicamente en central-burguer-dev.
+No requiere modificar .env.local si el flag anterior ya está habilitado.
+La UI de evidencia verificable (incluyendo resultados exactos) se implementa
+en la siguiente etapa. La evaluación manual con Gemini real sigue pendiente:
+el registro da evidencia de ejecución, no demuestra que el texto generado
+reproduzca fielmente los valores.
+
+Para comprobar manualmente después de una consulta ficticia, desde el SQL
+Editor de DEV (sólo operador autorizado):
+
+```sql
+select status, tool_invocations
+from public.assistant_messages
+where role = 'assistant' and tool_invocations is not null
+order by created_at desc
+limit 5;
+```
+
+La prueba `supabase/tests/assistant_tool_invocations.sql` verifica permisos,
+aislamiento, rechazo de payloads inválidos, idempotencia y atomicidad; realiza
+rollback. Las pruebas Node simulan el SDK y verifican registro de éxitos,
+denegaciones, límites, cancelación y respuestas parciales.

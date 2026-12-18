@@ -39,7 +39,7 @@ function setup(t, options={}){
     },
   };
   const serviceClient={rpc:(name,args)=>{
-    assert.equal(name,'assistant_finish_turn_knowledge');
+    assert.equal(name,'assistant_finish_turn_tools');
     writes.push(args);calls.push('persist');
     return {abortSignal:async()=>({data:options.saveFailure?false:true,error:null})};
   }};
@@ -109,7 +109,7 @@ test('ruta: contexto autorizado, SSE y persistencia final con tokens del proveed
   assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','provider','persist']);
   assert.equal(s.writes.length,1);const write=s.writes[0];
   assert.equal(write.p_owner_id,s.owner);assert.equal(write.p_assistant_message_id,s.body.assistantMessageId);
-  assert.deepEqual(write.p_sources,[]);assert.equal(write.p_status,'completed');assert.equal(write.p_answer,'Respuesta ficticia');
+  assert.deepEqual(write.p_sources,[]);assert.deepEqual(write.p_tool_invocations,[]);assert.equal(write.p_status,'completed');assert.equal(write.p_answer,'Respuesta ficticia');
   assert.equal(write.p_diagnostics.attempts[0].inputTokens,20);assert.equal(write.p_diagnostics.attempts[0].outputTokens,8);
 });
 test('ruta: si no se confirma persistencia no informa un cierre exitoso',async t=>{
@@ -154,6 +154,9 @@ test('ruta: tools de ensayo sólo en DEV con flag, revalidación de sesión y re
   const r=await s.send();assert.match(await r.text(),/finishReason/);
   assert.deepEqual(s.calls,['get_current_access_context','assistant_begin_turn','provider','get_current_access_context','persist']);
   assert.equal(s.writes[0].p_status,'completed');
+  const [entry]=s.writes[0].p_tool_invocations;
+  assert.equal(entry.name,'getTopCustomers');assert.equal(entry.outcome,'completed');
+  assert.equal(entry.result.rows[0].amountArs,122500);
 });
 test('ruta: flag de tools no habilita herramientas en otro proyecto',async t=>{
   const s=setup(t,{tools:true});
@@ -164,4 +167,13 @@ test('ruta: si el permiso cambió durante el turno se rechaza la herramienta',as
   const s=setup(t,{tools:true,devTools:true,revoked:true});
   const r=await s.send();const body=await r.text();assert.doesNotMatch(body,/finishReason/);
   assert.equal(s.writes[0].p_status,'error');assert.equal(s.writes[0].p_diagnostics.terminalCode,'tool_error');
+  assert.equal(s.writes[0].p_tool_invocations[0].outcome,'denied');assert.equal(s.writes[0].p_tool_invocations[0].result,null);
+});
+
+test('ruta: herramienta ejecutada pero respuesta fallida conserva auditoría sin referencias documentales',async t=>{
+  const s=setup(t,{tools:true,devTools:true,providerFailure:true});
+  const r=await s.send();assert.doesNotMatch(await r.text(),/finishReason/);
+  const write=s.writes[0];assert.equal(write.p_status,'error');assert.deepEqual(write.p_sources,[]);
+  assert.equal(write.p_tool_invocations[0].outcome,'completed');
+  assert.equal(write.p_tool_invocations[0].result.rows.length,10);
 });

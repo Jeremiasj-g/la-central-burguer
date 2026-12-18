@@ -4,7 +4,7 @@ import { z } from 'zod';
 const DAY_MS = 86_400_000;
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
+  return value.slice(0, 4)!=='0000' && Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value;
 }, 'Fecha ISO inválida');
 const periodFields = { from: dateSchema.describe('Fecha inicial inclusiva YYYY-MM-DD'), to: dateSchema.describe('Fecha final inclusiva YYYY-MM-DD') };
 const validPeriod = (value: { from: string; to: string }) =>

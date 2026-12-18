@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { after } from 'next/server';
 import { beginTurnSchema, contextSchema } from '@/features/asistente/schemas/assistant.schema';
 import { streamText, stepCountIs, type ModelMessage } from 'ai';
-import { createAssistantTools, MAX_TOOL_STEPS, TOOL_INSTRUCTIONS } from '@/features/asistente/tools/assistant-tools.server';
+import { createAssistantTools, MAX_TOOL_STEPS, TOOL_INSTRUCTIONS, type ToolAuditEntry } from '@/features/asistente/tools/assistant-tools.server';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { generateAssistantResponse } from '@/features/asistente/services/assistant-generation.server';
 import { prepareKnowledge, KNOWLEDGE_INSTRUCTIONS } from '@/features/asistente/knowledge/knowledge-context.server';
@@ -54,7 +54,8 @@ export async function POST(request:Request) {
   const timeout=AbortSignal.timeout(45000);
   const signal=AbortSignal.any([request.signal,cancel.signal,timeout]);
   const toolsEnabled=process.env.ASSISTANT_SYNTHETIC_TOOLS_ENABLED==='true' && env.supabaseUrl.replace(/\/$/,'')===KNOWLEDGE_DEV_URL;
-  const tools=toolsEnabled?createAssistantTools({signal,authorize:async toolSignal=>{
+  const toolAudit: ToolAuditEntry[]=[];
+  const tools=toolsEnabled?createAssistantTools({signal,audit:toolAudit,authorize:async toolSignal=>{
     const {data,error}=await supabase.rpc('get_current_access_context').abortSignal(toolSignal);
     return !error&&data?.active===true&&Array.isArray(data.roles)&&data.roles.includes('admin');
   }}):undefined;
@@ -89,11 +90,11 @@ export async function POST(request:Request) {
         console.info('[assistant.generation]',JSON.stringify({messageId:v.assistantMessageId,status,...diagnostics}));
         // La cancelación del navegador no cancela esta escritura independiente.
         const args={p_owner_id:user.id,p_conversation_id:v.conversationId,p_assistant_message_id:v.assistantMessageId,
-          p_answer:answer,p_status:status,p_error:status==='completed'?null:errorMessage,p_diagnostics:diagnostics,p_sources:status==='completed'?knowledge.sources:[]};
+          p_answer:answer,p_status:status,p_error:status==='completed'?null:errorMessage,p_diagnostics:diagnostics,p_sources:status==='completed'?knowledge.sources:[],p_tool_invocations:toolAudit.slice()};
         let saved=false;
         for(let attempt=0;attempt<2&&!saved;attempt++){
           try{
-            const {data,error}=await usageClient.rpc('assistant_finish_turn_knowledge',args).abortSignal(AbortSignal.timeout(5000));
+            const {data,error}=await usageClient.rpc('assistant_finish_turn_tools',args).abortSignal(AbortSignal.timeout(5000));
             saved=!error&&data===true;
             if(error&&(error.code==='40001'||error.code==='42501'||error.code==='22023'))break;
           }catch{/* Reintento acotado e idempotente. */}

@@ -75,3 +75,30 @@ test('SDK oficial realiza tool call, recibe resultado y genera texto en siguient
   assert.match(JSON.stringify(model.doStreamCalls[1].prompt),/122500/);
   assert.equal(result.diagnostics.attempts[0].inputTokens,20);
 });
+test('auditoría acotada guarda resultado exacto, rechazo sin payload y orden de inicio',async t=>{
+  t.mock.method(console,'info',()=>{});
+  const audit=[],signal=new AbortController().signal;
+  const tools=createAssistantTools({signal,audit,authorize:async()=>true});
+  const valid=await tools.getTopCustomers.execute(input,{});
+  await assert.rejects(tools.getSalesSummary.execute({...period,secret:'MUST_NOT_PERSIST'},{}));
+  await tools.getSalesSummary.execute(period,{});
+  await assert.rejects(tools.getSalesSummary.execute(period,{}));
+  assert.equal(audit.length,3);
+  assert.deepEqual(audit[0].result,valid);
+  assert.equal(audit[1].outcome,'invalid_input');assert.equal(audit[1].result,null);
+  assert.equal(audit[2].result.totalAmountArs,788500);
+  assert.doesNotMatch(JSON.stringify(audit),/MUST_NOT_PERSIST/);
+});
+test('instantánea de turno interrumpido no cambia por una ejecución tardía',async t=>{
+  t.mock.method(console,'info',()=>{});
+  const audit=[];const cancel=new AbortController();
+  let allow;
+  const tools=createAssistantTools({signal:cancel.signal,audit,authorize:()=>new Promise(resolve=>{allow=resolve;})});
+  const pending=tools.getSalesSummary.execute(period,{});
+  const snapshot=audit.slice();
+  assert.deepEqual(snapshot,[{name:'getSalesSummary',outcome:'interrupted',durationMs:null,result:null}]);
+  cancel.abort();allow(true);
+  await assert.rejects(pending);
+  assert.equal(snapshot[0].durationMs,null);assert.equal(snapshot[0].result,null);
+  assert.equal(audit[0].outcome,'interrupted');
+});
