@@ -1,5 +1,7 @@
 # Modelo de datos definitivo — La Central Burger
 
+> **Referencia histórica:** este documento contiene descripciones de etapas anteriores (por ejemplo, costos, roles, delivery o reportes). Para el inventario actualizado al 19/12/2026 consultar [Documentación funcional y técnica](KNOWLEDGE_INDEX.md). No usar como evidencia vigente sin contrastar código y migraciones.
+
 Este modelo representa únicamente las funciones que existen en la aplicación actual y la persistencia necesaria para que el sitio público y todo el panel administrativo compartan los mismos datos. No incorpora precios sugeridos, costos automáticos de ingredientes, stock, caja ni reportes exportables porque esos módulos no forman parte de la versión actual.
 
 ## Identidad y seguridad
