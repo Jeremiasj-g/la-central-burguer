@@ -1,6 +1,6 @@
-# Central Assistant — Fase 6.1: contratos de respuestas estructuradas
+# Central Assistant — Fases 6.1–6.3: respuestas estructuradas y gráficos
 
-Estado: base de transporte implementada en DEV para el agente gratuito; sin renderizadores ni persistencia de visualizaciones todavía. No habilita datos comerciales reales.
+Estado: transporte y renderizadores implementados para el agente gratuito; sin persistencia de visualizaciones todavía. No habilita datos comerciales reales.
 
 ## Decisión
 
@@ -26,4 +26,25 @@ Cada bloque lleva origen ficticio, período ISO inclusivo, moneda ARS e índice 
 
 ## QA
 
-`npm run test:asistente` verifica orígenes, permisos, período y límites, resultado de fixture, margen nulo/negativo, orden, duplicidad, eventos SSE, fallos de persistencia/generación y compatibilidad del cliente. En DEV, con agente ficticio habilitado, preguntar por ventas de noviembre 2026: texto esperado 28.500 ARS; en herramientas de desarrollador > Network > POST /api/assistant/chat > Response puede inspeccionarse el evento sales-summary (grossAmountArs 28500). No se verá una card todavía. Preguntar por ingredientes no produce bloques. No utilizar datos reales. 
+`npm run test:asistente` verifica orígenes, permisos, período y límites, resultado de fixture, margen nulo/negativo, orden, duplicidad, eventos SSE, fallos de persistencia/generación y compatibilidad del cliente. En DEV, con agente ficticio habilitado, preguntar por ventas de noviembre 2026: texto esperado 28.500 ARS; en herramientas de desarrollador > Network > POST /api/assistant/chat > Response puede inspeccionarse el evento sales-summary (grossAmountArs 28500). Desde 6.2–6.3 se muestran tarjetas de resumen. Preguntar por ingredientes no produce bloques. No utilizar datos reales. 
+
+
+## 6.2–6.3 — registro de renderizadores y gráficos
+
+- `AssistantVisualizations` usa un registro cerrado de componentes para resumen, barras y líneas. `visualization-view.ts` proyecta los datos sin consultar al modelo ni recalcular importes. Las tarjetas son un resumen inicial; tablas interactivas y KPI avanzados corresponden al siguiente bloque.
+- Recharts (dependencia existente) se carga bajo demanda, con un contenedor de altura explícita y ancho adaptable. Los gráficos no tienen animación; incluyen tooltip, capa de accesibilidad y un detalle desplegable con todos los valores recibidos. Si el gráfico falla, se conserva el detalle y la narrativa.
+- El ranking usa la métrica seleccionada (importe o pedidos); los agrupados no temporales y las ventas por producto/categoría usan barras. Una serie temporal de días/meses completa, con fechas válidas y al menos dos puntos, usa líneas en escala temporal UTC; no se inventan períodos faltantes. Una agrupación parcial o no representable como serie usa barras.
+- Las barras muestran hasta 12 filas en el orden recibido; el detalle conserva todas. Las series completas muestran hasta 50 puntos. Se informa si los datos están limitados o si hay valores desconocidos; un margen nulo no se grafica como cero y los valores negativos conservan su signo.
+- El historial de la sesión asocia cada envelope al ID del mensaje real confirmado, conversación, pregunta y respuesta. Sólo el turno ficticio confirmado puede recibir gráficos; al editar o reconciliar un turno se eliminan los bloques obsoletos. Se guardan hasta 20 asociaciones en memoria, sin localStorage ni migraciones. Al cambiar de conversación, recargar o reabrir historial se pierde la visualización (el texto sigue persistido); su reconstrucción está reservada a 6.6.
+- Sin nuevas dependencias, llamadas a Gemini, cambios de permisos ni migraciones.
+
+### Pruebas manuales (modo ficticio)
+
+| Consulta | Resultado verificable |
+| --- | --- |
+| Mostrame la evolución mensual de facturación del 2026-10-01 al 2026-12-18 | Línea: octubre 12.000, noviembre 28.500, diciembre 79.500 ARS |
+| Mostrame un gráfico de los 5 mejores clientes por facturación del 2026-12-01 al 2026-12-18 | Barras: Cliente ficticio 03 (33.000), 01 (25.500), 02 (21.000) ARS |
+| Mostrame ventas por producto en diciembre, ordenadas por facturación | Barras; facturación histórica de líneas, sin envío (77.500 ARS de total del fixture) |
+| Dame el resumen de ventas de diciembre de 2026 | Tarjetas: 79.500 ARS, 3 pedidos válidos, 1 cancelado |
+
+Verificar los valores desplegables, repreguntas, editar el turno y probar en viewport móvil. Si Gemini no invoca una herramienta que produzca partes, se conserva sólo el texto. Consultas generales, privadas y de catálogo no generan visualizaciones en este bloque.

@@ -45,11 +45,12 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
     const answerText=readText(answer.parts);
     const business=conversation.privateOnly&&isBusinessAudit(answer.tool_invocations);
     const origin=business?'business':!conversation.privateOnly&&isSyntheticAgentAudit(answer.tool_invocations)?'synthetic-agent':answer.metadata&&typeof answer.metadata==='object'&&!Array.isArray(answer.metadata)&&answer.metadata.origin==='private'?'private':undefined;
-    turns.push({...(origin?{origin}:{}),question:readText(question.parts),answer:answerText,error:readError(answer),
+    turns.push({assistantMessageId:answer.id,...(origin?{origin}:{}),question:readText(question.parts),answer:answerText,error:readError(answer),
       ...((!origin||origin==='synthetic-agent')&&answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
   }
   const last=turns.pop();
   if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');
+  const {assistantMessageId,...lastTurn}=last;
   return {id:conversation.id,title:conversation.title,group:conversationGroup(conversation.updatedAt),real:true,archivedAt:conversation.archivedAt,...(conversation.privateOnly?{privateOnly:true}:{}),
-    previous:turns,tailId:rows[rows.length-1].id,pending:rows[rows.length-1].status==='pending',...last};
+    previous:turns,tailId:assistantMessageId,pending:rows[rows.length-1].status==='pending',...lastTurn};
 }

@@ -25,7 +25,7 @@ test('agrupar historial en la zona Argentina, incluso cambio de día UTC',()=>{
 test('reconstruir turnos ordenados y conservar identificador de versión',()=>{
   const chat=mapper.mapConversationChat(conversation,[question,answer,{...question,id:randomUUID(),position:2,parts:[{type:'text',text:'Segunda'}]},{...answer,id:'last',position:3,status:'interrupted',metadata:{error:'Detenida'}}]);
   assert.equal(chat.question,'Segunda');assert.equal(chat.answer,'AB');assert.equal(chat.error,'Detenida');
-  assert.equal(chat.previous.length,1);assert.equal(chat.previous[0].answer,'AB');assert.equal(chat.tailId,'last');
+  assert.equal(chat.previous.length,1);assert.equal(chat.previous[0].answer,'AB');assert.equal(chat.previous[0].assistantMessageId,assistantId);assert.equal(chat.tailId,'last');
 });
 test('rechazar contenido ajeno, desordenado o incompatible',()=>{
   assert.throws(()=>mapper.mapConversationChat(conversation,[question,{...answer,conversation_id:'other'}]));

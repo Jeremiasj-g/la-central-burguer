@@ -7,6 +7,8 @@ import { DEMOS, type DemoChat } from '../demo';
 import type { AssistantChat, BeginTurnInput } from '../types/assistant.types';
 import { conversationGroup } from '../mappers/assistant.mapper';
 import { loadConversation, manageConversation, type HistoryAction } from '../services/assistant-conversations.service';
+import { reconcileVisualizations, type VisualizationSession } from '../visualizations/visualization-session';
+import type { VisualizationEnvelope } from '../visualizations/visualization.schema';
 import { useConversationHistory } from './useConversationHistory';
 import { useAdminUnsavedChanges } from '@/shared/components/layout/AdminUnsavedChanges';
 
@@ -22,6 +24,7 @@ const discountAnswer = [
 
 export function useAssistant() {
   const [chats,setChats] = useState<AssistantChat[]>(DEMOS);
+  const [visualizations,setVisualizations]=useState<VisualizationSession>({});
   const [openError,setOpenError]=useState<string|null>(null);
   const [actionError,setActionError]=useState<string|null>(null);
   const [saving,setSaving]=useState(false);
@@ -49,7 +52,7 @@ export function useAssistant() {
   const [dialogValue,setDialogValue]=useState('');
   const clearPrivateHistory=useCallback(()=>{
     controller.current?.abort();loadController.current?.abort();
-    setChats(items=>items.filter(item=>!item.real));
+    setChats(items=>items.filter(item=>!item.real));setVisualizations({});
     setSelected(null);setLoadingId(null);setLiveId(null);setUnsaved(null);setActionError(null);setOpenError(null);setDialog(null);
   },[]);
   const historyStore=useConversationHistory(clearPrivateHistory);
@@ -96,8 +99,8 @@ export function useAssistant() {
   const followOutput = useRef(true);
   useEffect(()=>{
     const area=scrollArea.current;
-    if(area && !loadingHistory && followOutput.current && (activeRun || live)) area.scrollTop=area.scrollHeight;
-  },[activeRun,loadingHistory,live,chat?.answer]);
+    if(area && !loadingHistory && followOutput.current && (activeRun || live || !!chat?.tailId)) area.scrollTop=area.scrollHeight;
+  },[activeRun,loadingHistory,live,chat?.answer,chat?.tailId,visualizations]);
 
   function handleScroll(){const area=scrollArea.current;if(area)followOutput.current=area.scrollHeight-area.scrollTop-area.clientHeight<150;}
   function stop() {
@@ -110,7 +113,7 @@ export function useAssistant() {
   function open(id:string|null) {
     loadController.current?.abort();loadController.current=null;
     setLoadingId(null);setOpenError(null);setActionError(null);followOutput.current=false;
-    setSelected(id);setCopied(false);scrollArea.current?.scrollTo({top:0});
+    setSelected(id);setCopied(false);setVisualizations({});scrollArea.current?.scrollTo({top:0});
   }
   function switchHistory(archived:boolean){
     if(running.current||mutation.current||unsaved)return;
@@ -149,7 +152,7 @@ export function useAssistant() {
     open(id);
     followOutput.current=true;
   }
-  async function reconcileTurn(owner:string,turn:BeginTurnInput) {
+  async function reconcileTurn(owner:string,turn:BeginTurnInput,received?:{answer:string;envelope:VisualizationEnvelope}) {
     setSaving(true);mutation.current=true;
     try {
       let loaded=await loadConversation(owner,turn.conversationId,AbortSignal.timeout(10000));
@@ -161,6 +164,7 @@ export function useAssistant() {
       if(historyStore.ownerRef.current!==owner)return;
       if(loaded.tailId!==turn.assistantMessageId||loaded.pending)throw new Error('Todavía no se confirmó el turno. Volvé a consultar el historial.');
       setChats(items=>[loaded,...items.filter(item=>item.id!==loaded.id)]);
+      setVisualizations(current=>reconcileVisualizations(current,loaded,turn,received));
       setUnsaved(null);setActionError(null);
     }catch(error){
       if(historyStore.ownerRef.current===owner){
@@ -176,7 +180,7 @@ export function useAssistant() {
     if(historyStore.archived)historyStore.setArchived(false);
     const existing=chat?.real?chat:null;
     if(existing&&!existing.tailId){setActionError('Volvé a abrir la conversación antes de continuar.');return;}
-    const allTurns=existing?[...(existing.previous??[]),{question:existing.question,answer:existing.answer,error:existing.error,knowledgeSources:existing.knowledgeSources,origin:existing.origin}]:[];
+    const allTurns=existing?[...(existing.previous??[]),{assistantMessageId:existing.tailId,question:existing.question,answer:existing.answer,error:existing.error,knowledgeSources:existing.knowledgeSources,origin:existing.origin}]:[];
     const previous=replaceIndex===undefined?allTurns:allTurns.slice(0,replaceIndex);
     const useSyntheticAgent=syntheticAgent&&!businessAgent&&!existing?.privateOnly;
     const privateRequest=businessAgent||!!existing?.privateOnly||(!useSyntheticAgent&&isPrivateQuestion(question));
@@ -184,17 +188,19 @@ export function useAssistant() {
     const userMessageId=crypto.randomUUID(),assistantMessageId=crypto.randomUUID();
     const aborter=new AbortController();
     controller.current=aborter;running.current=true;setActionError(null);
-    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',error:undefined,knowledgeSources:undefined,privateOnly:privateRequest,origin:businessAgent?'business':privateRequest?'private':useSyntheticAgent?'synthetic-agent':undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true,privateOnly:privateRequest,origin:businessAgent?'business':privateRequest?'private':useSyntheticAgent?'synthetic-agent':undefined},...items]);
+    setChats(items=>existing?items.map(item=>item.id===id?{...item,previous,question,answer:'',tailId:undefined,error:undefined,knowledgeSources:undefined,privateOnly:privateRequest,origin:businessAgent?'business':privateRequest?'private':useSyntheticAgent?'synthetic-agent':undefined}:item):[{id,title:question.slice(0,55),group:'Hoy',question,answer:'',real:true,privateOnly:privateRequest,origin:businessAgent?'business':privateRequest?'private':useSyntheticAgent?'synthetic-agent':undefined},...items]);
     setLiveId(id);
     if(existing){setCopied(false);}else open(id);
     followOutput.current=true;
     const turn:BeginTurnInput={conversationId:id,userMessageId,assistantMessageId,expectedTail:existing?.tailId??null,position:previous.length*2,question};
     let fullAnswer='',rejected=false;
+    let received:{answer:string;envelope:VisualizationEnvelope}|undefined;
     try {
-      await streamGemini(turn,aborter.signal,text=>{
+      const envelope=await streamGemini(turn,aborter.signal,text=>{
         fullAnswer+=text;
         if(historyStore.ownerRef.current===owner)setChats(items=>items.map(item=>item.id===id?{...item,answer:fullAnswer}:item));
       },owner,privateRequest,businessAgent,useSyntheticAgent);
+      if(envelope&&!aborter.signal.aborted&&historyStore.ownerRef.current===owner)received={answer:fullAnswer,envelope};
     }catch(error){
       rejected=error instanceof GeminiRequestError;
       const message=aborter.signal.aborted?'Respuesta detenida.':error instanceof Error?error.message:'No se pudo generar la respuesta.';
@@ -207,7 +213,7 @@ export function useAssistant() {
       }
     }finally{
       controller.current=null;setLiveId(null);
-      if(historyStore.ownerRef.current===owner&&!rejected)await reconcileTurn(owner,turn);
+      if(historyStore.ownerRef.current===owner&&!rejected)await reconcileTurn(owner,turn,received);
       running.current=false;
     }
   }
@@ -284,6 +290,6 @@ export function useAssistant() {
     setChats(items=>[{id,title:isDiscount?'Cómo funcionan los descuentos':question.slice(0,55),group:'Hoy',question,answer:isDiscount?discountAnswer:'Este mensaje se agregó a la demostración local. El asistente todavía no está conectado a inteligencia artificial ni a los datos de Central Burger. Seleccioná un ejemplo del historial para explorar las respuestas.'},...items]);
     open(id);
   }
-  return {businessAgent,syntheticAgent,historyStore, openError, actionError, saving, unsaved, retrySave, discardSave, chat, selected, query, setQuery, sidebar, setSidebar, copied, setCopied, run, mode, setMode, liveId, historyToggle, scrollArea, visible, loadingHistory, activeRun, live, streaming, showRows, showChart, showReport, answer, handleScroll, busy, dialog, setDialog, dialogValue, setDialogValue, stop, open, newChat, switchHistory, changeHistory, openHistory, startDemo, requestLive, editTurn, renameChat, deleteChat, confirmAction, saveDialog, send};
+  return {businessAgent,syntheticAgent,visualizations,historyStore, openError, actionError, saving, unsaved, retrySave, discardSave, chat, selected, query, setQuery, sidebar, setSidebar, copied, setCopied, run, mode, setMode, liveId, historyToggle, scrollArea, visible, loadingHistory, activeRun, live, streaming, showRows, showChart, showReport, answer, handleScroll, busy, dialog, setDialog, dialogValue, setDialogValue, stop, open, newChat, switchHistory, changeHistory, openHistory, startDemo, requestLive, editTurn, renameChat, deleteChat, confirmAction, saveDialog, send};
 }
 export type AssistantState = ReturnType<typeof useAssistant>;

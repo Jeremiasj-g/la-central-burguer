@@ -347,3 +347,7 @@ distribuidos, revisión de privacidad y controles de fidelidad del modelo.
 ## Fase 6.1 — respuestas estructuradas
 
 El [contrato de visualizaciones v1](assistant-visualizations.md) agrega datos tipados al SSE sólo para operaciones exitosas del fixture y turnos con guardado confirmado. No cambia la autorización, cálculos, narrativa, consumo, historial ni auditoría. Los renderizadores y persistencia visual son bloques posteriores.
+
+## Fases 6.2–6.3 — renderizadores y gráficos
+
+El [registro de visualizaciones](assistant-visualizations.md#623--registro-de-renderizadores-y-gráficos) consume los resultados verificados recibidos del servidor y selecciona tarjetas, barras o líneas sin pedir configuración al modelo. Las partes se asocian en memoria al mensaje confirmado; el historial persistente de gráficos queda para 6.6. No se habilitan visualizaciones para el agente real ni se modifica el acceso a Supabase.
