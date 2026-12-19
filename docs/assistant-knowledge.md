@@ -191,3 +191,14 @@ La consulta «¿Cuánto se ahorra en la compra imaginaria?» sigue sin fuente (s
 ## Fase 5.1 — documentación consolidada (19/12/2026)
 
 Se incorporan [índice funcional](KNOWLEDGE_INDEX.md), [política](assistant/knowledge-policy.md), [manifiesto](assistant/knowledge-manifest.json) y [casos](assistant/evaluation-cases.md). La documentación del sistema estable corresponde al corte de main 013e1c7. Es material interno: no se ha autorizado ningún fragmento real para proveedor, ni se ha cambiado el corpus sintético, los embeddings o los umbrales. La rama conserva las siete herramientas sintéticas y las alternativas privadas/real separadas. La siguiente evaluación con Gemini deberá usar exclusivamente el escenario ficticio, sin activar facturación. Las pruebas de manifiesto verifican que la documentación no se declare indexable; no son una evaluación generativa ni una barrera de ejecución independiente. Queda pendiente auditoría exhaustiva por tabla/contrato, aprobación de fragmentos y validación del modelo en vivo.
+
+
+## Fase 5.1 — ampliación sintética
+
+El corpus DEV contiene 14 fragmentos ficticios (6 originales y 8 nuevos). Los contratos internos de `docs/contracts/` no se indexan ni se envían a Gemini. La migración agrega solamente ejemplos inventados, sin modificar umbrales ni datos de negocio.
+
+- `npm run assistant:knowledge:evaluate -- --expanded --lexical-only`: 24 casos, sin API ni claves.
+- `npm run assistant:knowledge:index -- --limit=2`: indexa sólo hasta dos documentos pendientes por ejecución. Repetir hasta 14/14; no recalcula vectores existentes.
+- `npm run assistant:knowledge:evaluate -- --expanded`: evaluación híbrida (embeddings de consulta; consume cuota). Puede acotarse con `--case=1`.
+- No modificar umbrales hasta validar recuperación híbrida, abstención y respuestas con Gemini.
+- Los ejercicios documentales nombrados no pertenecen al dataset ficticio de herramientas y no se deben combinar.

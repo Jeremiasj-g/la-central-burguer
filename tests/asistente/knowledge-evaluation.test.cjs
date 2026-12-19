@@ -91,3 +91,13 @@ test('RAG: latencia local de recuperación y tamaño del contexto, sin llamar al
   t.diagnostic(JSON.stringify({samples:elapsed.length,p50Ms:elapsed[Math.floor(elapsed.length*.50)],p95Ms:elapsed[Math.floor(elapsed.length*.95)],maxSourcesBytes:maxBytes}));
   assert.ok(maxBytes<=8192);
 });
+
+test('RAG: 24 casos ampliados de conocimiento sintético y abstención',t=>{
+  const {expanded}=require('./fixtures/knowledge-expanded.cjs');
+  const result=evaluate(expanded);
+  t.diagnostic(JSON.stringify(result));
+  assert.equal(result.exact,expanded.length);
+  assert.equal(result.abstain,result.negative);
+  assert.equal(result.precision,1);
+  assert.equal(result.recall,1);
+});

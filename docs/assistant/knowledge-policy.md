@@ -7,7 +7,7 @@ Estado: preparación documental, no integración real. El [manifiesto](knowledge
 - Documentación de ingeniería (AGENTS, arquitectura y contratos): destinada a mantenimiento y agentes de desarrollo autorizados, no al asistente comercial.
 - Documentación funcional interna: reglas, definiciones y flujos verificados contra código. Antes de utilizarla en RAG, revisión del propietario, clasificación por fragmento, eliminación de información restringida y autorización del proveedor/entorno.
 - Datos comerciales, PII, credenciales, auditoría, salarios, geolocalización, costos y movimientos: no importar al corpus. Consultas futuras mediante herramientas autorizadas, con mínimos datos y permisos de sesión.
-- Corpus sintético: ejemplos inventados para desarrollar sin costos adicionales de API, explícitamente etiquetados y sin copiar datos ni reglas comerciales privadas. El corpus de prueba actual conserva seis fragmentos; este lote no cambia el índice.
+- Corpus sintético: ejemplos inventados para desarrollar sin costos adicionales de API, explícitamente etiquetados y sin copiar datos ni reglas comerciales privadas. El corpus de prueba se versiona por separado en la rama del asistente; sus fragmentos ficticios no autorizan la incorporación de documentación interna.
 
 ## Proceso para incorporar contenido (pendiente de aprobación)
 
@@ -19,3 +19,4 @@ Estado: preparación documental, no integración real. El [manifiesto](knowledge
 6. Antes de activar: verificar permisos, auditoría, aislamiento, fallos y cuota; aprobar explicitamente el cambio de configuración.
 
 La publicación de documentación en Git no concede acceso runtime a esos archivos ni autoriza su uso por Gemini. No cargar documentos completos al modelo ni cambiar el corpus sin revisión.
+

@@ -4,6 +4,7 @@ const {loadEnvConfig}=require('@next/env');
 const {createClient}=require('@supabase/supabase-js');
 const {loadSource}=require('../tests/personal/helpers/load-source.cjs');
 const {exploratory,cases}=require('../tests/asistente/fixtures/knowledge-evaluation.cjs');
+const {expanded}=require('../tests/asistente/fixtures/knowledge-expanded.cjs');
 const base='src/features/asistente/knowledge/';
 const corpus=loadSource(base+'synthetic-corpus.server.ts',{'server-only':{}});
 const config=loadSource(base+'knowledge-embedding-config.ts');
@@ -34,6 +35,22 @@ const alternatives=[
   {name:'top1_sem50_gap05',fts:0.4,supported:0.60,semantic:0.50,semanticTopOnly:true,minLead:0.05},
 ];
 async function main(){
+  const args=process.argv.slice(2);
+  const single=args.find(arg=>arg.startsWith('--case='));
+  if(args.some(arg=>!['--regression','--expanded','--lexical-only'].includes(arg)&&!arg.startsWith('--case='))||
+    new Set(args).size!==args.length||args.filter(a=>a.startsWith('--case=')).length>1||
+    (args.includes('--expanded')&&args.includes('--regression')))throw Error('Usá --expanded o --regression, opcional --case=N y --lexical-only.');
+  const selected=args.includes('--expanded')?expanded:args.includes('--regression')?cases:exploratory;
+  const index=single?Number(single.slice(7)):null;
+  if(single&&(!Number.isInteger(index)||index<1||index>selected.length))throw Error('Caso fuera de rango (1..'+selected.length+').');
+  const dataset=single?[selected[index-1]]:selected;
+  if(args.includes('--lexical-only')){
+    const rows=dataset.map(({question,expected})=>({question,expected,ids:lexical.retrieveSyntheticKnowledge(question).map(m=>m.fragment.id)}));
+    console.table([metrics(rows)]);
+    console.table(rows.filter(r=>r.ids.length!==r.expected.length||!r.ids.every(id=>r.expected.includes(id))));
+    console.log('Evaluación lexical local; sin Supabase, embeddings ni generación de chat.');
+    return;
+  }
   loadEnvConfig(process.cwd(),true);
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/,'');
   const key=process.env.SUPABASE_SECRET_KEY?.trim()||process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -45,12 +62,6 @@ async function main(){
   const hybrid=loadSource(base+'knowledge-hybrid.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus,'./knowledge-retrieval.server':lexical,
     './knowledge-context.server':context,'./knowledge-embedding-config':config,ai:await import('ai'),'@ai-sdk/google':await import('@ai-sdk/google')});
   const profiles=[{name:'actual',...hybrid.DEFAULT_THRESHOLDS},...alternatives];
-  const args=process.argv.slice(2);
-  const single=args.find(arg=>arg.startsWith('--case='));
-  if(args.some(arg=>arg!=='--regression'&&!arg.startsWith('--case='))||args.length>1)throw Error('Usá sin argumentos, --regression o --case=1..18.');
-  const index=single?Number(single.slice(7)):null;
-  if(single&&(!Number.isInteger(index)||index<1||index>exploratory.length))throw Error('Caso fuera de rango (1..18).');
-  const dataset=single?[exploratory[index-1]]:args.includes('--regression')?cases:exploratory;
   const baseline=[],results=new Map(profiles.map(p=>[p.name,[]]));
   console.log('Evaluación: '+dataset.length+' consultas sintéticas, máximo '+dataset.length+' solicitudes de embeddings; sin generación de chat.');
   for(let i=0;i<dataset.length;i++){

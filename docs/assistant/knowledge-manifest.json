@@ -180,6 +180,42 @@
       "providerApproved": false,
       "status": "static-review",
       "index": false
+    },
+    {
+      "id": "contract.counter-sales",
+      "path": "docs/contracts/counter-sales.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false,
+      "sourceCommit": "2d6abae7bc91628e3c06d9d3e2410d43f14c5c66"
+    },
+    {
+      "id": "contract.recipes",
+      "path": "docs/contracts/recipes.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false,
+      "sourceCommit": "2d6abae7bc91628e3c06d9d3e2410d43f14c5c66"
+    },
+    {
+      "id": "contract.payments",
+      "path": "docs/contracts/payments.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false,
+      "sourceCommit": "2d6abae7bc91628e3c06d9d3e2410d43f14c5c66"
+    },
+    {
+      "id": "contract.reporting",
+      "path": "docs/contracts/reporting.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false,
+      "sourceCommit": "2d6abae7bc91628e3c06d9d3e2410d43f14c5c66"
     }
   ]
 }

@@ -10,12 +10,12 @@ const retrieval=loadSource(base+'knowledge-retrieval.server.ts',{'server-only':{
 const context=loadSource(base+'knowledge-context.server.ts',{'server-only':{},'./knowledge-retrieval.server':retrieval});
 const row=(module,score=0.9,version=1)=>({id:'demo-'+module+'-01',score,version});
 const embedding=Array.from({length:768},(_,i)=>i===0?1:0);
-function setup(t,{fts=[],vector=[],count=6,fail,embedValue=embedding}={}){
+function setup(t,{fts=[],vector=[],count=corpus.syntheticCorpus.length,fail,embedValue=embedding}={}){
   t.mock.method(console,'info',()=>{});
   const calls=[];
   const db={rpc:(name,args)=>({abortSignal:async signal=>{
     calls.push(name);assert.ok(signal instanceof AbortSignal);
-    if(name.endsWith('_text')) return fail==='fts'?{error:{code:'broken'}}:{data:{matches:fts,indexed_count:count,document_count:6}};
+    if(name.endsWith('_text')) return fail==='fts'?{error:{code:'broken'}}:{data:{matches:fts,indexed_count:count,document_count:corpus.syntheticCorpus.length}};
     assert.equal(JSON.parse(args.p_embedding).length,768);
     assert.equal(name,'assistant_knowledge_vector_candidates');
     assert.equal(Object.hasOwn(args,'p_min_similarity'),false);

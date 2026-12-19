@@ -11,7 +11,7 @@ const { retrieveSyntheticKnowledge } = loadSource('src/features/asistente/knowle
 });
 
 test('corpus sintético versionado: identificadores únicos, procedencia y fragmentos acotados', () => {
-  assert.equal(syntheticCorpus.length, 6);
+  assert.equal(syntheticCorpus.length, 14);
   assert.equal(new Set(syntheticCorpus.map(x => x.id)).size, syntheticCorpus.length);
   for (const x of syntheticCorpus) {
     assert.equal(x.classification, 'synthetic');
