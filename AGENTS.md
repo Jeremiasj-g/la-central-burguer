@@ -39,6 +39,9 @@ No cargar todas las Skills por defecto. Un ajuste visual simple puede resolverse
 
 Consultar las referencias externas de cada Skill únicamente cuando las instrucciones locales no sean suficientes, haya incertidumbre técnica o sea necesario verificar recomendaciones vigentes. Leer sólo las secciones relevantes; no descargar ni recorrer repositorios completos ni repetir investigaciones innecesarias. Contrastar con documentación oficial de la versión instalada y respetar las reglas del proyecto. Si la integración no descubre Skills automáticamente, abrir explícitamente los archivos enlazados en GitHub de la rama activa. Estas guías no autorizan cambios fuera del alcance, ni sustituyen pruebas o controles de publicación.
 
+## Mantenimiento de documentación funcional
+- Ante un cambio de comportamiento, regla de negocio, cálculo, contrato o esquema, actualizar la ficha correspondiente en [docs/KNOWLEDGE_INDEX.md](docs/KNOWLEDGE_INDEX.md) y sus referencias en el mismo cambio. Contrastar código, migraciones y pruebas; marcar explícitamente lo pendiente o condicionado por configuración. No duplicar documentación ni confundir tipos con restricciones SQL, ni incluir secretos o filas reales. La documentación interna no autoriza su envío a un proveedor de IA.
+
 ## Antes de programar
 
 1. Leer `AGENTS.md`, inspeccionar el **código real y el esquema vigente** e identificar dependencias y consumidores; los documentos pueden estar desactualizados. No tomar ninguna descripción antigua como fuente de verdad.

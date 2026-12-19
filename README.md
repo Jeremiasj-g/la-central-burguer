@@ -56,6 +56,8 @@ Los datos administrativos antiguos que hayan quedado en `localStorage` se elimin
 
 ## Documentación
 
+- [Índice funcional y técnico actualizado](docs/KNOWLEDGE_INDEX.md): módulos, reglas, contratos, modelos y glosario. Los análisis anteriores son referencias históricas.
+
 - [Análisis integral del proyecto](docs/COMPLETE_PROJECT_ANALYSIS.md)
 - [Modelo de datos](docs/DATABASE_MODEL.md)
 - [Diagrama entidad–relación](docs/DATABASE_ERD.md)

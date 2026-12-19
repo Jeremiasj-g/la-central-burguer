@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "reviewedAt": "2026-12-19",
+  "sourceCommit": "013e1c79ff7b3e67d3b03eced9fe0d3f7830e398",
+  "defaultPolicy": "deny",
+  "allowAutomaticIndexing": false,
+  "documents": [
+    {
+      "id": "business.catalogo",
+      "path": "docs/business/catalogo.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.ingredientes-recetas",
+      "path": "docs/business/ingredientes-recetas.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.promociones",
+      "path": "docs/business/promociones.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.pedidos-checkout",
+      "path": "docs/business/pedidos-checkout.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.ventas",
+      "path": "docs/business/ventas.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.cobros",
+      "path": "docs/business/cobros.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.delivery",
+      "path": "docs/business/delivery.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.clientes",
+      "path": "docs/business/clientes.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.personal",
+      "path": "docs/business/personal.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.acceso-configuracion",
+      "path": "docs/business/acceso-configuracion.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.reportes",
+      "path": "docs/business/reportes.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "business.glossary",
+      "path": "docs/business/glossary.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "architecture.system",
+      "path": "docs/architecture/system.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.rpc-catalog",
+      "path": "docs/database/rpc-catalog.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.relationships",
+      "path": "docs/database/relationships.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.identidad",
+      "path": "docs/database/model/identidad.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.catalogo",
+      "path": "docs/database/model/catalogo.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.operacion",
+      "path": "docs/database/model/operacion.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.clientes",
+      "path": "docs/database/model/clientes.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.configuracion",
+      "path": "docs/database/model/configuracion.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.reparto",
+      "path": "docs/database/model/reparto.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    },
+    {
+      "id": "database.model.personal",
+      "path": "docs/database/model/personal.md",
+      "classification": "internal",
+      "providerApproved": false,
+      "status": "static-review",
+      "index": false
+    }
+  ]
+}

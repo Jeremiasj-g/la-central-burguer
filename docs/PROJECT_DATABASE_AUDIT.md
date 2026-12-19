@@ -1,5 +1,7 @@
 # Auditoría funcional y trazabilidad a Supabase
 
+> **Referencia histórica:** este documento contiene descripciones de etapas anteriores (por ejemplo, costos, roles, delivery o reportes). Para el inventario actualizado al 19/12/2026 consultar [Documentación funcional y técnica](KNOWLEDGE_INDEX.md). No usar como evidencia vigente sin contrastar código y migraciones.
+
 ## Sitio público
 
 ### Home
