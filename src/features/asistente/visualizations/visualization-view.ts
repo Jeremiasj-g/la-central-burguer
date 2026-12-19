@@ -1,4 +1,5 @@
 import type { VisualizationPart } from './visualization.schema';
+import { summaryMetrics, type Metric } from './visualization-table';
 
 export type VisualUnit='money'|'count';
 export type ChartPoint={label:string;value:number|null;time?:number};
@@ -6,7 +7,7 @@ export type ChartView={
   kind:'bar'|'line';title:string;metric:string;unit:VisualUnit;
   rows:ChartPoint[];points:ChartPoint[];totalRows:number;periodUnit?:'day'|'month';
 };
-type SummaryView={kind:'summary';title:string;metrics:{label:string;value:number;unit:VisualUnit}[]};
+type SummaryView={kind:'summary';title:string;metrics:Metric[]};
 export type VisualizationView=ChartView|SummaryView;
 const MAX_BARS=12;
 
@@ -28,13 +29,7 @@ function chart(title:string,metric:string,unit:VisualUnit,rows:ChartPoint[],tota
 export function viewForPart(part:VisualizationPart):VisualizationView {
   switch(part.type){
     case 'sales-summary':
-      return {kind:'summary',title:'Resumen de ventas',metrics:[
-        {label:'Facturación bruta con envío',value:part.data.grossAmountArs,unit:'money'},
-        {label:'Pedidos no cancelados',value:part.data.validOrders,unit:'count'},
-        {label:'Pedidos cancelados',value:part.data.cancelledOrders,unit:'count'},
-        {label:'Clientes vinculados',value:part.data.linkedCustomers,unit:'count'},
-        {label:'Pedidos sin cliente vinculado',value:part.data.unlinkedOrders,unit:'count'},
-      ]};
+      return {kind:'summary',title:'Resumen de ventas',metrics:summaryMetrics(part.data)};
     case 'customer-ranking': {
       const byAmount=part.data.metric==='amount';
       return chart('Ranking de clientes',byAmount?'Facturación bruta con envío':'Pedidos no cancelados',byAmount?'money':'count',part.data.rows.map(row=>({label:row.customer,value:byAmount?row.amountArs:row.orderCount})),part.data.matchingCustomers);

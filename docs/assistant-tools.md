@@ -351,3 +351,7 @@ El [contrato de visualizaciones v1](assistant-visualizations.md) agrega datos ti
 ## Fases 6.2–6.3 — renderizadores y gráficos
 
 El [registro de visualizaciones](assistant-visualizations.md#623--registro-de-renderizadores-y-gráficos) consume los resultados verificados recibidos del servidor y selecciona tarjetas, barras o líneas sin pedir configuración al modelo. Las partes se asocian en memoria al mensaje confirmado; el historial persistente de gráficos queda para 6.6. No se habilitan visualizaciones para el agente real ni se modifica el acceso a Supabase.
+
+## Fases 6.4–6.5 — tablas, KPI y CSV
+
+Las tablas del [contrato de visualizaciones](assistant-visualizations.md) presentan todos los campos recibidos, con filtros, orden y paginación locales; los KPI derivados se calculan exclusivamente del resumen completo, y el CSV exporta las filas filtradas con período, fuente ficticia y alcance. No se modifica la recuperación, herramientas ni modo real; la descarga no requiere Gemini ni Supabase.

@@ -1,6 +1,6 @@
-# Central Assistant — Fases 6.1–6.3: respuestas estructuradas y gráficos
+# Central Assistant — Fases 6.1–6.5: respuestas estructuradas y gráficos
 
-Estado: transporte y renderizadores implementados para el agente gratuito; sin persistencia de visualizaciones todavía. No habilita datos comerciales reales.
+Estado: transporte, renderizadores, tablas, KPI y exportación implementados para el agente gratuito; sin persistencia de visualizaciones todavía. No habilita datos comerciales reales.
 
 ## Decisión
 
@@ -48,3 +48,17 @@ Cada bloque lleva origen ficticio, período ISO inclusivo, moneda ARS e índice 
 | Dame el resumen de ventas de diciembre de 2026 | Tarjetas: 79.500 ARS, 3 pedidos válidos, 1 cancelado |
 
 Verificar los valores desplegables, repreguntas, editar el turno y probar en viewport móvil. Si Gemini no invoca una herramienta que produzca partes, se conserva sólo el texto. Consultas generales, privadas y de catálogo no generan visualizaciones en este bloque.
+
+## 6.4–6.5 — tablas, KPI y exportación de resultados
+
+- El detalle debajo de cada gráfico pasa a ser una tabla semántica con todas las columnas verificadas: cliente, venta y pedidos; agrupación, pedidos, importe y cancelados; producto/categoría, unidades, facturación, margen y filas sin costo. Conserva nulos y negativos. No deriva totales globales de un top o una página parcial.
+- Búsqueda local por la primera columna (sin distinguir tildes ni mayúsculas), orden ascendente/descendente por encabezados, nulos al final, empates estables y paginación compartida de 5 filas. El gráfico mantiene la consulta original; los filtros sólo afectan la tabla y la descarga. Se informa si las filas recibidas son un subconjunto. El detalle sigue disponible ante un fallo del gráfico.
+- Resumen de ventas: siete KPI, incluidos ticket promedio (importe bruto con envío / pedidos no cancelados) y tasa de cancelación (cancelados / [válidos + cancelados] × 100); ambos con dos decimales de precisión y nulos si el denominador es cero. No son cobros ni utilidad neta.
+- Exportación CSV por bloque, con UTF-8 BOM, punto y coma, coma decimal y números sin formato de moneda ni miles. Incluye todos los resultados filtrados en el orden seleccionado, no sólo la página visible; conserva origen ficticio, fechas, criterios originales, búsqueda, orden y cantidades totales/recibidas/exportadas. El resumen exporta las siete métricas con unidad. Margen/tasas desconocidos quedan vacíos y los negativos mantienen su signo. Cadenas se delimitan/escapan y prefijan con apóstrofo ante posibles fórmulas (defensa adicional, no garantía universal entre hojas de cálculo; [OWASP CSV Injection](https://owasp.org/www-community/attacks/CSV_Injection)). Sin registros, descarga deshabilitada. No se descarga código, texto libre de Gemini ni datos externos.
+- CSV (compatible con importación a Excel según separador regional), no XLSX nativo, PDF ni exportación de imagen en este lote. Sin dependencia, API, permisos, migración ni llamadas adicionales al proveedor. Persistencia de visualizaciones y reconstrucción después de recargar continúan pendientes en 6.6.
+
+### QA 6.4–6.5
+
+- En el agente ficticio, pedir ventas por producto de diciembre 2026; verificar columnas, buscar "clasica", ordenar por unidades o importe en ambas direcciones, borrar búsqueda y descargar. La facturación de líneas completa suma 77.500 ARS sin envío.
+- Ranking diciembre: Cliente ficticio 03, 01, 02; comprobar orden y CSV. Pedir resumen del mes: facturación 79.500 ARS, 3 no cancelados, ticket 26.500 ARS, 1 cancelado, tasa 25%. Consultar período sin pedidos: ticket/tasa no informados, no cero.
+- Revisar CSV con separador ';', decimal ',' y UTF-8. Verificar que filas exportadas coinciden con todas las coincidencias, que resultados parciales no aparecen como completos y que no se modifica el gráfico al buscar/ordenar. QA de paginación con más de cinco filas, costos desconocidos y márgenes negativos mediante fixtures automatizados.

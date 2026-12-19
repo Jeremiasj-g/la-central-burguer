@@ -4,7 +4,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
 const base='src/features/asistente/visualizations/';
-const {viewForPart,chartDomain}=loadSource(base+'visualization-view.ts');
+const table=loadSource(base+'visualization-table.ts');
+const {viewForPart,chartDomain}=loadSource(base+'visualization-view.ts',{'./visualization-table':table});
 const {reconcileVisualizations,visualizationsForTurn}=loadSource(base+'visualization-session.ts');
 const period={from:'2026-10-01',to:'2026-12-18'};
 const data={...period,currency:'ARS',source:'synthetic-business-v2 · escenario ficticio'};
@@ -18,7 +19,7 @@ function groups(rows,totalGroups=rows.length,query={}){
 test('resumen conserva cifras verificadas y no confunde cancelados con válidos',()=>{
  const view=viewForPart(summary);
  assert.equal(view.kind,'summary');
- assert.deepEqual(view.metrics.map(m=>m.value),[79500,3,1,3,0]);
+ assert.deepEqual(view.metrics.map(m=>m.value),[79500,3,26500,1,25,3,0]);
 });
 test('serie temporal ordena el tiempo real sin rellenar períodos ausentes',()=>{
  const view=viewForPart(groups([['2026-12',79500],['2026-10',12000]]));

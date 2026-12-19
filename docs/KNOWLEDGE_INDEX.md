@@ -64,4 +64,4 @@ Se inspeccionaron las funciones y validaciones citadas para cuatro dominios de m
 
 ## Contratos del asistente en desarrollo
 
-- [Respuestas estructuradas, fase 6.1](assistant-visualizations.md): transporte y modelos de datos para visualizaciones de ensayo; uso interno, no autorizado para indexación o proveedor.
+- [Respuestas estructuradas, fases 6.1–6.5](assistant-visualizations.md): transporte, modelos, gráficos, tablas, KPI y CSV de ensayo; uso interno, no autorizado para indexación o proveedor.
