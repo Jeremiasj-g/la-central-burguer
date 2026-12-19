@@ -52,3 +52,12 @@ Documentar cada cambio de comportamiento, contrato o datos junto a su implementa
 - [Política de conocimiento](assistant/knowledge-policy.md)
 - [Manifiesto denegado por defecto](assistant/knowledge-manifest.json)
 - [Banco de evaluación](assistant/evaluation-cases.md)
+
+## Contratos ampliados (segunda revisión)
+
+- [Contrato de ventas de mostrador](contracts/counter-sales.md)
+- [Contrato de composición de recetas](contracts/recipes.md)
+- [Contrato de cobros y correcciones](contracts/payments.md)
+- [Contratos de consulta y margen histórico](contracts/reporting.md)
+
+Se inspeccionaron las funciones y validaciones citadas para cuatro dominios de mayor impacto. Continúa pendiente la matriz completa de restricciones/RLS y ejecución de pruebas por dominio. No se autoriza exportación de estos contratos al proveedor.
