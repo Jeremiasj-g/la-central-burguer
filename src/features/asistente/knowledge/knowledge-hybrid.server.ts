@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { syntheticCorpus } from './synthetic-corpus.server';
 import { retrieveSyntheticKnowledge } from './knowledge-retrieval.server';
 import { prepareKnowledge } from './knowledge-context.server';
-import { EMBEDDING_DIMENSION, EMBEDDING_MODEL, SEMANTIC_MIN_SIMILARITY, validEmbedding } from './knowledge-embedding-config';
+import { EMBEDDING_DIMENSION, EMBEDDING_MODEL, SEMANTIC_MIN_SIMILARITY, validEmbedding, normalizeEmbeddingTokens } from './knowledge-embedding-config';
 import type { SyntheticKnowledgeFragment } from './knowledge.types';
 
 export type Candidate = { id: string; version: number; score: number };
@@ -92,7 +92,7 @@ export async function prepareHybridKnowledge(question: string, db: SupabaseClien
         value:question, providerOptions:{google:{outputDimensionality:EMBEDDING_DIMENSION,taskType:'RETRIEVAL_QUERY'}},
         maxRetries:0,abortSignal:signal,
       });
-      embeddingTokens = Number.isFinite(result.usage?.tokens)?result.usage.tokens:null;
+      embeddingTokens = normalizeEmbeddingTokens(result.usage?.tokens);
       if (!validEmbedding(result.embedding)) { stage = 'embedding_invalid'; throw new Error('embedding_invalid'); }
       stage = 'vector';
       const {data:vector,error:vectorError} = await db.rpc('assistant_knowledge_vector_candidates',{

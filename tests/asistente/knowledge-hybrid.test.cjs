@@ -10,7 +10,7 @@ const retrieval=loadSource(base+'knowledge-retrieval.server.ts',{'server-only':{
 const context=loadSource(base+'knowledge-context.server.ts',{'server-only':{},'./knowledge-retrieval.server':retrieval});
 const row=(module,score=0.9,version=1)=>({id:'demo-'+module+'-01',score,version});
 const embedding=Array.from({length:768},(_,i)=>i===0?1:0);
-function setup(t,{fts=[],vector=[],count=corpus.syntheticCorpus.length,fail,embedValue=embedding}={}){
+function setup(t,{fts=[],vector=[],count=corpus.syntheticCorpus.length,fail,embedValue=embedding,embedTokens=4}={}){
   t.mock.method(console,'info',()=>{});
   const calls=[];
   const db={rpc:(name,args)=>({abortSignal:async signal=>{
@@ -24,7 +24,7 @@ function setup(t,{fts=[],vector=[],count=corpus.syntheticCorpus.length,fail,embe
   const hybrid=loadSource(base+'knowledge-hybrid.server.ts',{'server-only':{},'./synthetic-corpus.server':corpus,'./knowledge-retrieval.server':retrieval,
     './knowledge-context.server':context,'./knowledge-embedding-config':config,
     '@ai-sdk/google':{createGoogleGenerativeAI:()=>({embeddingModel:id=>id})},
-    ai:{embed:async options=>{calls.push('embed');assert.equal(options.model,config.EMBEDDING_MODEL);assert.equal(options.providerOptions.google.taskType,'RETRIEVAL_QUERY');assert.equal(options.providerOptions.google.outputDimensionality,768);assert.equal(options.maxRetries,0);if(fail==='embed')throw Error('provider');return {embedding:embedValue,usage:{tokens:4}};}}
+    ai:{embed:async options=>{calls.push('embed');assert.equal(options.model,config.EMBEDDING_MODEL);assert.equal(options.providerOptions.google.taskType,'RETRIEVAL_QUERY');assert.equal(options.providerOptions.google.outputDimensionality,768);assert.equal(options.maxRetries,0);if(fail==='embed')throw Error('provider');return {embedding:embedValue,usage:{tokens:embedTokens}};}}
   });
   const run=q=>hybrid.prepareHybridKnowledge(q,db,'test-secret',new AbortController().signal);
   return {run,calls,hybrid};
@@ -107,4 +107,17 @@ test('consulta de compra imaginaria: el perfil calibrado sigue absteniéndose co
   const {hybrid}=setup(t);
   const raw={lexical:[],fts:[row('pedidos',0.303964)],vector:[row('promociones',0.683039),row('reportes',0.671611),row('cobros',0.655166)]};
   assert.deepEqual(hybrid.selectKnowledge(raw).fragments,[]);
+});
+
+test('consumo de embeddings: conserva enteros válidos y no inventa un cero si falta el dato',()=>{
+  for(const v of [0,4,100])assert.equal(config.normalizeEmbeddingTokens(v),v);
+  for(const v of [NaN,undefined,null,Infinity,-1,1.5,'4',Number.MAX_SAFE_INTEGER+1])assert.equal(config.normalizeEmbeddingTokens(v),null);
+});
+test('la recuperación híbrida sigue funcionando si Gemini no informa tokens',async t=>{
+  const {run,calls}=setup(t,{embedTokens:NaN,vector:[row('recetas',0.81)]});
+  const result=await run('cocinar ese ejemplo');
+  assert.deepEqual(result.sources.map(s=>s.id),['demo-recetas-01']);
+  assert.ok(calls.includes('assistant_knowledge_vector_candidates'));
+  const telemetry=console.info.mock.calls.map(call=>call.arguments).find(args=>args[0]==='[assistant.retrieval]');
+  assert.equal(JSON.parse(telemetry[1]).embeddingTokens,null);
 });

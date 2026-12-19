@@ -4,7 +4,7 @@ const {loadEnvConfig}=require('@next/env');
 const {createClient}=require('@supabase/supabase-js');
 const {loadSource}=require('../tests/personal/helpers/load-source.cjs');
 const {syntheticCorpus}=loadSource('src/features/asistente/knowledge/synthetic-corpus.server.ts',{'server-only':{}});
-const {EMBEDDING_MODEL,EMBEDDING_DIMENSION,KNOWLEDGE_DEV_URL,validEmbedding}=loadSource('src/features/asistente/knowledge/knowledge-embedding-config.ts');
+const {EMBEDDING_MODEL,EMBEDDING_DIMENSION,KNOWLEDGE_DEV_URL,validEmbedding,normalizeEmbeddingTokens}=loadSource('src/features/asistente/knowledge/knowledge-embedding-config.ts');
 
 async function main(){
   const args=process.argv.slice(2);
@@ -41,7 +41,7 @@ async function main(){
   const {data:status,error:statusError}=await db.rpc('assistant_knowledge_search_text',{p_query:''}).abortSignal(AbortSignal.timeout(10000));
   if(statusError||status?.document_count!==syntheticCorpus.length||!Number.isInteger(status.indexed_count)||status.indexed_count<syntheticCorpus.filter(f=>existing.some(r=>r.document_id===f.id&&r.version===f.version)).length+pending.length)throw new Error('No se confirmó el guardado del índice.');
   const complete=status.indexed_count===syntheticCorpus.length;
-  console.log((complete?'Índice completo: ':'Índice parcial: ')+status.indexed_count+'/'+syntheticCorpus.length+'; tokens de embeddings: '+result.usage.tokens);
+  console.log((complete?'Índice completo: ':'Índice parcial: ')+status.indexed_count+'/'+syntheticCorpus.length+'; tokens de embeddings: '+ (normalizeEmbeddingTokens(result.usage?.tokens) ?? 'no informado por el proveedor'));
   if(!complete)console.log('Podés repetir el comando con --limit para completar los faltantes. Hasta entonces el chat usa recuperación lexical/FTS.');
 }
 main().catch(error=>{console.error(error instanceof Error?error.message:'No se pudo indexar.');process.exitCode=1;});

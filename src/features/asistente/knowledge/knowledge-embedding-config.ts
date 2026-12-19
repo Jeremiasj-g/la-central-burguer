@@ -9,3 +9,8 @@ export function validEmbedding(value: unknown): value is number[] {
     value.every(n => typeof n === 'number' && Number.isFinite(n)) &&
     value.some(n => n !== 0);
 }
+
+/** El proveedor puede omitir el consumo; AI SDK lo representa como NaN. */
+export function normalizeEmbeddingTokens(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}

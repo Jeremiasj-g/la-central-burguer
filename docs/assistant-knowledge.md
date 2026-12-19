@@ -202,3 +202,10 @@ El corpus DEV contiene 14 fragmentos ficticios (6 originales y 8 nuevos). Los co
 - `npm run assistant:knowledge:evaluate -- --expanded`: evaluación híbrida (embeddings de consulta; consume cuota). Puede acotarse con `--case=1`.
 - No modificar umbrales hasta validar recuperación híbrida, abstención y respuestas con Gemini.
 - Los ejercicios documentales nombrados no pertenecen al dataset ficticio de herramientas y no se deben combinar.
+
+### Validación local de fase 5.1 (19/12/2026)
+
+- Usuario confirmó índice 14/14 y evaluación híbrida ampliada 24/24, precisión y recall 1, cinco abstenciones correctas. No se modifican los umbrales activos 0,40 / 0,60 / 0,70.
+- Usuario confirmó resultados esperados en pruebas manuales con Gemini, recuperación documental, herramientas del fixture, contexto, seguridad y persistencia. Alcance exclusivamente ficticio; no certifica datos reales ni producción.
+- Cuando el proveedor no devuelve consumo de embeddings, el SDK puede emitir NaN. Se registra como desconocido (null en telemetría, «no informado por el proveedor» en CLI), nunca como cero. No requiere volver a indexar.
+- Pendiente de aceptación: repetir typecheck, test:asistente y build completo después de este ajuste.
