@@ -2,6 +2,8 @@ import 'server-only';
 import { aggregateOrders, aggregateProductSales } from './business-analytics';
 import { fixtureIngredients, fixtureProducts, fixtureRecipes, fixtureSummary, fixtureRanking, fixtureOrders, fixtureProductSales, SYNTHETIC_AGENT_SOURCE } from './synthetic-catalog.server';
 import { EVIDENCE_MARKER } from './business-origin';
+import { buildVisualization, type VisualRequest } from '../visualizations/visualization.server';
+import type { VisualizationPart } from '../visualizations/visualization.schema';
 import { tool } from 'ai';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -49,12 +51,12 @@ type DataSource={kind:'real';client:SupabaseClient}|{kind:'synthetic';authorize:
 export function createBusinessTools(client:SupabaseClient,signal:AbortSignal,evidence:BusinessEvidence){
   return createToolset({kind:'real',client},signal,evidence);
 }
-export function createSyntheticBusinessTools(authorize:Authorization,signal:AbortSignal,evidence:BusinessEvidence){
-  return createToolset({kind:'synthetic',authorize},signal,evidence);
+export function createSyntheticBusinessTools(authorize:Authorization,signal:AbortSignal,evidence:BusinessEvidence,visualizations?:VisualizationPart[]){
+  return createToolset({kind:'synthetic',authorize},signal,evidence,visualizations);
 }
-function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvidence) {
+function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvidence,visualizations?:VisualizationPart[]) {
   let calls=0;
-  async function run<T>(name:string,detail:string,read:(s:AbortSignal)=>Promise<{value:T;local?:string}>):Promise<T>{
+  async function run<T>(name:string,detail:string,read:(s:AbortSignal)=>Promise<{value:T;local?:string}>,visual?:VisualRequest):Promise<T>{
     if(signal.aborted||calls>=BUSINESS_CALLS)throw Error('Límite de herramientas alcanzado');
     calls++;
     const started=performance.now(),slot=evidence.length;
@@ -71,7 +73,12 @@ function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvi
       if(!allowed||s.aborted)throw Error('Acceso denegado');
       const result=await read(s);
       if(s.aborted||JSON.stringify(result.value).length>24000)throw Error('Resultado fuera de límite');
-      local=result.local;outcome='completed';return result.value;
+      local=result.local;outcome='completed';
+      if(source.kind==='synthetic'&&visualizations&&visual){
+        const part=buildVisualization(visual,result.value,slot+1);
+        if(part)visualizations.push(part);
+      }
+      return result.value;
     }catch{outcome=s.aborted?'interrupted':'error';throw Error('No se pudo verificar la consulta. Reducí el alcance o reintentá.');}
     finally{
       const durationMs=Math.round(performance.now()-started);
@@ -141,7 +148,7 @@ function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvi
         const result=privateMetricsResultSchema.parse(data);
         if(error||result.kind!=='summary'||result.from!==v.from||result.to!==v.to)throw Error('Metrics unavailable');
         return {value:result};
-      }),
+      },{type:'sales-summary',input}),
     }),
     getTopCustomers:tool({
       description:'Ranking de clientes vinculados por facturación bruta o cantidad de pedidos no cancelados, fechas ISO hasta hoy. En fuente real, el modelo recibe alias por posición; los nombres se presentan sólo localmente. En fuente sintética, los nombres ficticios se incluyen. No hay datos de contacto.',
@@ -155,7 +162,7 @@ function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvi
         const local=['**Ranking verificado (datos locales)**','| Cliente | Facturación | Pedidos |','| --- | ---: | ---: |',
           ...result.rows.map(row=>'| '+safeCell(row.customer)+' | '+money(row.amountArs)+' | '+row.orderCount+' |')].join('\n');
         return {value:{...result,rows:result.rows.map((row,index)=>({...row,customer:'Cliente del ranking '+(index+1)}))},local};
-      }),
+      },{type:'customer-ranking',input}),
     }),
     analyzeOrders:tool({
       description:'Análisis flexible de pedidos por día, mes, estado, origen o modalidad de entrega. Filtros de estado y entrega, fechas ISO inclusivas. Por defecto status valid excluye cancelados; si se incluyen cancelados se separa su importe de la facturación válida. Hasta 1000 pedidos; reducir período si excede.',
@@ -171,7 +178,7 @@ function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvi
         if(v.deliveryMethod!=='all')q=q.eq('delivery_method',v.deliveryMethod).neq('source','pedidosya');
         const {data,error,count}=await q.order('id').limit(1000).abortSignal(s);
         return {value:aggregateOrders(bounded(data,error,count,1000),v,scope)};
-      }),
+      },{type:'order-groups',input}),
     }),
     analyzeProductSales:tool({
       description:'Agrupa líneas de ventas históricas no canceladas por producto o categoría del snapshot; devuelve unidades, facturación de líneas sin envío y margen bruto sólo si todos los costos históricos están completos. No usa costos actuales para el pasado. Fechas ISO inclusivas. Máximo 1000 líneas por consulta; reducir período si excede.',
@@ -185,7 +192,7 @@ function createToolset(source:DataSource,signal:AbortSignal,evidence:BusinessEvi
           .gte('orders.created_at',v.from+'T00:00:00-03:00').lt('orders.created_at',end.toISOString().slice(0,10)+'T00:00:00-03:00')
           .neq('orders.status','cancelado').order('id').limit(1000).abortSignal(s);
         return {value:aggregateProductSales(bounded(data,error,count,1000),v,scope)};
-      }),
+      },{type:'product-sales',input}),
     }),
   };
 }

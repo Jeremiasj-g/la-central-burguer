@@ -14,6 +14,8 @@ import { approvedBusinessKey, businessAgentRequested, syntheticAgentRequested } 
 import { createBusinessTools, createSyntheticBusinessTools, renderBusinessEvidence, BUSINESS_STEPS, type BusinessEvidence } from '@/features/asistente/business/business-tools.server';
 import { loadBusinessContext } from '@/features/asistente/business/business-context.server';
 import { env } from '@/lib/config/env';
+import { buildVisualizationEnvelope } from '@/features/asistente/visualizations/visualization.server';
+import type { VisualizationPart } from '@/features/asistente/visualizations/visualization.schema';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -125,11 +127,12 @@ export async function POST(request:Request) {
   const toolsEnabled=!businessRequest&&!syntheticAgent&&process.env.ASSISTANT_SYNTHETIC_TOOLS_ENABLED==='true' && env.supabaseUrl.replace(/\/$/,'')===KNOWLEDGE_DEV_URL;
   const toolAudit: ToolAuditEntry[]=[];
   const businessEvidence:BusinessEvidence=[];
+  const visualizations:VisualizationPart[]=[];
   const authorize=async(toolSignal:AbortSignal)=>{
     const {data,error}=await supabase.rpc('get_current_access_context').abortSignal(toolSignal);
     return !error&&data?.active===true&&Array.isArray(data.roles)&&data.roles.includes('admin');
   };
-  const tools=businessRequest?createBusinessTools(supabase,signal,businessEvidence):syntheticAgent?createSyntheticBusinessTools(authorize,signal,businessEvidence):toolsEnabled?createAssistantTools({signal,audit:toolAudit,authorize}):undefined;
+  const tools=businessRequest?createBusinessTools(supabase,signal,businessEvidence):syntheticAgent?createSyntheticBusinessTools(authorize,signal,businessEvidence,visualizations):toolsEnabled?createAssistantTools({signal,audit:toolAudit,authorize}):undefined;
   const argentinaDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const messages:ModelMessage[]=[];
   if(context.success)for(const turn of context.data)messages.push({role:'user',content:turn.question},{role:'assistant',content:turn.answer});
@@ -173,7 +176,12 @@ export async function POST(request:Request) {
           }catch{/* Reintento acotado e idempotente. */}
         }
         if(!saved){console.error('[assistant] No se confirmó el cierre del turno.');emit({error:{message:'No se pudo confirmar el guardado. Volvé a abrir la conversación.'}});}
-        else if(status==='completed'){if(appendix)emit({candidates:[{content:{parts:[{text:appendix}]}}]});emit({candidates:[{finishReason}]});}
+        else if(status==='completed'){
+          if(appendix)emit({candidates:[{content:{parts:[{text:appendix}]}}]});
+          const visualData=syntheticAgent?buildVisualizationEnvelope(visualizations):null;
+          if(visualData)emit({visualizations:visualData});
+          emit({candidates:[{finishReason}]});
+        }
         else emit({error:{message:errorMessage}});
         if(!disconnected){try{controller.close();}catch{/* El lector ya se cerró. */}}
       })();

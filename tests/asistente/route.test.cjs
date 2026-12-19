@@ -13,6 +13,10 @@ const fixture=loadSource('src/features/asistente/tools/synthetic-business.server
 const registry=loadSource('src/features/asistente/tools/assistant-tools.server.ts',{'server-only':{},'./synthetic-business.server':fixture});
 const privateSchema=loadSource('src/features/asistente/private/private-metrics.schema.ts');
 const privateAnswer=loadSource('src/features/asistente/private/private-answer.server.ts',{'server-only':{}});
+const visualSchema=loadSource('src/features/asistente/visualizations/visualization.schema.ts');
+const visualServer=loadSource('src/features/asistente/visualizations/visualization.server.ts',{'server-only':{},'./visualization.schema':visualSchema});
+const analytics=loadSource('src/features/asistente/business/business-analytics.ts',{'../private/private-metrics.schema':privateSchema});
+const catalog=loadSource('src/features/asistente/business/synthetic-catalog.server.ts',{'server-only':{},'./business-analytics':analytics});
 const businessConfig=loadSource('src/features/asistente/business/business-config.server.ts',{'server-only':{}});
 const envKeys=['ASSISTANT_SYNTHETIC_AGENT_ENABLED','ASSISTANT_BUSINESS_AGENT_ENABLED','ASSISTANT_BUSINESS_DATA_APPROVED','ASSISTANT_BUSINESS_GOOGLE_API_KEY','NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED','ASSISTANT_PRIVATE_METRICS_ENABLED'];
 function setup(t, options={}){
@@ -63,7 +67,8 @@ function setup(t, options={}){
     'next/server':{after:fn=>tasks.push(fn)},
     '@/features/asistente/schemas/assistant.schema':schemas,
     '@/features/asistente/business/business-config.server':businessConfig,
-    '@/features/asistente/business/business-tools.server':{BUSINESS_STEPS:5,createBusinessTools:()=>({listIngredients:{}}),createSyntheticBusinessTools:(authorize)=>({listIngredients:{},authorize}),renderBusinessEvidence:()=>'\n\nEvidencia DEV'},
+    '@/features/asistente/business/business-tools.server':{BUSINESS_STEPS:5,createBusinessTools:()=>({listIngredients:{}}),createSyntheticBusinessTools:(authorize,_signal,_evidence,parts)=>({listIngredients:{},authorize,parts}),renderBusinessEvidence:()=>'\n\nEvidencia DEV'},
+    '@/features/asistente/visualizations/visualization.server':visualServer,
     '@/features/asistente/business/business-context.server':{loadBusinessContext:async()=>[]},
     '@/features/asistente/services/assistant-generation.server':generation,
     '@/features/asistente/private/private-metrics.schema':privateSchema,
@@ -81,7 +86,10 @@ function setup(t, options={}){
         assert.equal(JSON.parse(args.messages.at(-1).content).question,body.question);
         assert.ok(args.tools.listIngredients);
         assert.equal(args.prepareStep({stepNumber:4}).toolChoice,'none');
-        return {fullStream:(async function*(){assert.equal(await args.tools.authorize(new AbortController().signal),true);yield {type:'text-delta',text:'Agente ficticio DEV'};yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
+        return {fullStream:(async function*(){assert.equal(await args.tools.authorize(new AbortController().signal),true);if(options.visual){
+          const period={from:'2026-11-01',to:'2026-11-30'};
+          args.tools.parts.push(visualServer.buildVisualization({type:'sales-summary',input:period},catalog.fixtureSummary(period),1));
+        }yield {type:'text-delta',text:'Agente ficticio DEV'};if(options.providerFailure){yield {type:'error',error:new Error('QA')};return;}yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
       }
       if(options.agent){
         assert.equal(args.messages.at(-1).content,body.question);
@@ -285,4 +293,21 @@ test('ruta gratuita dinámica: no puede reabrir una conversación privada',async
  const s=setup(t,{syntheticAgent:true,beginError:{code:'42501'}});
  const response=await s.send({...s.body,syntheticAgent:true});assert.ok(response.status>=400);
  assert.ok(!s.calls.includes('provider'));
+});
+
+test('SSE envía partes ficticias después de confirmar el guardado y sin persistirlas todavía',async t=>{
+ const s=setup(t,{syntheticAgent:true,visual:true});
+ const response=await s.send({...s.body,syntheticAgent:true});
+ const events=(await response.text()).split('\n\n').filter(Boolean).map(e=>JSON.parse(e.slice(6)));
+ const event=events.find(e=>e.visualizations);
+ assert.ok(event);
+ assert.equal(event.visualizations.parts[0].data.grossAmountArs,28500);
+ assert.ok(events.indexOf(event)<events.findIndex(e=>e.candidates?.[0]?.finishReason));
+ assert.equal(s.writes[0].p_status,'completed');
+ assert.equal(Object.hasOwn(s.writes[0],'p_visualizations'),false);
+});
+for(const options of [{saveFailure:true},{providerFailure:true}])test('SSE no entrega visualizaciones al fallar '+Object.keys(options)[0],async t=>{
+ const s=setup(t,{syntheticAgent:true,visual:true,...options});
+ const response=await s.send({...s.body,syntheticAgent:true});
+ assert.doesNotMatch(await response.text(),/"visualizations"/);
 });

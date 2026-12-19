@@ -61,3 +61,7 @@ Documentar cada cambio de comportamiento, contrato o datos junto a su implementa
 - [Contratos de consulta y margen histórico](contracts/reporting.md)
 
 Se inspeccionaron las funciones y validaciones citadas para cuatro dominios de mayor impacto. Continúa pendiente la matriz completa de restricciones/RLS y ejecución de pruebas por dominio. No se autoriza exportación de estos contratos al proveedor.
+
+## Contratos del asistente en desarrollo
+
+- [Respuestas estructuradas, fase 6.1](assistant-visualizations.md): transporte y modelos de datos para visualizaciones de ensayo; uso interno, no autorizado para indexación o proveedor.

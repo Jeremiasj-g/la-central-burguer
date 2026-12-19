@@ -51,6 +51,7 @@ test('inicio de turno no acepta contexto ni respuesta del navegador',()=>{
 const beginInput={conversationId:id,userMessageId:userId,assistantMessageId:assistantId,expectedTail:null,position:0,question:'QA'};
 function geminiService(session) {
   return loadSource('src/features/asistente/services/gemini.ts',{
+    '../visualizations/visualization.schema':loadSource('src/features/asistente/visualizations/visualization.schema.ts'),
     '@/lib/supabase/client':{getSupabaseBrowserClient:()=>({auth:{getSession:async()=>({data:{session}})}})}
   });
 }
@@ -102,4 +103,18 @@ test('mapper conserva aislamiento del chat y etiqueta de origen privado',()=>{
   const c=mapper.mapConversation({...row,private_only:true});
   const chat=mapper.mapConversationChat(c,[question,{...answer,metadata:{origin:'private'},knowledge_sources:[]}]);
   assert.equal(chat.privateOnly,true);assert.equal(chat.origin,'private');assert.equal(chat.knowledgeSources,undefined);
+});
+
+test('cliente valida el evento visual estructurado sin modificar el texto y sólo en modo ficticio',async t=>{
+ const data={kind:'summary',classification:'synthetic',source:'synthetic-business-v2 · escenario ficticio',currency:'ARS',from:'2026-11-01',to:'2026-11-30',grossAmountArs:28500,validOrders:2,cancelledOrders:0,linkedCustomers:2,unlinkedOrders:0};
+ const visualizations={version:1,parts:[{type:'sales-summary',invocation:1,data}]};
+ let event=visualizations;
+ t.mock.method(globalThis,'fetch',async()=>new Response('data: '+JSON.stringify({candidates:[{content:{parts:[{text:'QA'}]}}]})+'\n\ndata: '+JSON.stringify({visualizations:event})+'\n\ndata: '+JSON.stringify({candidates:[{finishReason:'STOP'}]})+'\n\n'));
+ const svc=geminiService({user:{id:owner},access_token:'synthetic'});
+ let text='';
+ assert.deepEqual(await svc.streamGemini(beginInput,new AbortController().signal,s=>text+=s,owner,false,false,true),visualizations);
+ assert.equal(text,'QA');
+ assert.equal(await svc.streamGemini(beginInput,new AbortController().signal,()=>{},owner),null);
+ event={...visualizations,version:2};
+ assert.equal(await svc.streamGemini(beginInput,new AbortController().signal,()=>{},owner,false,false,true),null);
 });
