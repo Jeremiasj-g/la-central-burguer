@@ -334,3 +334,12 @@ del negocio. Pruebas Node sin llamadas al proveedor; la evaluación con Gemini
 de pago debe ejecutarse con la clave y autorización del operador. No se
 considera listo para producción sin validación e infraestructura de límites
 distribuidos, revisión de privacidad y controles de fidelidad del modelo.
+
+## Cierre fase 5 — agente dinámico gratuito (DEV)
+
+- `ASSISTANT_SYNTHETIC_AGENT_ENABLED=true` y `ASSISTANT_BUSINESS_AGENT_ENABLED=false` en .env.local, conservando `ASSISTANT_AI_ENABLED=true` y la clave habitual `GOOGLE_GENERATIVE_AI_API_KEY`. Nunca configurar el modo gratuito para enviar datos reales. Requiere reiniciar Next.js y abrir chat nuevo.
+- Gemini decide entre siete herramientas tipadas (ingredientes, productos, recetas, resumen, ranking, pedidos agrupados y ventas por producto/categoría) y puede encadenar hasta seis llamadas en cinco pasos. No hay preguntas fijas, SQL libre ni escritura comercial.
+- Catálogo y pedidos completamente inventados (octubre–diciembre 2026), sin copiar ni consultar filas comerciales. La misma lógica de agregación que el agente real evita divergencias. Supabase DEV sólo valida sesión/admin, conserva historial, evidencia, fuentes y consumo. La clasificación `synthetic-agent-v2` evita confundir evidencia con datos reales, y la RPC rechaza chats privados.
+- El agente real sigue separado y deshabilitado; si se habilita con aprobación y credencial de pago, el modo gratuito se desactiva. Nunca migrar a producción sin revisión.
+- Evaluación manual con datos ficticios: pedir ingredientes activos y su costo, productos que usan cheddar, componentes Combo Demo, comparar noviembre (28.500 ARS) y diciembre hasta el 18 (79.500 ARS), ranking diciembre (Cliente ficticio 03: 33.000 ARS), ventas por producto (77.500 ARS sin envío), y repreguntar sin repetir contexto. Diciembre incluye 3 pedidos válidos y 1 cancelado. Solicitar datos reales explícitos debe explicar que no tiene acceso; no inventar cifras. Recargar historial y verificar etiqueta y evidencia ficticias.
+- Pruebas automatizadas con SDK simulado y SQL transaccional DEV; verificación de Gemini en vivo queda a cargo del entorno local con cuota disponible. No se requiere activar facturación para evaluar con cuota gratuita.

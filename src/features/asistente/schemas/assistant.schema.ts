@@ -18,6 +18,6 @@ export const saveTurnSchema=z.object({
 export const beginTurnSchema=z.object({
   conversationId:z.string().uuid(),userMessageId:z.string().uuid(),assistantMessageId:z.string().uuid(),
   expectedTail:z.string().uuid().nullable(),position:z.number().int().min(0).max(1998).refine(n=>n%2===0),
-  question:z.string().trim().min(1).max(3000),synthetic:z.boolean(),agent:z.literal(true).optional(),
-}).strict().refine(value=>value.userMessageId!==value.assistantMessageId);
+  question:z.string().trim().min(1).max(3000),synthetic:z.boolean(),agent:z.literal(true).optional(),syntheticAgent:z.literal(true).optional(),
+}).strict().refine(value=>value.userMessageId!==value.assistantMessageId&&!(value.agent&&value.syntheticAgent));
 export const contextSchema=z.array(z.object({question:z.string().min(1).max(3000),answer:z.string().min(1).max(12000)}).strict()).max(6);

@@ -5,7 +5,7 @@ import type { DemoChat } from '../demo';
 export type ConversationRow = Database['public']['Tables']['assistant_conversations']['Row'];
 export type MessageRow = Database['public']['Tables']['assistant_messages']['Row'];
 export type TurnStatus = 'completed' | 'interrupted' | 'error';
-export type PreviousTurn = {question:string;answer:string;error?:string;origin?:'private'|'business';knowledgeSources?:readonly KnowledgeSource[]};
+export type PreviousTurn = {question:string;answer:string;error?:string;origin?:'private'|'business'|'synthetic-agent';knowledgeSources?:readonly KnowledgeSource[]};
 
 export interface Conversation {
   id: string;
@@ -18,7 +18,7 @@ export interface Conversation {
 export type AssistantChat = DemoChat & {
   real?:boolean;
   privateOnly?:boolean;
-  origin?:'private'|'business';
+  origin?:'private'|'business'|'synthetic-agent';
   archivedAt?:string|null;
   previous?:PreviousTurn[];
   error?:string;

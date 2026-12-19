@@ -5,7 +5,9 @@ const assert=require('node:assert/strict');
 const {loadSource}=require('../personal/helpers/load-source.cjs');
 const origin=loadSource('src/features/asistente/business/business-origin.ts');
 const schema=loadSource('src/features/asistente/private/private-metrics.schema.ts');
-const registry=loadSource('src/features/asistente/business/business-tools.server.ts',{'server-only':{},'./business-origin':origin,'../private/private-metrics.schema':schema});
+const analytics=loadSource('src/features/asistente/business/business-analytics.ts',{'../private/private-metrics.schema':schema});
+const fixture=loadSource('src/features/asistente/business/synthetic-catalog.server.ts',{'server-only':{},'./business-analytics':analytics});
+const registry=loadSource('src/features/asistente/business/business-tools.server.ts',{'server-only':{},'./business-origin':origin,'./business-analytics':analytics,'./synthetic-catalog.server':fixture,'../private/private-metrics.schema':schema});
 const context=loadSource('src/features/asistente/business/business-context.server.ts',{'server-only':{},'./business-origin':origin,'../schemas/assistant.schema':loadSource('src/features/asistente/schemas/assistant.schema.ts')});
 function mock(response,allowed=true){
   const calls=[];
@@ -81,4 +83,23 @@ test('análisis de pedidos tiene fechas argentinas y no suma cancelados',async()
  const tools=registry.createBusinessTools(m.client,new AbortController().signal,[]);
  const result=await tools.analyzeOrders.execute({from:'2026-01-01',to:'2026-01-02',groupBy:'day',status:'all',deliveryMethod:'all',sortBy:'period',limit:10},{});
  assert.deepEqual(result.rows,[{label:'2026-01-01',orders:2,amount:100,cancelled:1}]);
+});
+test('agente gratuito: siete herramientas sobre escenario aislado y coherente',async()=>{
+ const evidence=[],tools=registry.createSyntheticBusinessTools(async()=>true,new AbortController().signal,evidence);
+ const period={from:'2026-12-01',to:'2026-12-18'};
+ const ingredients=await tools.listIngredients.execute({...input,search:'carne'},{});assert.equal(ingredients.rows[0].name,'Carne demo');assert.equal(ingredients.rows[0].unit_cost,undefined);
+ const products=await tools.listProducts.execute({search:'burger',active:'active',offset:0,limit:10},{});assert.equal(products.total,2);
+ const recipes=await tools.getRecipes.execute({product:'combo',ingredient:'',limit:10},{});assert.equal(recipes.componentCount,2);
+ const summary=await tools.getSalesSummary.execute(period,{});assert.equal(summary.grossAmountArs,79500);assert.equal(summary.cancelledOrders,1);
+ const ranking=await tools.getTopCustomers.execute({...period,metric:'amount',limit:10},{});assert.equal(ranking.rows[0].customer,'Cliente ficticio 03');assert.equal(ranking.rows.reduce((a,r)=>a+r.amountArs,0),summary.grossAmountArs);
+ const orders=await tools.analyzeOrders.execute({...period,groupBy:'month',status:'all',deliveryMethod:'all',sortBy:'period',limit:10},{});assert.equal(orders.rows[0].amount,79500);
+ // Call budget is shared; a new turn permits additional analytics.
+ const next=registry.createSyntheticBusinessTools(async()=>true,new AbortController().signal,[]);
+ const sales=await next.analyzeProductSales.execute({...period,groupBy:'product',sortBy:'revenue',limit:10},{});
+ assert.equal(sales.rows.reduce((a,r)=>a+r.revenue,0),77500);
+ assert.match(registry.renderBusinessEvidence(evidence,true),/fictici/i);
+});
+test('agente ficticio verifica permisos antes de cada herramienta',async()=>{
+ const audit=[],tools=registry.createSyntheticBusinessTools(async()=>false,new AbortController().signal,audit);
+ await assert.rejects(()=>tools.listIngredients.execute(input,{}));assert.equal(audit[0].outcome,'error');
 });

@@ -14,12 +14,13 @@ const registry=loadSource('src/features/asistente/tools/assistant-tools.server.t
 const privateSchema=loadSource('src/features/asistente/private/private-metrics.schema.ts');
 const privateAnswer=loadSource('src/features/asistente/private/private-answer.server.ts',{'server-only':{}});
 const businessConfig=loadSource('src/features/asistente/business/business-config.server.ts',{'server-only':{}});
-const envKeys=['ASSISTANT_BUSINESS_AGENT_ENABLED','ASSISTANT_BUSINESS_DATA_APPROVED','ASSISTANT_BUSINESS_GOOGLE_API_KEY','NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED','ASSISTANT_PRIVATE_METRICS_ENABLED'];
+const envKeys=['ASSISTANT_SYNTHETIC_AGENT_ENABLED','ASSISTANT_BUSINESS_AGENT_ENABLED','ASSISTANT_BUSINESS_DATA_APPROVED','ASSISTANT_BUSINESS_GOOGLE_API_KEY','NODE_ENV','ASSISTANT_AI_ENABLED','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','GOOGLE_GENERATIVE_AI_API_KEY','ASSISTANT_AI_MODEL','ASSISTANT_KNOWLEDGE_HYBRID_ENABLED','ASSISTANT_SYNTHETIC_TOOLS_ENABLED','ASSISTANT_PRIVATE_METRICS_ENABLED'];
 function setup(t, options={}){
   const previous=Object.fromEntries(envKeys.map(key=>[key,process.env[key]]));
   t.after(()=>{for(const key of envKeys){if(previous[key]===undefined)delete process.env[key];else process.env[key]=previous[key];}});
   Object.assign(process.env,{NODE_ENV:'development',ASSISTANT_AI_ENABLED:'true',SUPABASE_SECRET_KEY:'server-test',GOOGLE_GENERATIVE_AI_API_KEY:'provider-test',ASSISTANT_AI_MODEL:'gemini-test'});
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.ASSISTANT_SYNTHETIC_AGENT_ENABLED=options.syntheticAgent?'true':'false';
   process.env.ASSISTANT_BUSINESS_AGENT_ENABLED=options.agent?'true':'false';
   process.env.ASSISTANT_BUSINESS_DATA_APPROVED=options.approved?'true':'false';
   process.env.ASSISTANT_BUSINESS_GOOGLE_API_KEY=options.sameKey?'provider-test':'paid-test';
@@ -53,7 +54,7 @@ function setup(t, options={}){
     },
   };
   const serviceClient={rpc:(name,args)=>{
-    assert.equal(name,options.agent?'assistant_finish_business_turn':options.private?'assistant_finish_private_turn':'assistant_finish_turn_tools');
+    assert.equal(name,options.agent?'assistant_finish_business_turn':options.syntheticAgent?'assistant_finish_synthetic_agent_turn':options.private?'assistant_finish_private_turn':'assistant_finish_turn_tools');
     writes.push(args);calls.push('persist');
     return {abortSignal:async()=>({data:options.saveFailure?false:true,error:null})};
   }};
@@ -62,7 +63,7 @@ function setup(t, options={}){
     'next/server':{after:fn=>tasks.push(fn)},
     '@/features/asistente/schemas/assistant.schema':schemas,
     '@/features/asistente/business/business-config.server':businessConfig,
-    '@/features/asistente/business/business-tools.server':{BUSINESS_STEPS:5,createBusinessTools:()=>({listIngredients:{}}),renderBusinessEvidence:()=>'\n\nEvidencia DEV'},
+    '@/features/asistente/business/business-tools.server':{BUSINESS_STEPS:5,createBusinessTools:()=>({listIngredients:{}}),createSyntheticBusinessTools:(authorize)=>({listIngredients:{},authorize}),renderBusinessEvidence:()=>'\n\nEvidencia DEV'},
     '@/features/asistente/business/business-context.server':{loadBusinessContext:async()=>[]},
     '@/features/asistente/services/assistant-generation.server':generation,
     '@/features/asistente/private/private-metrics.schema':privateSchema,
@@ -71,10 +72,17 @@ function setup(t, options={}){
     '@/features/asistente/knowledge/knowledge-context.server':knowledge,
     '@/lib/config/env':{env:{supabaseUrl:'https://example.test',supabasePublishableKey:'public-test'}},
     '@/features/asistente/knowledge/knowledge-hybrid.server':{prepareHybridKnowledge:async(question,client,key)=>{assert.ok(options.hybrid);assert.equal(client,serviceClient);assert.equal(key,'provider-test');calls.push('hybrid');return knowledge.prepareKnowledge(question);}},
-    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools||options.private||options.agent)?'https://example.test':'https://dev.invalid'},
+    '@/features/asistente/knowledge/knowledge-embedding-config':{KNOWLEDGE_DEV_URL:(options.hybrid||options.devTools||options.private||options.agent||(options.syntheticAgent&&!options.nonDevSynthetic))?'https://example.test':'https://dev.invalid'},
     '@ai-sdk/google':{createGoogleGenerativeAI:({apiKey})=>{assert.equal(apiKey,options.agent?'paid-test':'provider-test');return model=>model}},
     'ai':{stepCountIs:require('ai').stepCountIs,streamText:args=>{
       calls.push('provider');
+      if(options.syntheticAgent){
+        assert.match(args.system,/FICTICIO synthetic-business-v2/);
+        assert.equal(JSON.parse(args.messages.at(-1).content).question,body.question);
+        assert.ok(args.tools.listIngredients);
+        assert.equal(args.prepareStep({stepNumber:4}).toolChoice,'none');
+        return {fullStream:(async function*(){assert.equal(await args.tools.authorize(new AbortController().signal),true);yield {type:'text-delta',text:'Agente ficticio DEV'};yield {type:'finish',finishReason:'stop',rawFinishReason:'STOP',totalUsage:{inputTokens:20,outputTokens:8}};})()};
+      }
       if(options.agent){
         assert.equal(args.messages.at(-1).content,body.question);
         assert.ok(args.tools.listIngredients);
@@ -260,4 +268,21 @@ test('agente usa clave paga, turno aislado, evidencia y métricas',async t=>{
   assert.ok(s.calls.includes('provider'));
   assert.equal(s.writes[0].p_tool_invocations[0].classification,'business-agent-v1');
   assert.match(s.writes[0].p_answer,/Evidencia DEV/);
+});
+test('ruta gratuita dinámica: ventas naturales usan Gemini gratuito y auditoría ficticia',async t=>{
+ const s=setup(t,{syntheticAgent:true,question:'Cuánto vendimos en noviembre'});
+ const response=await s.send({...s.body,syntheticAgent:true});assert.equal(response.status,200);
+ assert.match(await response.text(),/Agente ficticio DEV/);await Promise.all(s.tasks.map(fn=>fn()));
+ assert.ok(!s.calls.includes('assistant_private_metrics'));assert.ok(s.calls.includes('assistant_begin_turn'));
+ assert.deepEqual(s.writes[0].p_tool_invocations,[{classification:'synthetic-agent-v2'}]);
+});
+test('ruta gratuita dinámica: no habilitada o fuera de DEV no inicia turno',async t=>{
+ const s=setup(t,{syntheticAgent:true,nonDevSynthetic:true});
+ assert.equal((await s.send({...s.body,syntheticAgent:true})).status,503);
+ assert.ok(!s.calls.includes('provider'));
+});
+test('ruta gratuita dinámica: no puede reabrir una conversación privada',async t=>{
+ const s=setup(t,{syntheticAgent:true,beginError:{code:'42501'}});
+ const response=await s.send({...s.body,syntheticAgent:true});assert.ok(response.status>=400);
+ assert.ok(!s.calls.includes('provider'));
 });

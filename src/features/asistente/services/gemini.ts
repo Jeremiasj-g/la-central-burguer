@@ -4,10 +4,10 @@ import type { BeginTurnInput } from '../types/assistant.types';
 
 export class GeminiRequestError extends Error {}
 
-export async function streamGemini(turn:BeginTurnInput, signal:AbortSignal, onText:(text:string)=>void, expectedOwner:string,privateRequest=false,businessAgent=false) {
+export async function streamGemini(turn:BeginTurnInput, signal:AbortSignal, onText:(text:string)=>void, expectedOwner:string,privateRequest=false,businessAgent=false,syntheticAgent=false) {
   const {data:{session}}=await getSupabaseBrowserClient().auth.getSession();
   if(!session||(expectedOwner&&session.user.id!==expectedOwner))throw new GeminiRequestError('Iniciá sesión nuevamente.');
-  const response=await fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({...turn,synthetic:!privateRequest,...(businessAgent?{agent:true}:{})}),signal});
+  const response=await fetch('/api/assistant/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({...turn,synthetic:!privateRequest,...(businessAgent?{agent:true}:syntheticAgent?{syntheticAgent:true}:{})}),signal});
   if(!response.ok){
     const data=await response.json().catch(()=>null);
     const message=data?.error||'No se pudo consultar Gemini.';

@@ -1,4 +1,4 @@
-import { isBusinessAudit } from '../business/business-origin';
+import { isBusinessAudit, isSyntheticAgentAudit } from '../business/business-origin';
 import { knowledgeSourcesSchema } from '../knowledge/knowledge-source.schema';
 import type { Json } from '@/lib/supabase/database.types';
 import type { AssistantChat, Conversation, ConversationRow, MessageRow, PreviousTurn } from '../types/assistant.types';
@@ -44,9 +44,9 @@ export function mapConversationChat(conversation:Conversation,rows:MessageRow[])
     const sources=knowledgeSourcesSchema.safeParse(answer.knowledge_sources);
     const answerText=readText(answer.parts);
     const business=conversation.privateOnly&&isBusinessAudit(answer.tool_invocations);
-    const origin=business?'business':answer.metadata&&typeof answer.metadata==='object'&&!Array.isArray(answer.metadata)&&answer.metadata.origin==='private'?'private':undefined;
+    const origin=business?'business':!conversation.privateOnly&&isSyntheticAgentAudit(answer.tool_invocations)?'synthetic-agent':answer.metadata&&typeof answer.metadata==='object'&&!Array.isArray(answer.metadata)&&answer.metadata.origin==='private'?'private':undefined;
     turns.push({...(origin?{origin}:{}),question:readText(question.parts),answer:answerText,error:readError(answer),
-      ...(!origin&&answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
+      ...((!origin||origin==='synthetic-agent')&&answer.status==='completed'&&sources.success?{knowledgeSources:sources.data}:{})});
   }
   const last=turns.pop();
   if(!last)throw new Error('Esta conversación todavía no tiene mensajes.');

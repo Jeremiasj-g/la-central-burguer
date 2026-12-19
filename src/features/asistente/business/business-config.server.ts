@@ -11,3 +11,7 @@ export function approvedBusinessKey(isDevProject: boolean) {
     && process.env.ASSISTANT_BUSINESS_DATA_APPROVED === 'true'
     && key && key !== process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ? key : undefined;
 }
+
+export function syntheticAgentRequested(){
+  return process.env.NODE_ENV==='development'&&process.env.ASSISTANT_SYNTHETIC_AGENT_ENABLED==='true'&&!businessAgentRequested();
+}
