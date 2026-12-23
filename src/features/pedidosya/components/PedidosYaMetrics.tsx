@@ -1,5 +1,6 @@
 import { CircleDollarSign } from 'lucide-react';
 import { AnimatedValue } from '@/shared/components/ui/AnimatedValue';
+import { FinancialDistributionBar } from '@/shared/components/ui/FinancialDistributionBar';
 import { formatCurrency } from '@/shared/utils/format.utils';
 import type { Stats } from '../types/pedidosya.types';
 import { officialNet, roundMoney } from '../utils/pedidosya-finance.utils';
@@ -25,6 +26,7 @@ export function PedidosYaBalanceSkeleton(){
    <div className="flex flex-col justify-center gap-3"><div className="h-3 w-36 rounded bg-white/10"/><div className="h-[clamp(2.35rem,5vw,4.15rem)] w-3/4 rounded bg-white/10"/><div className="h-3 w-full rounded bg-white/10"/><div className="h-3 w-2/3 rounded bg-white/10"/></div>
    <div className="space-y-3 border-t border-white/10 pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">{Array.from({length:5},(_,i)=><div key={i} className={`flex h-5 items-center justify-between gap-3 ${i===2||i===4?'mt-3':''}`}><div className="h-3 w-1/2 rounded bg-white/10"/><div className="h-4 w-1/4 rounded bg-white/10"/></div>)}</div>
   </div>
+  <div className="mt-6 space-y-2.5 border-t border-white/10 pt-4"><div className="h-2.5 rounded-full bg-white/10"/><div className="flex flex-wrap justify-between gap-2"><div className="h-3 w-32 rounded bg-white/10"/><div className="h-3 w-40 rounded bg-white/10"/></div></div>
  </div>;
 }
 
@@ -41,6 +43,9 @@ export function PedidosYaMetrics({stats:s,tab}:{stats:Stats;tab:'Resumen'|'Opera
  const charges=[['Descuento del local',s.store_discount],['Publicidad',s.advertising],['Impuestos',s.taxes],['Comisión PedidosYa',s.commission],['Pagos online',s.online_fee],['Gastos operativos',s.operational_fee],['Otros cargos',s.other_fee]] as const;
  const deduction=gross!==null&&deliveredNet!==null?roundMoney(gross-deliveredNet):null;
  const otherAdjustments=net!==null&&deliveredNet!==null?roundMoney(net-deliveredNet):null;
+ // The difference against the official final net includes deductions and all signed adjustments.
+ const finalDeductions=gross!==null&&net!==null?roundMoney(gross-net):null;
+ const showDistribution=gross!==null&&gross>0&&net!==null&&net>=0&&finalDeductions!==null&&finalDeductions>=0;
  const listed=charges.every(([,v])=>v!==null)?roundMoney(charges.reduce((sum,[,v])=>sum+(v??0),0)):null;
  const difference=deduction!==null&&listed!==null?roundMoney(deduction-listed):null;
  return <div className="space-y-5">
@@ -65,6 +70,18 @@ export function PedidosYaMetrics({stats:s,tab}:{stats:Stats;tab:'Resumen'|'Opera
     <BalanceRow label="Neto final" value={net} separated total/>
    </dl>
   </div>
+  {showDistribution&&<div className="relative mt-6 border-t border-white/10 pt-4">
+   <FinancialDistributionBar
+    total={gross}
+    segments={[
+     {key:'net',label:'Ingreso neto final',amount:net,color:'#c7f0d7'},
+     {key:'deductions',label:'Deducciones y ajustes netos',amount:finalDeductions,color:'#EC0050'},
+    ]}
+    formatAmount={formatCurrency}
+    showAmounts
+   />
+  </div>}
+  {gross!==null&&net!==null&&!showDistribution&&(gross!==0||net!==0)&&<p className="relative mt-4 text-xs text-white/60">Los importes de este período no permiten una distribución porcentual del bruto.</p>}
  </section>
  <section className="grid grid-cols-2 divide-neutral-200 rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 sm:divide-x">
   <Metric label="Pedidos entregados" value={String(s.delivered)} note={s.cancelled+' cancelados'}/>

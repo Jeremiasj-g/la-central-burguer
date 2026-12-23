@@ -21,7 +21,7 @@ import {
 import { toast } from 'react-toastify';
 import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { AnimatedValue } from '@/shared/components/ui/AnimatedValue';
-import styles from './ReportesAdminPage.module.css';
+import { FinancialDistributionBar } from '@/shared/components/ui/FinancialDistributionBar';
 import { Button } from '@/shared/components/ui/Button';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
 import { ReportCharts } from '../components/ReportCharts';
@@ -99,7 +99,6 @@ function FinancialOverview({
   const combinedNet = combinedFinancialNet(netRevenue, platformNet);
   const colors: Record<string,string>={web:'#7890a8',admin:'#dca75d',import:'#a998ca',pedidosya:'#EC0050'};
   const showDistribution=combinedNet!==null&&combinedNet>0&&netSegments.length>0&&netSegments.every(segment=>segment.amount>=0);
-  const percentage=(value:number)=>combinedNet&&combinedNet>0?value/combinedNet*100:0;
 
   return (
     <section aria-label="Balance de facturación" className="relative flex min-w-0 flex-col overflow-hidden rounded-[24px] bg-[#191b20] p-5 text-white shadow-soft sm:p-7 lg:min-h-[340px]">
@@ -150,20 +149,13 @@ function FinancialOverview({
       <div className="relative mt-4 border-t border-white/10 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-white/65">Ingreso neto final de PedidosYa</span><span className="text-sm font-semibold tabular-nums">{platformNet == null ? '—' : <AnimatedValue value={platformNet} formatter={value => financialCurrency.format(value)} duration={REPORT_ANIMATION_MS} />}</span></div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium text-white/85">Ingreso neto acumulado</span><span className="text-2xl font-semibold text-[#c7f0d7] tabular-nums">{combinedNet === null ? '—' : <AnimatedValue value={combinedNet} formatter={value => financialCurrency.format(value)} duration={REPORT_ANIMATION_MS} />}</span></div>
-        {showDistribution&&<div className="mt-4 space-y-2.5">
-          <div role="img" aria-label={netSegments.map(segment=>segment.label+': '+financialCurrency.format(segment.amount)+' ('+percentage(segment.amount).toFixed(1)+'%)').join('; ')} className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              key={JSON.stringify(netSegments.map(({ key, amount }) => [key, amount]))}
-              className={`flex h-full w-full ${styles.netDistributionFill}`}
-              style={{ animationDuration: `${REPORT_ANIMATION_MS}ms` }}
-              aria-hidden="true"
-            >
-              {netSegments.map(segment=><div key={segment.key} className="h-full" style={{width:percentage(segment.amount)+'%',backgroundColor:colors[segment.key]??'#9ca3af'}}/>)}
-            </div>
-          </div>
-          <div className="flex flex-wrap justify-between gap-x-5 gap-y-1.5 text-[11px] text-white/70">
-            {netSegments.map(segment=><span key={segment.key} title={financialCurrency.format(segment.amount)} className="inline-flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{backgroundColor:colors[segment.key]??'#9ca3af'}}/>{segment.label} <span className="font-medium tabular-nums text-white/85">{percentage(segment.amount).toLocaleString('es-AR',{maximumFractionDigits:1,minimumFractionDigits:1})}%</span></span>)}
-          </div>
+        {showDistribution&&<div className="mt-4">
+          <FinancialDistributionBar
+            segments={netSegments.map(segment=>({...segment,color:colors[segment.key]??'#9ca3af'}))}
+            total={combinedNet}
+            formatAmount={value=>financialCurrency.format(value)}
+            duration={REPORT_ANIMATION_MS}
+          />
         </div>}
         {combinedNet!==null&&netSegments.some(segment=>segment.amount<0)&&<p className="mt-3 text-xs text-white/60">Hay ajustes netos negativos; no se representa una distribución porcentual.</p>}
         {pedidosYaFinance && platformNet===null && <p role="alert" className="mt-2 text-xs text-amber-200">Faltan importes netos de PedidosYa; no se presenta un total incompleto.</p>}
