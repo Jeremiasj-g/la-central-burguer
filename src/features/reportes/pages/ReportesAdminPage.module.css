@@ -1,0 +1,13 @@
+/* Reveal the entire distribution in order, preserving the final segment widths. */
+.netDistributionFill {
+  animation: netDistributionReveal 850ms cubic-bezier(.3333, 1, .6667, 1) both;
+}
+
+@keyframes netDistributionReveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .netDistributionFill { animation: none; }
+}

@@ -21,6 +21,7 @@ import {
 import { toast } from 'react-toastify';
 import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { AnimatedValue } from '@/shared/components/ui/AnimatedValue';
+import styles from './ReportesAdminPage.module.css';
 import { Button } from '@/shared/components/ui/Button';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
 import { ReportCharts } from '../components/ReportCharts';
@@ -67,6 +68,7 @@ function createDefaultFilters(): ReportFilterState {
   };
 }
 
+const REPORT_ANIMATION_MS = 850;
 const financialCurrency = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function FinancialOverview({
@@ -115,7 +117,7 @@ function FinancialOverview({
       <div className="relative mt-8 min-w-0">
         <p className="text-[13px] font-medium text-white/65">Facturación bruta interna</p>
         <p className="mt-2 break-words text-[clamp(2.45rem,5vw,4.15rem)] font-semibold leading-none tracking-[-.06em] [font-variant-numeric:tabular-nums]">
-          <AnimatedValue value={grossRevenue} formatter={formatCurrency} duration={200} />
+          <AnimatedValue value={grossRevenue} formatter={formatCurrency} duration={REPORT_ANIMATION_MS} />
         </p>
         <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-white/50">
           <ArrowUpRight size={13} className="text-central-orange" />
@@ -127,7 +129,7 @@ function FinancialOverview({
         <div className="min-w-0">
           <p className="text-[11px] text-white/50">Neto interno tras comisiones de delivery</p>
           <p className="mt-1.5 break-words text-[clamp(1.55rem,2.5vw,2.1rem)] font-semibold leading-tight tracking-[-.045em] text-[#c7f0d7] [font-variant-numeric:tabular-nums]">
-            <AnimatedValue value={netRevenue} formatter={formatCurrency} duration={200} />
+            <AnimatedValue value={netRevenue} formatter={formatCurrency} duration={REPORT_ANIMATION_MS} />
           </p>
         </div>
         <div className="grid min-w-0 grid-cols-2 gap-3 border-t border-white/10 pt-4 sm:border-l sm:border-t-0 sm:py-1 sm:pl-5">
@@ -146,11 +148,18 @@ function FinancialOverview({
         <span className="text-right text-[12px] font-semibold tabular-nums text-amber-200">{cancellationsLoading ? '—' : `${formatNumber(cancelledCount)} · ${formatCurrency(cancelledAmount)}`}</span>
       </div>
       <div className="relative mt-4 border-t border-white/10 pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-white/65">Ingreso neto final de PedidosYa</span><span className="text-sm font-semibold tabular-nums">{platformNet == null ? '—' : financialCurrency.format(platformNet)}</span></div>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium text-white/85">Ingreso neto acumulado</span><span className="text-2xl font-semibold text-[#c7f0d7] tabular-nums">{combinedNet === null ? '—' : financialCurrency.format(combinedNet)}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-white/65">Ingreso neto final de PedidosYa</span><span className="text-sm font-semibold tabular-nums">{platformNet == null ? '—' : <AnimatedValue value={platformNet} formatter={value => financialCurrency.format(value)} duration={REPORT_ANIMATION_MS} />}</span></div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium text-white/85">Ingreso neto acumulado</span><span className="text-2xl font-semibold text-[#c7f0d7] tabular-nums">{combinedNet === null ? '—' : <AnimatedValue value={combinedNet} formatter={value => financialCurrency.format(value)} duration={REPORT_ANIMATION_MS} />}</span></div>
         {showDistribution&&<div className="mt-4 space-y-2.5">
           <div role="img" aria-label={netSegments.map(segment=>segment.label+': '+financialCurrency.format(segment.amount)+' ('+percentage(segment.amount).toFixed(1)+'%)').join('; ')} className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-            {netSegments.map(segment=><div key={segment.key} className="h-full transition-[width] duration-200 motion-reduce:transition-none" style={{width:percentage(segment.amount)+'%',backgroundColor:colors[segment.key]??'#9ca3af'}}/>)}
+            <div
+              key={JSON.stringify(netSegments.map(({ key, amount }) => [key, amount]))}
+              className={`flex h-full w-full ${styles.netDistributionFill}`}
+              style={{ animationDuration: `${REPORT_ANIMATION_MS}ms` }}
+              aria-hidden="true"
+            >
+              {netSegments.map(segment=><div key={segment.key} className="h-full" style={{width:percentage(segment.amount)+'%',backgroundColor:colors[segment.key]??'#9ca3af'}}/>)}
+            </div>
           </div>
           <div className="flex flex-wrap justify-between gap-x-5 gap-y-1.5 text-[11px] text-white/70">
             {netSegments.map(segment=><span key={segment.key} title={financialCurrency.format(segment.amount)} className="inline-flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{backgroundColor:colors[segment.key]??'#9ca3af'}}/>{segment.label} <span className="font-medium tabular-nums text-white/85">{percentage(segment.amount).toLocaleString('es-AR',{maximumFractionDigits:1,minimumFractionDigits:1})}%</span></span>)}
@@ -180,7 +189,7 @@ function MetricCard({ label, value, detail, icon: Icon, formatter }: {
         <p className="min-w-0 text-[11px] font-medium leading-4 text-neutral-500">{label}</p>
       </div>
       <p className="mt-3 break-words text-[clamp(1.25rem,1.8vw,1.7rem)] font-semibold leading-tight tracking-[-.045em] text-neutral-900 [font-variant-numeric:tabular-nums]">
-        {value === null ? '—' : <AnimatedValue value={value} formatter={formatter} duration={200} />}
+        {value === null ? '—' : <AnimatedValue value={value} formatter={formatter} duration={REPORT_ANIMATION_MS} />}
       </p>
       <p className="mt-1 text-[11px] leading-4 text-neutral-400">{detail}</p>
     </article>
