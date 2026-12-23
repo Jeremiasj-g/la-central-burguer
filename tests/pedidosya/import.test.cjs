@@ -72,3 +72,28 @@ test('Histórico divide períodos inclusivos sin solapamiento',()=>{
  assert.deepEqual(financeRanges('2024-01-01','2025-01-04'),[{from:'2024-01-01',to:'2025-01-01'},{from:'2025-01-02',to:'2025-01-04'}]);
  assert.deepEqual(financeRanges('2026-12-01','2026-12-01'),[{from:'2026-12-01',to:'2026-12-01'}]);
 });
+
+test('Fechas futuras del reporte oficial se rechazan según el día argentino, incluida la medianoche UTC',()=>{
+ const now=new Date('2026-12-23T02:59:59Z'); // Aún es 22/12 en Argentina.
+ const makeRow=(day)=>{
+  const row=officialHeaders.map(()=> '');
+  const set=(key,value)=>row[officialHeaders.indexOf(key)]=value;
+  set('Nombre del local','Local');set('Nro de pedido','123');set('ID de tienda','1');
+  set('Estado del pedido','Entregado');set('Fecha del pedido',day+' 12:00:00');
+  return row;
+ };
+ assert.equal(buildOfficialRows(officialHeaders,[makeRow('2026-12-21')],2,now)[0].ordered_on,'2026-12-21');
+ assert.equal(buildOfficialRows(officialHeaders,[makeRow('2026-12-22')],2,now)[0].ordered_on,'2026-12-22');
+ assert.throws(()=>buildOfficialRows(officialHeaders,[makeRow('2026-12-23')],8,now),/Fila 8: Fecha del pedido.*posterior a hoy/);
+ assert.equal(buildOfficialRows(officialHeaders,[makeRow('2026-12-23')],2,new Date('2026-12-23T03:00:00Z'))[0].ordered_on,'2026-12-23');
+ for(const event of ['Aceptado en','Lista para retiro','Repartidor cerca del local','Retirado del local el','Entregado el','Cancelado el']){
+  const row=makeRow('2026-12-22');
+  row[officialHeaders.indexOf(event)]='2026-12-23 01:00:00';
+  assert.throws(()=>buildOfficialRows(officialHeaders,[row],3,now),/Fila 3: .*posterior a hoy/);
+ }
+ const row=makeRow('2026-12-22');
+ row[officialHeaders.indexOf('Ingreso estimado')]='0';
+ assert.equal(buildOfficialRows(officialHeaders,[row],2,now)[0].platform_income,0);
+ row[officialHeaders.indexOf('Ingreso estimado')]='';
+ assert.equal(buildOfficialRows(officialHeaders,[row],2,now)[0].platform_income,null);
+});

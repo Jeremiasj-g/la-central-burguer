@@ -1,3 +1,4 @@
+import { businessDay } from '../../reportes/utils/report-dates.utils';
 import { fields, type Field, type ImportedRow, type Mapping, type Status } from '../types/pedidosya.types';
 
 export function normalize(value:string) {return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
@@ -134,12 +135,13 @@ export function isOfficialReport(headers:string[]){
  const normalized=headers.map(normalize);
  return officialHeaders.every(h=>normalized.filter(v=>v===normalize(h)).length===1);
 }
-function timestamp(value:string){
+function timestamp(value:string,today:string,label:string){
  if(!value)return null;
  const match=value.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
  if(!match)throw new Error('Fecha y hora no reconocida: '+value);
  const [,day,h,m,s='00']=match;
  dateValue(day);
+ if(day>today)throw new Error(label+': '+day+' es una fecha posterior a hoy ('+today+', hora argentina).');
  if(Number(h)>23||Number(m)>59||Number(s)>59)throw new Error('Hora inválida: '+value);
  return day+'T'+h+':'+m+':'+s;
 }
@@ -149,7 +151,8 @@ function minutes(start:string|null,end:string|null){
  if(n<0)throw new Error('El fin del evento es anterior al inicio.');
  return Math.round(n*100)/100;
 }
-export function buildOfficialRows(headers:string[],data:string[][],firstDataRow=2):ImportedRow[]{
+export function buildOfficialRows(headers:string[],data:string[][],firstDataRow=2,now=new Date()):ImportedRow[]{
+ const today=businessDay(now);
  if(!isOfficialReport(headers))throw new Error('El formato de PedidosYa cambió. Revisá las asociaciones.');
  // Exact source names take precedence over heuristic aliases.
  const officialMap:Mapping={store:'Nombre del local',external_id:'Nro de pedido',ordered_on:'Fecha del pedido',status_label:'Estado del pedido',gross:'Total parcial',store_discount:'Descuento financiado por usted',advertising:'Costes de publicidad',taxes:'Impuesto',commission:'Comisión',online_fee:'Comisión por pago en línea',operational_fee:'Gastos operativos',payout:'Importe de pago',cash:'Monto en efectivo ya cobrado por el local',debt:'Monto adeudado a PedidosYa',cancellation_reason:'Motivo de rechazo',articles:'Artículos del pedido'};
@@ -160,7 +163,7 @@ export function buildOfficialRows(headers:string[],data:string[][],firstDataRow=
   try{
    const value=(h:string)=>String(data[i][positions.get(normalize(h))!]??'').trim();
    const amount=(h:string)=>parseAmount(value(h));
-   const event=(h:string)=>timestamp(value(h));
+   const event=(h:string)=>timestamp(value(h),today,h);
    const ordered=event('Fecha del pedido'),accepted=event('Aceptado en'),ready=event('Lista para retiro'),picked=event('Retirado del local el'),delivered=event('Entregado el');
    const discount=amount('Descuento financiado por usted'),voucher=amount('Vale financiado por usted');
    const other=['Tarifa por espera','Total de costes de marketing','Tarifa de cancelación evitable'].map(amount);
