@@ -24,7 +24,7 @@ export interface ReportFilters {
   to: string;
   allTime: boolean;
   status: ReportStatusFilter;
-  paymentMethod: 'all' | OrderPaymentMethodCode | 'combinado';
+  paymentMethod: 'all' | Exclude<OrderPaymentMethodCode, 'pedidosya'> | 'combinado';
   deliveryMethod: 'all' | DeliveryMethod;
   source?: ReportSourceFilter;
   search: string;

@@ -29,7 +29,7 @@ export async function getLatestImportedDate(){const r=await client().from('pedid
 /** Aggregates imported platform records only, without creating internal sales. */
 export async function getPedidosYaFinance(filters: ReportFilters) {
  if ((filters.source && filters.source !== 'all' && filters.source !== 'pedidosya') ||
-     !['all','pedidosya'].includes(filters.paymentMethod) || filters.deliveryMethod !== 'all' || filters.status === 'aceptado') {
+     filters.paymentMethod !== 'all' || filters.deliveryMethod !== 'all' || filters.status === 'aceptado') {
    return combineFinance([], null);
  }
  const first = await client().from('pedidosya_orders').select('ordered_on').order('ordered_on',{ascending:true}).limit(1).maybeSingle();

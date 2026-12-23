@@ -99,7 +99,6 @@ function filteredOrders(filters:ReportFilters,count=false,includeLegacy=false) {
   if (filters.paymentMethod === 'combinado') query = query.eq('payment_preference', 'combinado');
   else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
   else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia').or('payment_preference.is.null,payment_preference.neq.combinado');
-  else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
   if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
   if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
 

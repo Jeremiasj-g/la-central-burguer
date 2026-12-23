@@ -490,7 +490,7 @@ function buildSheets(
     {
       name: 'Consolidado',
       title: `Consolidado por ${REPORT_GROUP_LABELS[groupBy].toLocaleLowerCase('es-AR')}`,
-      subtitle,
+      subtitle: subtitle + (groupBy === 'payment' || groupBy === 'delivery' ? ' · Solo ventas internas' : ''),
       columns: groupColumns(REPORT_GROUP_LABELS[groupBy],groupBy==='source'),
       rows: groupRows(groupReport(dataset, groupBy)),
     },
@@ -518,14 +518,14 @@ function buildSheets(
     {
       name: 'Medios de pago',
       title: 'Consolidado por método de pago',
-      subtitle,
+      subtitle: subtitle + ' · Solo ventas internas',
       columns: groupColumns('Método de pago'),
       rows: groupRows(groupReport(dataset, 'payment')),
     },
     {
       name: 'Entregas',
       title: 'Consolidado por tipo de entrega',
-      subtitle,
+      subtitle: subtitle + ' · Solo ventas internas',
       columns: groupColumns('Tipo de entrega'),
       rows: groupRows(groupReport(dataset, 'delivery')),
     },

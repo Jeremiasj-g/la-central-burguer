@@ -441,7 +441,7 @@ export function ReportesAdminPage() {
       <section className="mb-5 mt-9 flex min-w-0 flex-col gap-2">
         <div className="min-w-0">
           <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis de ventas</h2>
-          <p className="mt-1 text-xs text-neutral-500">El consolidado incluye PedidosYa. Los análisis por producto, promociones y rentabilidad corresponden únicamente al catálogo interno.</p>
+          <p className="mt-1 text-xs text-neutral-500">El consolidado por fecha y origen incluye PedidosYa. Los análisis de pago, entrega, productos, promociones y rentabilidad corresponden únicamente a ventas internas.</p>
 
         </div>
         <div role="tablist" aria-label="Vistas del análisis" className={adminTabListClass+' justify-start'}>

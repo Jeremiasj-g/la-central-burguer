@@ -70,11 +70,11 @@ export function ReportCharts({
       <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-3">
         <TopProductsBarChart data={charts.topProducts} periodLabel={periodLabel} />
         <SalesByCategoryChart data={charts.salesByCategory} periodLabel={periodLabel} />
-        <PaymentMethodsChart data={charts.paymentMethods} periodLabel={periodLabel} />
+        <PaymentMethodsChart data={charts.paymentMethods} periodLabel={periodLabel+' · pedidos internos'} />
       </div>
 
       <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-3">
-        <DeliveryMethodChart data={charts.deliveryMethods} periodLabel={periodLabel} title="Canales de entrega" />
+        <DeliveryMethodChart data={charts.deliveryMethods} periodLabel={periodLabel+' · pedidos internos'} />
         <TopPromotionsBarChart data={charts.topPromotions} periodLabel={periodLabel} />
         <SalesByHourChart data={charts.salesByHour} periodLabel={periodLabel+' · pedidos internos'} />
       </div>

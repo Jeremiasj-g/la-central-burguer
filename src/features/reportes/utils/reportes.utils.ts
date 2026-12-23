@@ -157,14 +157,15 @@ function orderGroupDescriptor(
   }
 
   if (groupBy === 'payment') {
-    return { key: payment, label: payment === 'pedidosya' ? 'PedidosYa' : payment === 'combinado' ? 'Combinado' : payment === 'transferencia' ? 'Transferencia' : 'Efectivo' };
+    const label = reportPaymentLabel(payment);
+    return { key: label === 'Sin dato' ? 'sin-dato' : payment, label };
   }
 
   if (groupBy === 'source') {
     return { key: source, label: formatOrderSource(source) };
   }
 
-  return source === 'pedidosya' ? {key:'pedidosya',label:'PedidosYa'} : { key: delivery, label: delivery === 'delivery' ? 'Delivery' : 'Retiro local' };
+  return { key: delivery, label: delivery === 'delivery' ? 'Delivery' : 'Retiro local' };
 }
 
 function toGroupRows(groups: Map<string, MutableGroup>, totalRevenue: number): ReportGroupRow[] {
@@ -187,6 +188,9 @@ function toGroupRows(groups: Map<string, MutableGroup>, totalRevenue: number): R
 }
 
 export function groupReport(dataset: ReportDataset, groupBy: ReportGroupBy): ReportGroupRow[] {
+  const internalBreakdown = groupBy === 'payment' || groupBy === 'delivery';
+  // Neither payment nor delivery is inferred from the external sales channel.
+  if (internalBreakdown) dataset = { ...dataset, orders: dataset.orders.filter(order => order.source !== 'pedidosya') };
   const validOrders = dataset.orders.filter((order) => order.status !== 'cancelado');
   const validIds = new Set(validOrders.map((order) => order.id));
   const totalRevenue = validOrders.reduce((total, order) => total + order.total, 0);
@@ -258,7 +262,7 @@ export function groupReport(dataset: ReportDataset, groupBy: ReportGroupBy): Rep
     const sourceNet = getInternalNetBySource(dataset);
     for (const row of rows) row.netRevenue = sourceNet.get(row.key) ?? 0;
   }
-  if (!py?.orders) return rows;
+  if (internalBreakdown || !py?.orders) return rows;
   const temporal = ['day','week','month'].includes(groupBy);
   const externalGroups = new Map<string, { label: string; orders: number; cancelled: number; gross: number | null }>();
   if (temporal) {
@@ -302,8 +306,8 @@ export const REPORT_GROUP_LABELS: Record<ReportGroupBy, string> = {
   source: 'Origen de venta',
 };
 
-export function reportPaymentLabel(payment:string){return payment==='pedidosya'?'PedidosYa':payment==='combinado'?'Combinado':payment==='transferencia'?'Transferencia':payment==='efectivo'?'Efectivo':'Sin dato';}
-export function reportDeliveryLabel(order:{source:string;deliveryMethod:string}){return order.source==='pedidosya'?'PedidosYa':order.deliveryMethod==='delivery'?'Delivery':'Retiro local';}
+export function reportPaymentLabel(payment:string){return payment==='combinado'?'Combinado':payment==='transferencia'?'Transferencia':payment==='efectivo'?'Efectivo':'Sin dato';}
+export function reportDeliveryLabel(order:{source:string;deliveryMethod:string}){return order.source==='pedidosya'?'Sin dato':order.deliveryMethod==='delivery'?'Delivery':'Retiro local';}
 
 /** Internal channel totals after the same settled commissions as the financial balance. */
 function getInternalNetBySource(dataset: ReportDataset) {

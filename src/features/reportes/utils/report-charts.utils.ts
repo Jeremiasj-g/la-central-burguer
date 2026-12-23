@@ -188,12 +188,11 @@ export function buildReportChartData(
   dataset={...dataset,orders,items:dataset.items.filter(item=>ids.has(item.orderId))};
   const timeline = buildTimeline(dataset, filters);
 
+  const internalDataset = { ...dataset, orders: dataset.orders.filter(order => order.source !== 'pedidosya') };
   const deliveryCounts = aggregateOrders(
-    dataset,
+    internalDataset,
     reportDeliveryLabel,
   );
-  const platformDelivered=dataset.pedidosYaFinance?.delivered??0;
-  if(platformDelivered)deliveryCounts.push({name:'PedidosYa',value:platformDelivered});
   const deliveryTotal = deliveryCounts.reduce((total, item) => total + item.value, 0);
   const deliveryMethods = deliveryCounts.map((item) => ({
     name: item.name,
@@ -202,11 +201,10 @@ export function buildReportChartData(
   }));
 
   const paymentMethods = aggregateOrders(
-    dataset,
+    internalDataset,
     order => reportPaymentLabel(order.paymentPreference),
   );
 
-  if(platformDelivered)paymentMethods.push({name:'PedidosYa',value:platformDelivered});
   const hours = new Map<number, number>();
   for (const order of dataset.orders) {
     const hour = businessHour(order.createdAt);
