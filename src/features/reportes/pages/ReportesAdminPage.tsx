@@ -49,6 +49,7 @@ import {
   getPresetRange,
   getReportSummary,
   groupReport,
+  getNetSourceSegments,
 } from '../utils/reportes.utils';
 import { combinedFinancialNet, type PedidosYaFinance } from '@/features/pedidosya/utils/pedidosya-finance.utils';
 import { reportRange } from '../utils/report-dates.utils';
@@ -78,6 +79,7 @@ function FinancialOverview({
   cancelledAmount,
   cancellationsLoading,
   pedidosYaFinance,
+  netSegments,
 }: {
   grossRevenue: number;
   netRevenue: number;
@@ -88,10 +90,14 @@ function FinancialOverview({
   cancelledAmount: number;
   cancellationsLoading: boolean;
   pedidosYaFinance: PedidosYaFinance | undefined;
+  netSegments: ReturnType<typeof getNetSourceSegments>;
 }) {
   const productRevenue = grossRevenue - deliveryRevenue;
   const platformNet = pedidosYaFinance?.net;
   const combinedNet = combinedFinancialNet(netRevenue, platformNet);
+  const colors: Record<string,string>={web:'#7890a8',admin:'#dca75d',import:'#a998ca',pedidosya:'#EC0050'};
+  const showDistribution=combinedNet!==null&&combinedNet>0&&netSegments.length>0&&netSegments.every(segment=>segment.amount>=0);
+  const percentage=(value:number)=>combinedNet&&combinedNet>0?value/combinedNet*100:0;
 
   return (
     <section aria-label="Balance de facturación" className="relative flex min-w-0 flex-col overflow-hidden rounded-[24px] bg-[#191b20] p-5 text-white shadow-soft sm:p-7 lg:min-h-[340px]">
@@ -142,6 +148,15 @@ function FinancialOverview({
       <div className="relative mt-4 border-t border-white/10 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-white/65">Ingreso neto final de PedidosYa</span><span className="text-sm font-semibold tabular-nums">{platformNet == null ? '—' : financialCurrency.format(platformNet)}</span></div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium text-white/85">Ingreso neto acumulado</span><span className="text-2xl font-semibold text-[#c7f0d7] tabular-nums">{combinedNet === null ? '—' : financialCurrency.format(combinedNet)}</span></div>
+        {showDistribution&&<div className="mt-4 space-y-2.5">
+          <div role="img" aria-label={netSegments.map(segment=>segment.label+': '+financialCurrency.format(segment.amount)+' ('+percentage(segment.amount).toFixed(1)+'%)').join('; ')} className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+            {netSegments.map(segment=><div key={segment.key} className="h-full transition-[width] duration-200 motion-reduce:transition-none" style={{width:percentage(segment.amount)+'%',backgroundColor:colors[segment.key]??'#9ca3af'}}/>)}
+          </div>
+          <div className="flex flex-wrap justify-between gap-x-5 gap-y-1.5 text-[11px] text-white/70">
+            {netSegments.map(segment=><span key={segment.key} title={financialCurrency.format(segment.amount)} className="inline-flex min-w-0 items-center gap-1.5"><span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{backgroundColor:colors[segment.key]??'#9ca3af'}}/>{segment.label} <span className="font-medium tabular-nums text-white/85">{percentage(segment.amount).toLocaleString('es-AR',{maximumFractionDigits:1,minimumFractionDigits:1})}%</span></span>)}
+          </div>
+        </div>}
+        {combinedNet!==null&&netSegments.some(segment=>segment.amount<0)&&<p className="mt-3 text-xs text-white/60">Hay ajustes netos negativos; no se representa una distribución porcentual.</p>}
         {pedidosYaFinance && platformNet===null && <p role="alert" className="mt-2 text-xs text-amber-200">Faltan importes netos de PedidosYa; no se presenta un total incompleto.</p>}
         <p className="mt-2 text-[11px] text-white/55">Neto interno tras las comisiones ya liquidadas ({formatCurrency(settledDeliveryCommission)}) más el neto del Excel de PedidosYa, incluidos los ajustes por cancelaciones. No descuenta costos de elaboración ni confirma depósitos.</p>
       </div>
@@ -379,6 +394,7 @@ export function ReportesAdminPage() {
           cancelledAmount={cancelledAmount}
           cancellationsLoading={cancellationsLoading}
           pedidosYaFinance={isCurrent && !error ? filteredData.pedidosYaFinance : undefined}
+          netSegments={isCurrent && !error ? getNetSourceSegments(filteredData) : []}
         />
         <ReportFilters
           filters={draftFilters}
@@ -423,8 +439,8 @@ export function ReportesAdminPage() {
 
       <section className="mb-5 mt-9 flex min-w-0 flex-col gap-2">
         <div className="min-w-0">
-          <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis de ventas internas</h2>
-          <p className="mt-1 text-xs text-neutral-500">PedidosYa importado se incluye solo en el balance financiero. Sus pedidos, productos y operaciones se consultan en su módulo; los antiguos registros manuales se conservan en la base cruda.</p>
+          <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis de ventas</h2>
+          <p className="mt-1 text-xs text-neutral-500">El consolidado incluye PedidosYa. Los análisis por producto, promociones y rentabilidad corresponden únicamente al catálogo interno.</p>
 
         </div>
         <div role="tablist" aria-label="Vistas del análisis" className={adminTabListClass+' justify-start'}>

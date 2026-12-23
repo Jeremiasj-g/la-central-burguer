@@ -46,16 +46,16 @@ function getDatasetRange(dataset: ReportDataset, filters: ReportFilters) {
     };
   }
 
-  if (!dataset.orders.length) {
+  const dates = [
+    ...dataset.orders.map(order=>businessCalendar(order.createdAt).getTime()),
+    ...(dataset.pedidosYaFinance?.daily ?? []).map(day=>calendarDate(day.day).getTime()),
+  ];
+  if (!dates.length) {
     const today = businessCalendar(new Date());
     return { from: startOfDay(today), to: today };
   }
-
-  const timestamps = dataset.orders.reduce((range,order)=>{const t=businessCalendar(order.createdAt).getTime();return {min:Math.min(range.min,t),max:Math.max(range.max,t)};},{min:Infinity,max:-Infinity});
-  return {
-    from: new Date(timestamps.min),
-    to: new Date(timestamps.max),
-  };
+  const timestamps = dates.reduce((range,t)=>({min:Math.min(range.min,t),max:Math.max(range.max,t)}),{min:Infinity,max:-Infinity});
+  return { from: new Date(timestamps.min), to: new Date(timestamps.max) };
 }
 
 function getGranularity(from: Date, to: Date): ReportChartGranularity {
@@ -114,6 +114,16 @@ function buildTimeline(dataset: ReportDataset, filters: ReportFilters) {
     values.set(key, current);
   }
 
+  // If the platform gross is incomplete the UI suppresses financial timeline charts.
+  if(dataset.pedidosYaFinance?.gross != null){
+    for(const day of dataset.pedidosYaFinance.daily){
+      const key=bucketKey(calendarDate(day.day),granularity);
+      const current=values.get(key)??{revenue:0,orders:0};
+      current.revenue+=day.gross??0;
+      current.orders+=day.delivered;
+      values.set(key,current);
+    }
+  }
   const points: ChartPoint[] = [];
   let cursor = bucketStart(range.from, granularity);
   const last = bucketStart(range.to, granularity);
@@ -182,6 +192,8 @@ export function buildReportChartData(
     dataset,
     reportDeliveryLabel,
   );
+  const platformDelivered=dataset.pedidosYaFinance?.delivered??0;
+  if(platformDelivered)deliveryCounts.push({name:'PedidosYa',value:platformDelivered});
   const deliveryTotal = deliveryCounts.reduce((total, item) => total + item.value, 0);
   const deliveryMethods = deliveryCounts.map((item) => ({
     name: item.name,
@@ -194,6 +206,7 @@ export function buildReportChartData(
     order => reportPaymentLabel(order.paymentPreference),
   );
 
+  if(platformDelivered)paymentMethods.push({name:'PedidosYa',value:platformDelivered});
   const hours = new Map<number, number>();
   for (const order of dataset.orders) {
     const hour = businessHour(order.createdAt);

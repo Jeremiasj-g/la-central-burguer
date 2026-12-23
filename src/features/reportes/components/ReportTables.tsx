@@ -7,7 +7,7 @@ import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-t
 import { Select } from '@/shared/components/ui/Select';
 import { TablePagination } from '@/shared/components/ui/TablePagination';
 import type { ReportDataset, ReportFilters, ReportGroupBy, ReportGroupRow, ReportOrder, ReportDetailSort, ReportDetailColumn, ReportTableView } from '../types/reporte.types';
-import { ReportSortableHeader } from './ReportSortableHeader';
+import { ReportSortableHeader, compareReportValues } from './ReportSortableHeader';
 import { PromotionReport } from './PromotionReport';
 import { REPORT_TABLE_REGION_CLASS, REPORT_TABLE_SURFACE_CLASS, REPORT_TABLE_HEADER_CLASS, REPORT_TABLE_ROW_CLASS } from './report-table-layout';
 import {
@@ -42,8 +42,8 @@ interface ReportTablesProps {
 
 const ROWS_PER_PAGE = 10;
 
-function ReportTableSkeleton({ view }: { view: 'consolidated' | 'detail' }) {
-  const columnCount = view === 'consolidated' ? 7 : 10;
+function ReportTableSkeleton({ view, source }: { view: 'consolidated' | 'detail'; source?: boolean }) {
+  const columnCount = view === 'consolidated' ? (source?8:7) : 10;
   const minWidth = view === 'consolidated' ? 'min-w-[940px]' : 'min-w-[1240px]';
 
   return (
@@ -82,15 +82,15 @@ export function ReportTables({
   onDetailPageChange,
 }: ReportTablesProps) {
   const [consolidatedPage, setConsolidatedPage] = useState(1);
-  const [sortKey, setSortKey] = useState<'label' | 'orders' | 'cancelledOrders' | 'units' | 'revenue' | 'averageTicket' | 'share' | null>(null);
+  const [sortKey, setSortKey] = useState<'label' | 'orders' | 'cancelledOrders' | 'units' | 'revenue' | 'averageTicket' | 'share' | 'netRevenue' | null>(null);
   const [sortDescending, setSortDescending] = useState(true);
   const sortedGroups = useMemo(() => {
     if (!sortKey) return groups;
     return [...groups].sort((left, right) => {
       const result = sortKey === 'label'
         ? (['day','week','month'].includes(groupBy)?left.key.localeCompare(right.key):left.label.localeCompare(right.label, 'es-AR', { numeric: true }))
-        : left[sortKey] - right[sortKey];
-      return (sortDescending ? -result : result) || left.label.localeCompare(right.label, 'es-AR');
+        : compareReportValues(left[sortKey]??null,right[sortKey]??null,sortDescending);
+      return (sortKey==='label' && sortDescending ? -result : result) || left.label.localeCompare(right.label, 'es-AR');
     });
   }, [groups, sortKey, sortDescending,groupBy]);
   const toggleSort = (key: NonNullable<typeof sortKey>) => {
@@ -125,6 +125,7 @@ export function ReportTables({
 
   function handleGroupChange(nextGroup: ReportGroupBy) {
     if (nextGroup === groupBy) return;
+    if (sortKey === 'netRevenue' && nextGroup !== 'source') setSortKey(null);
     onGroupByChange(nextGroup);
   }
 
@@ -158,9 +159,10 @@ export function ReportTables({
       </div>
 
       <div hidden={view==='promotions'}>
+      {dataset.pedidosYaFinance?.orders ? <p className="mt-3 text-xs text-neutral-500">{view==='detail'?'El detalle de los pedidos externos se consulta en PedidosYa.':groupBy==='product'||groupBy==='category'?'Clasificación por catálogo interno únicamente.':'PedidosYa: facturación de entregados, sin cantidades de catálogo. La participación se calcula sobre facturación bruta.'} {view==='detail'&&<a href="/admin/pedidosya" className="font-medium text-central-orange underline">Ver PedidosYa</a>}</p>:null}
       <div className={REPORT_TABLE_REGION_CLASS+' '+REPORT_TABLE_SURFACE_CLASS+' mt-4'} aria-busy={isLoading || (view==='detail' && detailLoading)}>
         {view==='detail'&&detailError?<div role="alert" className="px-5 py-8 text-sm text-neutral-600">No se pudo cargar el detalle. {detailError} <button type="button" onClick={onRetryDetail} className="font-medium text-central-orange underline">Reintentar</button></div>:view === 'promotions' ? null : isLoading || (view === 'detail' && detailLoading) ? (
-          <ReportTableSkeleton view={view} />
+          <ReportTableSkeleton view={view} source={groupBy==='source'} />
         ) : (
           <div>
             {view === 'consolidated' ? (
@@ -171,7 +173,8 @@ export function ReportTables({
                     {sortableHeader('Pedidos', 'orders')}
                     {sortableHeader('Cancelados', 'cancelledOrders')}
                     {sortableHeader('Unidades', 'units')}
-                    {sortableHeader('Facturación', 'revenue')}
+                    {sortableHeader('Facturación bruta', 'revenue')}
+                    {groupBy==='source'&&sortableHeader('Ingreso neto', 'netRevenue')}
                     {sortableHeader('Ticket medio', 'averageTicket')}
                     {sortableHeader('Participación', 'share')}
                   </tr>
@@ -182,10 +185,11 @@ export function ReportTables({
                       <td className="px-5 py-3.5 font-semibold text-central-carbon">{row.label}</td>
                       <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.orders)}</td>
                       <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.cancelledOrders)}</td>
-                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatNumber(row.units)}</td>
-                      <td className="px-4 py-3.5 text-right tabular-nums font-semibold text-central-carbon">{formatCurrency(row.revenue)}</td>
-                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{formatCurrency(row.averageTicket)}</td>
-                      <td className="px-5 py-3.5 text-right tabular-nums font-medium text-neutral-700">{(row.share * 100).toFixed(1)}%</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{row.units===null?'—':formatNumber(row.units)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums font-semibold text-central-carbon">{row.revenue===null?'—':formatCurrency(row.revenue)}</td>
+                      {groupBy==='source'&&<td className="px-4 py-3.5 text-right font-medium tabular-nums text-central-carbon">{row.netRevenue==null?'—':row.netRevenue.toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2,maximumFractionDigits:2})}</td>}
+                      <td className="px-4 py-3.5 text-right tabular-nums text-neutral-600">{row.averageTicket===null?'—':formatCurrency(row.averageTicket)}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-medium text-neutral-700">{row.share===null?'—':(row.share * 100).toFixed(1)+'%'}</td>
                     </tr>
                   ))}
                 </tbody>

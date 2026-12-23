@@ -40,9 +40,11 @@ export async function getPedidosYaFinance(filters: ReportFilters) {
  const to=filters.allTime?await getLatestImportedDate():filters.to;
  if(!to || from>to)return combineFinance([],firstDate);
  const parts=[];
+ const daily: import('../types/pedidosya.types').DailyMetric[]=[];
  for(const range of financeRanges(from,to)){
    const report=await getReport(range.from,range.to,filters.search,filters.status==='cancelado'?'cancelled':'all',1,{key:'ordered_on',descending:true},1);
    parts.push(report.stats);
+   daily.push(...report.daily.filter(day=>day.delivered>0||day.cancelled>0));
  }
- return combineFinance(parts,firstDate);
+ return combineFinance(parts,firstDate,daily);
 }
