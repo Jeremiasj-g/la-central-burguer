@@ -1,3 +1,5 @@
+import { CircleDollarSign } from 'lucide-react';
+import { AnimatedValue } from '@/shared/components/ui/AnimatedValue';
 import { formatCurrency } from '@/shared/utils/format.utils';
 import type { Stats } from '../types/pedidosya.types';
 import { officialNet, roundMoney } from '../utils/pedidosya-finance.utils';
@@ -6,6 +8,26 @@ function metricNumber(n:number|null){return n===null?'—':Number(n).toLocaleStr
 function Metric({label,value,note}:{label:string;value:string;note?:string}){
  return <div className="min-w-0 border-b border-neutral-200 px-4 py-4 sm:border-b-0"><p className="text-xs text-neutral-500">{label}</p><p className="mt-1 break-words text-2xl font-semibold tracking-tight text-neutral-900 tabular-nums">{value}</p>{note&&<p className="mt-1 text-xs text-neutral-500">{note}</p>}</div>;
 }
+const balanceCardClass = 'relative min-w-0 overflow-hidden rounded-[24px] bg-[#191b20] p-5 text-white shadow-soft sm:p-7';
+const balanceContentClass = 'relative mt-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]';
+
+function BalanceRow({label,value,separated=false,total=false,warning=false}:{label:string;value:number|null;separated?:boolean;total?:boolean;warning?:boolean}){
+ return <div className={`flex min-w-0 items-baseline justify-between gap-3 ${separated?'border-t border-white/10 pt-3':''}`}>
+  <dt className={`min-w-0 ${total?'font-medium text-white/85':'text-white/65'}`}>{label}</dt>
+  <dd className={`max-w-[58%] shrink-0 break-words text-right font-medium tabular-nums ${total?'text-xl font-semibold text-[#c7f0d7]':warning?'text-amber-200':'text-white'}`}>{total&&value!==null?<AnimatedValue value={value} formatter={formatCurrency}/>:money(value)}</dd>
+ </div>;
+}
+
+export function PedidosYaBalanceSkeleton(){
+ return <div className={`${balanceCardClass} animate-pulse motion-reduce:animate-none`} aria-hidden="true">
+  <div className="flex items-center justify-between"><div className="h-3 w-44 rounded bg-white/10"/><div className="size-10 rounded-[13px] bg-white/10"/></div>
+  <div className={balanceContentClass}>
+   <div className="flex flex-col justify-center gap-3"><div className="h-3 w-36 rounded bg-white/10"/><div className="h-[clamp(2.35rem,5vw,4.15rem)] w-3/4 rounded bg-white/10"/><div className="h-3 w-full rounded bg-white/10"/><div className="h-3 w-2/3 rounded bg-white/10"/></div>
+   <div className="space-y-3 border-t border-white/10 pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">{Array.from({length:5},(_,i)=><div key={i} className={`flex h-5 items-center justify-between gap-3 ${i===2||i===4?'mt-3':''}`}><div className="h-3 w-1/2 rounded bg-white/10"/><div className="h-4 w-1/4 rounded bg-white/10"/></div>)}</div>
+  </div>
+ </div>;
+}
+
 export function PedidosYaMetrics({stats:s,tab}:{stats:Stats;tab:'Resumen'|'Operaciones'}){
  if(tab==='Operaciones')return <section className="grid grid-cols-2 divide-neutral-200 rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 sm:divide-x">
   <Metric label="Preparación promedio" value={s.preparation_minutes==null?'—':metricNumber(s.preparation_minutes)+' min'}/>
@@ -22,9 +44,27 @@ export function PedidosYaMetrics({stats:s,tab}:{stats:Stats;tab:'Resumen'|'Opera
  const listed=charges.every(([,v])=>v!==null)?roundMoney(charges.reduce((sum,[,v])=>sum+(v??0),0)):null;
  const difference=deduction!==null&&listed!==null?roundMoney(deduction-listed):null;
  return <div className="space-y-5">
- <section className="grid gap-5 rounded-xl border border-neutral-200 bg-white p-5 lg:grid-cols-[1fr_1fr]">
-  <div className="min-w-0 rounded-xl bg-[#f0faf4] p-5"><p className="text-sm font-medium text-emerald-900">Ingreso neto final · PedidosYa</p><p className="mt-2 break-words text-3xl font-semibold tracking-tight text-emerald-800 tabular-nums sm:text-4xl">{money(net)}</p><p className="mt-2 text-xs text-emerald-900">Luego de comisiones, impuestos, descuentos y ajustes del reporte. Se suma a Reportes; no descuenta costos de elaboración.</p>{net===null&&<p role="alert" className="mt-3 text-sm text-amber-800">Falta el ingreso informado de {s.total-s.platform_count} pedidos. No se suma un neto incompleto.</p>}</div>
-  <dl className="space-y-3 text-sm"><div className="flex justify-between gap-3"><dt>Facturación de entregados</dt><dd className="font-medium tabular-nums">{money(gross)}</dd></div><div className="flex justify-between gap-3"><dt>Deducciones netas de entregados</dt><dd className="font-medium tabular-nums">{money(deduction)}</dd></div><div className="flex justify-between gap-3 border-t border-neutral-100 pt-3"><dt>Ingreso neto de entregados</dt><dd className="font-semibold tabular-nums">{money(deliveredNet)}</dd></div><div className="flex justify-between gap-3"><dt>Ajustes de cancelados / otros estados</dt><dd className="font-medium tabular-nums">{money(otherAdjustments)}</dd></div><div className="flex justify-between gap-3 border-t border-neutral-200 pt-3 font-semibold"><dt>Neto final</dt><dd className="tabular-nums text-emerald-700">{money(net)}</dd></div></dl>
+ <section aria-label="Balance comercial de PedidosYa" className={balanceCardClass}>
+  <div className="pointer-events-none absolute -right-16 -top-20 h-60 w-60 rounded-full bg-central-orange/10 blur-[60px]" aria-hidden="true"/>
+  <header className="relative flex items-center justify-between gap-3">
+   <h2 className="text-[11px] font-semibold uppercase tracking-[.14em] text-white/55">Balance comercial · PedidosYa</h2>
+   <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[13px] border border-white/10 bg-white/[.08] text-white/85" aria-hidden="true"><CircleDollarSign size={20} strokeWidth={1.7}/></div>
+  </header>
+  <div className={balanceContentClass}>
+   <div className="flex min-w-0 flex-col justify-center">
+    <p className="text-[13px] font-medium text-white/65">Ingreso neto final · PedidosYa</p>
+    <p className="mt-2 break-words text-[clamp(2.35rem,5vw,4.15rem)] font-semibold leading-none tracking-[-.06em] tabular-nums text-[#c7f0d7]">{net===null?'—':<AnimatedValue value={net} formatter={formatCurrency}/>}</p>
+    <p className="mt-4 max-w-lg text-xs leading-relaxed text-white/60">Luego de comisiones, impuestos, descuentos y ajustes del reporte. Se suma a Reportes; no descuenta costos de elaboración.</p>
+    {net===null&&<p role="alert" className="mt-3 text-sm text-amber-200">Falta el ingreso informado de {s.total-s.platform_count} pedidos. No se suma un neto incompleto.</p>}
+   </div>
+   <dl className="min-w-0 space-y-3 border-t border-white/10 pt-5 text-sm lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+    <BalanceRow label="Facturación de entregados" value={gross}/>
+    <BalanceRow label="Deducciones netas de entregados" value={deduction}/>
+    <BalanceRow label="Ingreso neto de entregados" value={deliveredNet} separated/>
+    <BalanceRow label="Ajustes de cancelados / otros estados" value={otherAdjustments} warning={otherAdjustments!==null&&otherAdjustments<0}/>
+    <BalanceRow label="Neto final" value={net} separated total/>
+   </dl>
+  </div>
  </section>
  <section className="grid grid-cols-2 divide-neutral-200 rounded-xl border border-neutral-200 bg-white sm:grid-cols-4 sm:divide-x">
   <Metric label="Pedidos entregados" value={String(s.delivered)} note={s.cancelled+' cancelados'}/>
