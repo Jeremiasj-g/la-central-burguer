@@ -157,14 +157,15 @@ function orderGroupDescriptor(
   }
 
   if (groupBy === 'payment') {
-    return { key: payment, label: payment === 'pedidosya' ? 'PedidosYa' : payment === 'combinado' ? 'Combinado' : payment === 'transferencia' ? 'Transferencia' : 'Efectivo' };
+    const label = reportPaymentLabel(payment);
+    return { key: label === 'Sin dato' ? 'sin-dato' : payment, label };
   }
 
   if (groupBy === 'source') {
     return { key: source, label: formatOrderSource(source) };
   }
 
-  return source === 'pedidosya' ? {key:'pedidosya',label:'PedidosYa'} : { key: delivery, label: delivery === 'delivery' ? 'Delivery' : 'Retiro local' };
+  return { key: delivery, label: delivery === 'delivery' ? 'Delivery' : 'Retiro local' };
 }
 
 function toGroupRows(groups: Map<string, MutableGroup>, totalRevenue: number): ReportGroupRow[] {
@@ -182,11 +183,14 @@ function toGroupRows(groups: Map<string, MutableGroup>, totalRevenue: number): R
     }))
     .sort((a, b) => {
       const chronological = /^\d{4}-\d{2}/.test(a.key) && /^\d{4}-\d{2}/.test(b.key);
-      return chronological ? b.key.localeCompare(a.key) : b.revenue - a.revenue;
+      return chronological ? b.key.localeCompare(a.key) : (b.revenue ?? 0) - (a.revenue ?? 0);
     });
 }
 
 export function groupReport(dataset: ReportDataset, groupBy: ReportGroupBy): ReportGroupRow[] {
+  const internalBreakdown = groupBy === 'payment' || groupBy === 'delivery';
+  // Neither payment nor delivery is inferred from the external sales channel.
+  if (internalBreakdown) dataset = { ...dataset, orders: dataset.orders.filter(order => order.source !== 'pedidosya') };
   const validOrders = dataset.orders.filter((order) => order.status !== 'cancelado');
   const validIds = new Set(validOrders.map((order) => order.id));
   const totalRevenue = validOrders.reduce((total, order) => total + order.total, 0);
@@ -252,7 +256,43 @@ export function groupReport(dataset: ReportDataset, groupBy: ReportGroupBy): Rep
     groups.set(descriptor.key, current);
   }
 
-  return toGroupRows(groups, totalRevenue);
+  const rows = toGroupRows(groups, totalRevenue);
+  const py = dataset.pedidosYaFinance;
+  if (groupBy === 'source') {
+    const sourceNet = getInternalNetBySource(dataset);
+    for (const row of rows) row.netRevenue = sourceNet.get(row.key) ?? 0;
+  }
+  if (internalBreakdown || !py?.orders) return rows;
+  const temporal = ['day','week','month'].includes(groupBy);
+  const externalGroups = new Map<string, { label: string; orders: number; cancelled: number; gross: number | null }>();
+  if (temporal) {
+    for (const day of py.daily) {
+      const descriptor = orderGroupDescriptor(day.day+'T12:00:00Z', groupBy, 'pedidosya', 'pedidosya', 'pedidosya');
+      const group = externalGroups.get(descriptor.key) ?? {label:descriptor.label,orders:0,cancelled:0,gross:0};
+      group.orders += day.delivered;
+      group.cancelled += day.cancelled;
+      group.gross = group.gross === null || (day.delivered > 0 && py.gross === null) ? null : group.gross + (day.gross ?? 0);
+      externalGroups.set(descriptor.key,group);
+    }
+  } else {
+    externalGroups.set('pedidosya',{label:'PedidosYa',orders:py.delivered,cancelled:py.cancelled,gross:py.gross});
+  }
+  for (const [key, external] of externalGroups) {
+    let row = rows.find(row=>row.key===key);
+    if (!row) {
+      row={key,label:external.label,orders:0,cancelledOrders:0,units:0,revenue:0,deliveryRevenue:0,averageTicket:0,share:0};
+      rows.push(row);
+    }
+    row.orders += external.orders;
+    row.cancelledOrders += external.cancelled;
+    row.units = null; // No catálogo ni cantidades vinculadas en esta versión.
+    row.revenue = row.revenue === null || external.gross === null ? null : row.revenue + external.gross;
+    row.averageTicket = row.revenue === null ? null : row.orders ? row.revenue / row.orders : 0;
+    if (groupBy==='source') row.netRevenue=py.net;
+  }
+  const combinedGross = py.gross === null ? null : totalRevenue + py.gross;
+  for (const row of rows) row.share=combinedGross===null||row.revenue===null?null:combinedGross?row.revenue/combinedGross:0;
+  return rows.sort((a,b)=>temporal?b.key.localeCompare(a.key):a.revenue===null?(b.revenue===null?a.key.localeCompare(b.key):1):b.revenue===null?-1:b.revenue-a.revenue);
 }
 
 export const REPORT_GROUP_LABELS: Record<ReportGroupBy, string> = {
@@ -266,5 +306,29 @@ export const REPORT_GROUP_LABELS: Record<ReportGroupBy, string> = {
   source: 'Origen de venta',
 };
 
-export function reportPaymentLabel(payment:string){return payment==='pedidosya'?'PedidosYa':payment==='combinado'?'Combinado':payment==='transferencia'?'Transferencia':payment==='efectivo'?'Efectivo':'Sin dato';}
-export function reportDeliveryLabel(order:{source:string;deliveryMethod:string}){return order.source==='pedidosya'?'PedidosYa':order.deliveryMethod==='delivery'?'Delivery':'Retiro local';}
+export function reportPaymentLabel(payment:string){return payment==='combinado'?'Combinado':payment==='transferencia'?'Transferencia':payment==='efectivo'?'Efectivo':'Sin dato';}
+export function reportDeliveryLabel(order:{source:string;deliveryMethod:string}){return order.source==='pedidosya'?'Sin dato':order.deliveryMethod==='delivery'?'Delivery':'Retiro local';}
+
+/** Internal channel totals after the same settled commissions as the financial balance. */
+function getInternalNetBySource(dataset: ReportDataset) {
+  const bySource = new Map<string, number>();
+  const orders = new Map(dataset.orders.filter(order=>order.status!=='cancelado').map(order=>[order.id,order]));
+  for(const order of orders.values()) bySource.set(order.source,(bySource.get(order.source)??0)+order.total);
+  for(const commission of dataset.settledDeliveryCommissions){
+    const order=orders.get(commission.orderId);
+    if(order) bySource.set(order.source,(bySource.get(order.source)??0)-commission.amount);
+  }
+  return bySource;
+}
+
+export function getNetSourceSegments(dataset: ReportDataset) {
+  if (dataset.pedidosYaFinance?.net == null) return [];
+  const sources=getInternalNetBySource(dataset);
+  // Imported platform records are the sole PedidosYa financial source.
+  sources.set('pedidosya',dataset.pedidosYaFinance.net);
+  const keys=['web','admin','import',...Array.from(sources.keys()).filter(key=>!['web','admin','import','pedidosya'].includes(key)),'pedidosya'];
+  return keys.flatMap(key=>{
+    const amount=sources.get(key)??0;
+    return amount===0?[]:[{key,label:['web','admin','import','pedidosya'].includes(key)?formatOrderSource(key):key,amount:Math.round(amount*100)/100}];
+  });
+}

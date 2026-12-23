@@ -1,3 +1,4 @@
+import { getPedidosYaFinance } from '@/features/pedidosya/services/pedidosya.service';
 import { reportRange } from '../utils/report-dates.utils';
 import { requireSupabaseConfigured } from '@/lib/config/env';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -83,8 +84,10 @@ function sanitizeSearch(search: string) {
   return search.trim().replace(/[,%()]/g, ' ').replace(/\s+/g, ' ');
 }
 
-function filteredOrders(filters:ReportFilters,count=false) {
+function filteredOrders(filters:ReportFilters,count=false,includeLegacy=false) {
   let query=getSupabaseBrowserClient().from('orders').select('*',count?{count:'exact'}:undefined);
+  // Imported PedidosYa is the sole financial source for that channel. Preserve old manual rows in raw history.
+  if (!includeLegacy) query=query.neq('source','pedidosya');
   if (!filters.allTime) {
     const range=reportRange(filters.from,filters.to);
     query=query.gte('created_at',range.from).lt('created_at',range.to);
@@ -96,7 +99,6 @@ function filteredOrders(filters:ReportFilters,count=false) {
   if (filters.paymentMethod === 'combinado') query = query.eq('payment_preference', 'combinado');
   else if (filters.paymentMethod === 'efectivo') query = query.eq('payment_method','efectivo').or('payment_preference.is.null,payment_preference.neq.combinado');
   else if (filters.paymentMethod === 'transferencia') query = query.eq('payment_method','transferencia').or('payment_preference.is.null,payment_preference.neq.combinado');
-  else if (filters.paymentMethod === 'pedidosya') query = query.eq('payment_method','pedidosya');
   if (filters.deliveryMethod !== 'all') query = query.eq('delivery_method', filters.deliveryMethod).neq('source','pedidosya');
   if (filters.source && filters.source !== 'all') query = query.eq('source', filters.source);
 
@@ -108,12 +110,12 @@ function filteredOrders(filters:ReportFilters,count=false) {
   return query;
 }
 
-async function fetchOrders(filters: ReportFilters): Promise<ReportOrder[]> {
+async function fetchOrders(filters: ReportFilters, includeLegacy=false): Promise<ReportOrder[]> {
   const rows: OrderRow[] = [];
   let offset = 0;
 
   while (true) {
-    const query=filteredOrders(filters).order('created_at',{ascending:false}).order('id',{ascending:false});
+    const query=filteredOrders(filters,false,includeLegacy).order('created_at',{ascending:false}).order('id',{ascending:false});
 
     const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1);
     if (error) throw new Error(error.message);
@@ -342,7 +344,7 @@ export async function getReportOrdersPage(
   };
 }
 
-export async function getReportData(filters: ReportFilters): Promise<ReportDataset> {
+export async function getReportData(filters: ReportFilters, includeLegacy=false): Promise<ReportDataset> {
   requireSupabaseConfigured('generar reportes');
 
   if (!filters.allTime && (!filters.from || !filters.to)) {
@@ -353,13 +355,13 @@ export async function getReportData(filters: ReportFilters): Promise<ReportDatas
     throw new Error('La fecha desde no puede ser posterior a la fecha hasta.');
   }
 
-  const orders = await fetchOrders(filters);
+  const [orders, pedidosYaFinance] = await Promise.all([fetchOrders(filters,includeLegacy), includeLegacy ? Promise.resolve(undefined) : getPedidosYaFinance(filters)]);
   const [items, settledDeliveryCommissions] = await Promise.all([
     fetchItems(orders.map((order) => order.id)),
     fetchSettledDeliveryCommissions(orders),
   ]);
 
-  return { orders, items: await resolveMissingCategoryNames(items), settledDeliveryCommissions };
+  return { orders, items: await resolveMissingCategoryNames(items), settledDeliveryCommissions, pedidosYaFinance };
 }
 
 export async function getCompleteReportData(): Promise<ReportDataset> {
@@ -371,7 +373,7 @@ export async function getCompleteReportData(): Promise<ReportDataset> {
     paymentMethod: 'all',
     deliveryMethod: 'all',
     search: '',
-  });
+  }, true);
 }
 
 /** Collection dates are independent of order creation dates. No presumed legacy receipts. */

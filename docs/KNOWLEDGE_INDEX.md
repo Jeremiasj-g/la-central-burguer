@@ -17,6 +17,7 @@ Cada ficha contiene alcance, historias de usuario retrospectivas, reglas, contra
 - [Descuentos y campañas](business/promociones.md)
 - [Pedidos y checkout](business/pedidos-checkout.md)
 - [Venta mostrador y canales](business/ventas.md)
+- [PedidosYa: importación oficial, ingreso neto e integridad](pedidosya-v2.md)
 - [Cobros y saldos](business/cobros.md)
 - [Delivery y reparto](business/delivery.md)
 - [Clientes y cuentas](business/clientes.md)

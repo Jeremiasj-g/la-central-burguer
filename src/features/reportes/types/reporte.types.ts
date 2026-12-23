@@ -24,7 +24,7 @@ export interface ReportFilters {
   to: string;
   allTime: boolean;
   status: ReportStatusFilter;
-  paymentMethod: 'all' | OrderPaymentMethodCode | 'combinado';
+  paymentMethod: 'all' | Exclude<OrderPaymentMethodCode, 'pedidosya'> | 'combinado';
   deliveryMethod: 'all' | DeliveryMethod;
   source?: ReportSourceFilter;
   search: string;
@@ -96,6 +96,7 @@ export interface ReportSettledDeliveryCommission {
 }
 
 export interface ReportDataset {
+  pedidosYaFinance?: import('@/features/pedidosya/utils/pedidosya-finance.utils').PedidosYaFinance;
   orders: ReportOrder[];
   items: ReportItem[];
   settledDeliveryCommissions: ReportSettledDeliveryCommission[];
@@ -126,11 +127,12 @@ export interface ReportGroupRow {
   label: string;
   orders: number;
   cancelledOrders: number;
-  units: number;
-  revenue: number;
+  units: number | null;
+  revenue: number | null;
   deliveryRevenue: number;
-  averageTicket: number;
-  share: number;
+  averageTicket: number | null;
+  share: number | null;
+  netRevenue?: number | null;
 }
 
 export interface ReportPresetRange {

@@ -1,3 +1,4 @@
+import { combinedFinancialNet } from '@/features/pedidosya/utils/pedidosya-finance.utils';
 import { businessDay, businessHour } from './report-dates.utils';
 import { summarizePromotionSales } from './report-promotions.utils';
 import { analyzeProductMargins, buildProductMarginExportRows } from './product-margin.utils';
@@ -293,18 +294,20 @@ function groupRows(rows: ReportGroupRow[]) {
     cancelados: row.cancelledOrders,
     unidades: row.units,
     facturacion: row.revenue,
+    neto: row.netRevenue ?? null,
     ticket: row.averageTicket,
     participacion: row.share,
   }));
 }
 
-function groupColumns(firstHeader = 'Grupo'): ExportColumn[] {
+function groupColumns(firstHeader = 'Grupo', showNet=false): ExportColumn[] {
   return [
     { header: firstHeader, key: 'grupo', width: 30 },
     { header: 'Pedidos', key: 'pedidos', width: 12, kind: 'number' },
     { header: 'Cancelados', key: 'cancelados', width: 12, kind: 'number' },
     { header: 'Unidades', key: 'unidades', width: 12, kind: 'number' },
-    { header: 'Facturación', key: 'facturacion', width: 16, kind: 'currency' },
+    { header: 'Facturación bruta', key: 'facturacion', width: 19, kind: 'currency' },
+    ...(showNet ? [{header:'Ingreso neto',key:'neto',width:19,kind:'currency' as const}] : []),
     { header: 'Ticket medio', key: 'ticket', width: 16, kind: 'currency' },
     { header: 'Participación', key: 'participacion', width: 14, kind: 'percent' },
   ];
@@ -323,9 +326,12 @@ function buildSheets(
   const orderMap = new Map(dataset.orders.map((order) => [order.id, order]));
 
   const summaryRows: Record<string, CellValue>[] = [
-    {indicador:'Facturación bruta',valor:summary.grossRevenue},
+    {indicador:'Facturación bruta interna',valor:summary.grossRevenue},
     {indicador:'Comisiones liquidadas de Delivery',valor:summary.settledDeliveryCommission},
-    { indicador: 'Facturación neta', valor: summary.netRevenue },
+    { indicador: 'Neto de ventas internas', valor: summary.netRevenue },
+    { indicador: 'Ingreso neto final PedidosYa (Excel)', valor: dataset.pedidosYaFinance?.net ?? null },
+    { indicador: 'Ingreso neto acumulado (sin costos de elaboración)', valor: combinedFinancialNet(summary.netRevenue, dataset.pedidosYaFinance?.net) },
+    { indicador: 'PedidosYa con ingreso informado', valor: dataset.pedidosYaFinance ? `${dataset.pedidosYaFinance.known} / ${dataset.pedidosYaFinance.orders}` : null },
     { indicador: 'Pedidos válidos', valor: summary.validOrders },
     { indicador: 'Pedidos cancelados', valor: summary.cancelledOrders },
     { indicador: 'Ticket promedio', valor: summary.averageTicket },
@@ -484,9 +490,16 @@ function buildSheets(
     {
       name: 'Consolidado',
       title: `Consolidado por ${REPORT_GROUP_LABELS[groupBy].toLocaleLowerCase('es-AR')}`,
-      subtitle,
-      columns: groupColumns(REPORT_GROUP_LABELS[groupBy]),
+      subtitle: subtitle + (groupBy === 'payment' || groupBy === 'delivery' ? ' · Solo ventas internas' : ''),
+      columns: groupColumns(REPORT_GROUP_LABELS[groupBy],groupBy==='source'),
       rows: groupRows(groupReport(dataset, groupBy)),
+    },
+    {
+      name: 'Origen de venta',
+      title: 'Consolidado por origen de venta',
+      subtitle,
+      columns: groupColumns('Origen de venta',true),
+      rows: groupRows(groupReport(dataset,'source')),
     },
     {
       name: 'Productos',
@@ -505,14 +518,14 @@ function buildSheets(
     {
       name: 'Medios de pago',
       title: 'Consolidado por método de pago',
-      subtitle,
+      subtitle: subtitle + ' · Solo ventas internas',
       columns: groupColumns('Método de pago'),
       rows: groupRows(groupReport(dataset, 'payment')),
     },
     {
       name: 'Entregas',
       title: 'Consolidado por tipo de entrega',
-      subtitle,
+      subtitle: subtitle + ' · Solo ventas internas',
       columns: groupColumns('Tipo de entrega'),
       rows: groupRows(groupReport(dataset, 'delivery')),
     },

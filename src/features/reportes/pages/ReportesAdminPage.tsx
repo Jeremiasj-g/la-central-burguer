@@ -21,6 +21,7 @@ import {
 import { toast } from 'react-toastify';
 import { adminTabClass, adminTabListClass } from '@/shared/components/ui/admin-tab.styles';
 import { AnimatedValue } from '@/shared/components/ui/AnimatedValue';
+import { FinancialDistributionBar } from '@/shared/components/ui/FinancialDistributionBar';
 import { Button } from '@/shared/components/ui/Button';
 import { useBusinessConfig } from '@/features/configuracion/hooks/useBusinessConfig';
 import { ReportCharts } from '../components/ReportCharts';
@@ -49,7 +50,9 @@ import {
   getPresetRange,
   getReportSummary,
   groupReport,
+  getNetSourceSegments,
 } from '../utils/reportes.utils';
+import { combinedFinancialNet, type PedidosYaFinance } from '@/features/pedidosya/utils/pedidosya-finance.utils';
 import { reportRange } from '../utils/report-dates.utils';
 import { exportRawDataToExcel, exportReportToExcel, exportProductMarginsToExcel } from '../utils/xlsx-export.utils';
 
@@ -65,6 +68,9 @@ function createDefaultFilters(): ReportFilterState {
   };
 }
 
+const REPORT_ANIMATION_MS = 850;
+const financialCurrency = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 function FinancialOverview({
   grossRevenue,
   netRevenue,
@@ -74,6 +80,8 @@ function FinancialOverview({
   cancelledCount,
   cancelledAmount,
   cancellationsLoading,
+  pedidosYaFinance,
+  netSegments,
 }: {
   grossRevenue: number;
   netRevenue: number;
@@ -83,8 +91,14 @@ function FinancialOverview({
   cancelledCount: number;
   cancelledAmount: number;
   cancellationsLoading: boolean;
+  pedidosYaFinance: PedidosYaFinance | undefined;
+  netSegments: ReturnType<typeof getNetSourceSegments>;
 }) {
   const productRevenue = grossRevenue - deliveryRevenue;
+  const platformNet = pedidosYaFinance?.net;
+  const combinedNet = combinedFinancialNet(netRevenue, platformNet);
+  const colors: Record<string,string>={web:'#7890a8',admin:'#dca75d',import:'#a998ca',pedidosya:'#EC0050'};
+  const showDistribution=combinedNet!==null&&combinedNet>0&&netSegments.length>0&&netSegments.every(segment=>segment.amount>=0);
 
   return (
     <section aria-label="Balance de facturación" className="relative flex min-w-0 flex-col overflow-hidden rounded-[24px] bg-[#191b20] p-5 text-white shadow-soft sm:p-7 lg:min-h-[340px]">
@@ -100,9 +114,9 @@ function FinancialOverview({
       </div>
 
       <div className="relative mt-8 min-w-0">
-        <p className="text-[13px] font-medium text-white/65">Facturación bruta acumulada</p>
+        <p className="text-[13px] font-medium text-white/65">Facturación bruta interna</p>
         <p className="mt-2 break-words text-[clamp(2.45rem,5vw,4.15rem)] font-semibold leading-none tracking-[-.06em] [font-variant-numeric:tabular-nums]">
-          <AnimatedValue value={grossRevenue} formatter={formatCurrency} duration={200} />
+          <AnimatedValue value={grossRevenue} formatter={formatCurrency} duration={REPORT_ANIMATION_MS} />
         </p>
         <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-white/50">
           <ArrowUpRight size={13} className="text-central-orange" />
@@ -112,9 +126,9 @@ function FinancialOverview({
 
       <div className="relative mt-8 grid min-w-0 grid-cols-1 gap-5 border-t border-white/10 pt-5 sm:grid-cols-2 lg:mt-auto lg:pt-6">
         <div className="min-w-0">
-          <p className="text-[11px] text-white/50">Neto tras comisiones de delivery</p>
+          <p className="text-[11px] text-white/50">Neto interno tras comisiones de delivery</p>
           <p className="mt-1.5 break-words text-[clamp(1.55rem,2.5vw,2.1rem)] font-semibold leading-tight tracking-[-.045em] text-[#c7f0d7] [font-variant-numeric:tabular-nums]">
-            <AnimatedValue value={netRevenue} formatter={formatCurrency} duration={200} />
+            <AnimatedValue value={netRevenue} formatter={formatCurrency} duration={REPORT_ANIMATION_MS} />
           </p>
         </div>
         <div className="grid min-w-0 grid-cols-2 gap-3 border-t border-white/10 pt-4 sm:border-l sm:border-t-0 sm:py-1 sm:pl-5">
@@ -129,12 +143,24 @@ function FinancialOverview({
         </div>
       </div>
       <div className="relative mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
-        <span className="inline-flex items-center gap-2 text-[11px] text-white/60"><Ban size={14} className="text-amber-300" /> Pedidos cancelados</span>
+        <span className="inline-flex items-center gap-2 text-[11px] text-white/60"><Ban size={14} className="text-amber-300" /> Pedidos cancelados internos</span>
         <span className="text-right text-[12px] font-semibold tabular-nums text-amber-200">{cancellationsLoading ? '—' : `${formatNumber(cancelledCount)} · ${formatCurrency(cancelledAmount)}`}</span>
       </div>
-      <p className="relative mt-3 text-[10px] text-white/35">
-        Neto = facturación bruta menos comisiones de delivery liquidadas ({formatCurrency(settledDeliveryCommission)}).
-      </p>
+      <div className="relative mt-4 border-t border-white/10 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-white/65">Ingreso neto final de PedidosYa</span><span className="text-sm font-semibold tabular-nums">{platformNet == null ? '—' : <AnimatedValue value={platformNet} formatter={value => financialCurrency.format(value)} duration={REPORT_ANIMATION_MS} />}</span></div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium text-white/85">Ingreso neto acumulado</span><span className="text-2xl font-semibold text-[#c7f0d7] tabular-nums">{combinedNet === null ? '—' : <AnimatedValue value={combinedNet} formatter={value => financialCurrency.format(value)} duration={REPORT_ANIMATION_MS} />}</span></div>
+        {showDistribution&&<div className="mt-4">
+          <FinancialDistributionBar
+            segments={netSegments.map(segment=>({...segment,color:colors[segment.key]??'#9ca3af'}))}
+            total={combinedNet}
+            formatAmount={value=>financialCurrency.format(value)}
+            duration={REPORT_ANIMATION_MS}
+          />
+        </div>}
+        {combinedNet!==null&&netSegments.some(segment=>segment.amount<0)&&<p className="mt-3 text-xs text-white/60">Hay ajustes netos negativos; no se representa una distribución porcentual.</p>}
+        {pedidosYaFinance && platformNet===null && <p role="alert" className="mt-2 text-xs text-amber-200">Faltan importes netos de PedidosYa; no se presenta un total incompleto.</p>}
+        <p className="mt-2 text-[11px] text-white/55">Neto interno tras las comisiones ya liquidadas ({formatCurrency(settledDeliveryCommission)}) más el neto del Excel de PedidosYa, incluidos los ajustes por cancelaciones. No descuenta costos de elaboración ni confirma depósitos.</p>
+      </div>
     </section>
   );
 }
@@ -155,7 +181,7 @@ function MetricCard({ label, value, detail, icon: Icon, formatter }: {
         <p className="min-w-0 text-[11px] font-medium leading-4 text-neutral-500">{label}</p>
       </div>
       <p className="mt-3 break-words text-[clamp(1.25rem,1.8vw,1.7rem)] font-semibold leading-tight tracking-[-.045em] text-neutral-900 [font-variant-numeric:tabular-nums]">
-        {value === null ? '—' : <AnimatedValue value={value} formatter={formatter} duration={200} />}
+        {value === null ? '—' : <AnimatedValue value={value} formatter={formatter} duration={REPORT_ANIMATION_MS} />}
       </p>
       <p className="mt-1 text-[11px] leading-4 text-neutral-400">{detail}</p>
     </article>
@@ -204,6 +230,7 @@ export function ReportesAdminPage() {
     const orders = data.orders.filter((order) => order.source === source);
     const orderIds = new Set(orders.map((order) => order.id));
     return {
+      ...data,
       orders,
       items: data.items.filter((item) => orderIds.has(item.orderId)),
       settledDeliveryCommissions: data.settledDeliveryCommissions.filter((commission) => orderIds.has(commission.orderId)),
@@ -284,7 +311,7 @@ export function ReportesAdminPage() {
 
   async function handleExport(mode: ReportExportMode) {
     if (mode !== 'raw' && (!isCurrent || isLoading || error)) return void toast.warning('Actualizá el reporte antes de exportar.');
-    if (mode !== 'raw' && !filteredData.orders.length) return void toast.info('No hay datos para exportar con los filtros seleccionados.');
+    if (mode !== 'raw' && !filteredData.orders.length && (mode !== 'analytical' || !filteredData.pedidosYaFinance?.orders)) return void toast.info('No hay datos para exportar con los filtros seleccionados.');
     setExportingMode(mode);
     try {
       if (mode === 'raw') {
@@ -298,7 +325,8 @@ export function ReportesAdminPage() {
         setExportDialogOpen(false);
         return;
       }
-      const exportFilters = appliedFilters.allTime && earliestOrderDate ? { ...appliedFilters, from: formatDateInput(earliestOrderDate), to: formatDateInput(new Date()) } : appliedFilters;
+      const firstDates = [earliestOrderDate ? formatDateInput(earliestOrderDate) : null, filteredData.pedidosYaFinance?.firstDate].filter((date): date is string => !!date).sort();
+      const exportFilters = appliedFilters.allTime && firstDates.length ? { ...appliedFilters, from: firstDates[0], to: formatDateInput(new Date()) } : appliedFilters;
       if (mode === 'margins') {
         exportProductMarginsToExcel({ dataset: filteredData, filters: exportFilters, businessName: config?.businessName ?? 'La Central Burger' });
       } else {
@@ -314,7 +342,7 @@ export function ReportesAdminPage() {
   }
 
   const periodDescription = appliedFilters.allTime
-    ? earliestOrderDate ? `Histórico completo · desde el ${formatReportDate(earliestOrderDate)} hasta hoy` : 'Histórico completo · sin pedidos registrados'
+    ? 'Histórico completo · todos los períodos registrados'
     : `Período aplicado: ${formatReportDate(`${appliedFilters.from}T12:00:00`)} al ${formatReportDate(`${appliedFilters.to}T12:00:00`)}`;
 
   const hasPendingChanges = JSON.stringify(draftFilters) !== JSON.stringify(appliedFilters);
@@ -366,6 +394,8 @@ export function ReportesAdminPage() {
           cancelledCount={cancelledOrders.length}
           cancelledAmount={cancelledAmount}
           cancellationsLoading={cancellationsLoading}
+          pedidosYaFinance={isCurrent && !error ? filteredData.pedidosYaFinance : undefined}
+          netSegments={isCurrent && !error ? getNetSourceSegments(filteredData) : []}
         />
         <ReportFilters
           filters={draftFilters}
@@ -387,12 +417,12 @@ export function ReportesAdminPage() {
       </div>
 
       <section aria-label="Indicadores del período" className={metricStripClass+' mt-5 lg:grid-cols-3 2xl:grid-cols-6'}>
-        <MetricCard label="Pedidos válidos" value={summary.validOrders} detail={`${formatNumber(summary.totalOrders)} seleccionados`} icon={ShoppingBag} formatter={formatNumber} />
+        <MetricCard label="Pedidos internos válidos" value={summary.validOrders} detail={`${formatNumber(summary.totalOrders)} seleccionados`} icon={ShoppingBag} formatter={formatNumber} />
         <MetricCard label="Ticket promedio" value={summary.averageTicket} detail="Por pedido válido" icon={ReceiptText} formatter={formatCurrency} />
-        <MetricCard label="Unidades vendidas" value={summary.unitsSold} detail="Productos vendidos" icon={PackageCheck} formatter={formatNumber} />
+        <MetricCard label="Unidades internas vendidas" value={summary.unitsSold} detail="Productos vendidos" icon={PackageCheck} formatter={formatNumber} />
         <MetricCard label="Delivery cobrado" value={summary.deliveryRevenue} detail="Incluido en facturación" icon={Truck} formatter={formatCurrency} />
         <MetricCard label="Comisiones liquidadas" value={summary.settledDeliveryCommission} detail="Marcadas como pagadas" icon={WalletCards} formatter={formatCurrency} />
-        <MetricCard label="Cancelaciones" value={summary.cancelledOrders} detail={`${(summary.cancellationRate * 100).toFixed(1)}% de los pedidos`} icon={Ban} formatter={formatNumber} />
+        <MetricCard label="Cancelaciones internas" value={summary.cancelledOrders} detail={`${(summary.cancellationRate * 100).toFixed(1)}% de los pedidos`} icon={Ban} formatter={formatNumber} />
       </section>
 
       <section aria-label="Cobros confirmados" className="mt-6">
@@ -410,7 +440,8 @@ export function ReportesAdminPage() {
 
       <section className="mb-5 mt-9 flex min-w-0 flex-col gap-2">
         <div className="min-w-0">
-          <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis</h2>
+          <h2 className="text-[21px] font-semibold tracking-[-.035em] text-neutral-950">Análisis de ventas</h2>
+          <p className="mt-1 text-xs text-neutral-500">El consolidado por fecha y origen incluye PedidosYa. Los análisis de pago, entrega, productos, promociones y rentabilidad corresponden únicamente a ventas internas.</p>
 
         </div>
         <div role="tablist" aria-label="Vistas del análisis" className={adminTabListClass+' justify-start'}>
@@ -471,7 +502,8 @@ export function ReportesAdminPage() {
 
       <ReportExportDialog
         open={exportDialogOpen}
-        hasFilteredData={isCurrent && !error && Boolean(filteredData.orders.length)}
+        hasFilteredData={isCurrent && !error && Boolean(filteredData.orders.length || filteredData.pedidosYaFinance?.orders)}
+        hasMarginData={Boolean(filteredData.orders.length)}
         exportingMode={exportingMode}
         onClose={() => { if (!exportingMode) setExportDialogOpen(false); }}
         onExport={(mode) => void handleExport(mode)}

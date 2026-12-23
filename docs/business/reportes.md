@@ -18,14 +18,14 @@
 - Margen bruto histórico sobre cobertura = ingresos de líneas con snapshot completo menos sus costos históricos. Porcentaje = margen / ingresos cubiertos × 100 cuando denominador positivo.
 - analyzeProductMargins informa ingresos/unidades sin cobertura; costo unitario sólo si todas las unidades están cubiertas; backfill se identifica como estimado.
 - La recaudación confirmada se obtiene por fecha de cobro, no de venta; no equivale a utilidad neta.
-- Filtro de entrega excluye PedidosYa. Comisiones de reparto liquidadas se consultan separadamente; no descontar costos no observados arbitrariamente.
+- Desde la primera versión de [PedidosYa](../pedidosya-v2.md), el canal externo se integra por origen y período. El neto oficial incluye ajustes de cancelaciones; no equivale a utilidad ni a un depósito confirmado. Los pedidos externos no se convierten en ventas internas ni aportan unidades, costos o métodos de pago/entrega. Los filtros de pago y entrega excluyen el canal externo; el origen PedidosYa no combina esos filtros. Comisiones de reparto liquidadas se consultan separadamente; no descontar costos no observados arbitrariamente.
 - Exportación de margen genera filas por línea con fechas Argentina; no tomar precios actuales como históricos.
 
 ## Contratos funcionales
 
 | Operación | Entrada / condición | Resultado / error |
 | --- | --- | --- |
-| Consultar dataset | ReportFilters | ReportDataset: orders, items, settledDeliveryCommissions |
+| Consultar dataset | ReportFilters | ReportDataset: orders, items, settledDeliveryCommissions, pedidosYaFinance |
 | Paginar pedidos | filtros y paginación | filas, total |
 | Calcular margen | ReportDataset | ProductMarginAnalysis con cobertura y filas |
 | Consultar cobros confirmados | período | resumen RPC admin_payment_collections_summary |

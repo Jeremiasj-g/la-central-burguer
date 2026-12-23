@@ -4,10 +4,10 @@ Clasificación interna; no enviar a proveedores. Auditoría estática del códig
 
 ## Lecturas
 
-`getReportData(filters: ReportFilters): Promise<ReportDataset>` retorna orders, items, settledDeliveryCommissions. `getReportOrdersPage` aplica filtros y pagina órdenes; `getCompleteReportData` conserva todos los estados para exportación/consulta completa. No usar página parcial para calcular agregado histórico. `getConfirmedPaymentCollections` llama a admin_payment_collections_summary con from_ts/to_ts; mide movimientos de cobro, no ingreso por creación de pedido.
+`getReportData(filters: ReportFilters): Promise<ReportDataset>` retorna orders, items, settledDeliveryCommissions y el agregado externo PedidosYa. `getReportOrdersPage` aplica filtros y pagina órdenes; `getCompleteReportData` conserva todos los estados para exportación/consulta completa. No usar página parcial para calcular agregado histórico. `getConfirmedPaymentCollections` llama a admin_payment_collections_summary con from_ts/to_ts; mide movimientos de cobro, no ingreso por creación de pedido.
 
 - status valid excluye cancelado; aceptado exacto y cancelado exacto disponibles; all no restringe. Pendiente no se excluye de valid por defecto. Filtros de fecha y origen deben mantenerse al comparar.
-- paymentMethod combinado usa payment_preference; efectivo/transferencia excluyen combinado; pedidosya se distingue. Filtro específico deliveryMethod excluye PedidosYa. No interpretar preferencia como cobro.
+- paymentMethod combinado usa payment_preference; efectivo/transferencia excluyen combinado. PedidosYa se selecciona exclusivamente por origen y se excluye con filtros internos de pago/entrega. El resumen externo agrega el ingreso oficial de todos los estados (incluidos ajustes), sin generar órdenes internas ni imputar costos o unidades. Véase [contrato de importación](../pedidosya-v2.md). No interpretar preferencia como cobro.
 - Los servicios pueden fallar en cualquier etapa de lectura: rechazar resultado incompleto y no informar cero como sustituto.
 
 ## Análisis de margen

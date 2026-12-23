@@ -42,7 +42,6 @@ const PAYMENT_OPTIONS = [
   { value: 'efectivo', label: 'Efectivo' },
   { value: 'transferencia', label: 'Transferencia' },
   { value: 'combinado', label: 'Combinado' },
-  { value: 'pedidosya', label: 'PedidosYa' },
 ] as const;
 
 const DELIVERY_OPTIONS = [
@@ -78,6 +77,7 @@ export function ReportFilters({
 }: ReportFiltersProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const today = todayInArgentina();
+  const isExternalSource = filters.source === 'pedidosya';
 
   function patch(values: Partial<ReportFilters>) {
     onChange({ ...filters, ...values });
@@ -177,9 +177,10 @@ export function ReportFilters({
               />
             </div>
             <div className="min-w-0">
-              <span className={labelClass}>Pago</span>
+              <span className={labelClass}>Pago interno</span>
               <Select
-                aria-label="Método de pago"
+                aria-label="Método de pago interno"
+                disabled={isExternalSource}
                 variant="light"
                 value={filters.paymentMethod}
                 options={PAYMENT_OPTIONS}
@@ -188,9 +189,10 @@ export function ReportFilters({
               />
             </div>
             <div className="min-w-0">
-              <span className={labelClass}>Entrega</span>
+              <span className={labelClass}>Entrega interna</span>
               <Select
-                aria-label="Tipo de entrega"
+                aria-label="Tipo de entrega interna"
+                disabled={isExternalSource}
                 variant="light"
                 value={filters.deliveryMethod}
                 options={DELIVERY_OPTIONS}
@@ -205,10 +207,11 @@ export function ReportFilters({
                 variant="light"
                 value={filters.source ?? 'all'}
                 options={SOURCE_OPTIONS}
-                onValueChange={(source) => patch({ source: source as ReportFilters['source'] })}
+                onValueChange={(source) => patch({ source: source as ReportFilters['source'], ...(source === 'pedidosya' ? { paymentMethod: 'all', deliveryMethod: 'all' } : {}) })}
                 className={compactSelect}
               />
             </div>
+            {(isExternalSource || filters.paymentMethod !== 'all' || filters.deliveryMethod !== 'all') && <p className="col-span-2 text-[11px] leading-4 text-neutral-500">{isExternalSource ? 'Los filtros de pago y entrega no se aplican a PedidosYa.' : 'Los filtros de pago y entrega incluyen solo ventas internas.'}</p>}
             <label className="col-span-2 min-w-0">
               <span className={labelClass}>Buscar pedidos o clientes</span>
               <span className="relative block">
