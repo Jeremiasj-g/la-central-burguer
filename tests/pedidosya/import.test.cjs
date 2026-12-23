@@ -7,6 +7,7 @@ const Module=require('node:module');
 const previous=Module._extensions['.ts'];
 Module._extensions['.ts']=(m,p)=>m._compile(ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,p);
 const {parseCsv,parseAmount,buildRows,autoMapping,uniqueHeaders,suggestHeaderIndex,prepareReportRows,importedPeriod,isOfficialReport,buildOfficialRows,officialHeaders}=require(path.resolve(__dirname,'../../src/features/pedidosya/utils/pedidosya-import.utils.ts'));
+const {officialNet,combineFinance,financeRanges,combinedFinancialNet}=require(path.resolve(__dirname,'../../src/features/pedidosya/utils/pedidosya-finance.utils.ts'));
 if(previous)Module._extensions['.ts']=previous;else delete Module._extensions['.ts'];
 test('CSV con coma decimal y descripción entre comillas',()=>assert.deepEqual(parseCsv('Tienda;Pedido;Monto;Artículos\r\nLocal;001;1.250,50;"Burger; papas"\r\n'),[['Tienda','Pedido','Monto','Artículos'],['Local','001','1.250,50','Burger; papas']]));
 test('Importes locales y faltantes',()=>{assert.equal(parseAmount('$ 1.250,50'),1250.5);assert.equal(parseAmount(''),null);assert.equal(parseAmount('(20,50)'),-20.5);assert.throws(()=>parseAmount('12abc'));});
@@ -49,4 +50,25 @@ test('Formato oficial: encabezados, importes y tiempos cruzando medianoche',()=>
  assert.equal(row.preparation_minutes,15);assert.equal(row.delivery_minutes,28);assert.equal(row.pickup_delivery_minutes,13);
  assert.equal(row.order_hour,23);
  line[10]='';assert.equal(buildOfficialRows(headers,[line])[0].preparation_minutes,null);
+});
+
+test('Neto oficial: entregados de diciembre más cargo por cancelación, sin deducir dos veces',()=>{
+ const delivered={total:7,platform_count:7,platform_income:61069.20,gross_count:7,delivered:7,gross:151400};
+ const cancelled={total:1,platform_count:1,platform_income:-414.43,gross_count:0,delivered:0,gross:null};
+ const december=combineFinance([delivered,cancelled],'2026-12-01');
+ assert.equal(december.net,60654.77);
+ assert.equal(december.gross,151400);
+ assert.equal(combinedFinancialNet(500000,december.net),560654.77);
+ assert.equal(combineFinance([delivered,cancelled,{total:4,platform_count:4,platform_income:17892.01,gross_count:4,delivered:4,gross:61900}],null).net,78546.78);
+});
+test('Neto incompleto no se suma ni se presenta como cero',()=>{
+ assert.equal(officialNet({total:1,platform_count:0,platform_income:null}),null);
+ assert.equal(officialNet({total:0,platform_count:0,platform_income:null}),0);
+ assert.equal(combinedFinancialNet(100,null),null);
+ assert.equal(combinedFinancialNet(100,0),100);
+ assert.equal(combineFinance([{total:2,platform_count:1,platform_income:100,gross_count:1,delivered:2,gross:100}],null).net,null);
+});
+test('Histórico divide períodos inclusivos sin solapamiento',()=>{
+ assert.deepEqual(financeRanges('2024-01-01','2025-01-04'),[{from:'2024-01-01',to:'2025-01-01'},{from:'2025-01-02',to:'2025-01-04'}]);
+ assert.deepEqual(financeRanges('2026-12-01','2026-12-01'),[{from:'2026-12-01',to:'2026-12-01'}]);
 });

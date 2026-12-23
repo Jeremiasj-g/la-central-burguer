@@ -96,6 +96,7 @@ export interface ReportSettledDeliveryCommission {
 }
 
 export interface ReportDataset {
+  pedidosYaFinance?: import('@/features/pedidosya/utils/pedidosya-finance.utils').PedidosYaFinance;
   orders: ReportOrder[];
   items: ReportItem[];
   settledDeliveryCommissions: ReportSettledDeliveryCommission[];

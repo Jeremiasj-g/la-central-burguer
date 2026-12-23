@@ -9,6 +9,7 @@ export type ReportExportMode = 'analytical' | 'margins' | 'raw';
 interface ReportExportDialogProps {
   open: boolean;
   hasFilteredData: boolean;
+  hasMarginData: boolean;
   exportingMode: ReportExportMode | null;
   onClose: () => void;
   onExport: (mode: ReportExportMode) => void;
@@ -77,6 +78,7 @@ function ExportOption({
 export function ReportExportDialog({
   open,
   hasFilteredData,
+  hasMarginData,
   exportingMode,
   onClose,
   onExport,
@@ -123,7 +125,7 @@ export function ReportExportDialog({
           title="Rentabilidad de productos"
           badge="Filtros actuales"
           description="Costo, precio de venta y margen por artículo, con una hoja plana para crear tablas dinámicas."
-          disabled={isExporting || !hasFilteredData}
+          disabled={isExporting || !hasFilteredData || !hasMarginData}
           isLoading={exportingMode === 'margins'}
           featured
           onSelect={onExport}

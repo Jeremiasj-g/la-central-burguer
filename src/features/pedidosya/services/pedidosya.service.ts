@@ -1,3 +1,5 @@
+import { combineFinance, financeRanges } from '../utils/pedidosya-finance.utils';
+import type { ReportFilters } from '@/features/reportes/types/reporte.types';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import type { Json } from '@/lib/supabase/database.types';
 import type { ImportedRow, ImportResult, Report, Revision, SettlementInput, ProductMapping, OrderSort } from '../types/pedidosya.types';
@@ -23,3 +25,24 @@ export async function getReportRows(from:string,to:string,search:string,status:s
 }
 
 export async function getLatestImportedDate(){const r=await client().from('pedidosya_orders').select('ordered_on').order('ordered_on',{ascending:false}).limit(1).maybeSingle();if(r.error)throw new Error(r.error.message);return r.data?.ordered_on??null;}
+
+/** Aggregates imported platform records only, without creating internal sales. */
+export async function getPedidosYaFinance(filters: ReportFilters) {
+ if ((filters.source && filters.source !== 'all' && filters.source !== 'pedidosya') ||
+     !['all','pedidosya'].includes(filters.paymentMethod) || filters.deliveryMethod !== 'all' || filters.status === 'aceptado') {
+   return combineFinance([], null);
+ }
+ const first = await client().from('pedidosya_orders').select('ordered_on').order('ordered_on',{ascending:true}).limit(1).maybeSingle();
+ if(first.error)throw new Error(first.error.message);
+ const firstDate=first.data?.ordered_on??null;
+ if(!firstDate)return combineFinance([],null);
+ const from=filters.allTime||filters.from<firstDate?firstDate:filters.from;
+ const to=filters.allTime?await getLatestImportedDate():filters.to;
+ if(!to || from>to)return combineFinance([],firstDate);
+ const parts=[];
+ for(const range of financeRanges(from,to)){
+   const report=await getReport(range.from,range.to,filters.search,filters.status==='cancelado'?'cancelled':'all',1,{key:'ordered_on',descending:true},1);
+   parts.push(report.stats);
+ }
+ return combineFinance(parts,firstDate);
+}

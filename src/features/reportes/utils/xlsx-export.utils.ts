@@ -1,3 +1,4 @@
+import { combinedFinancialNet } from '@/features/pedidosya/utils/pedidosya-finance.utils';
 import { businessDay, businessHour } from './report-dates.utils';
 import { summarizePromotionSales } from './report-promotions.utils';
 import { analyzeProductMargins, buildProductMarginExportRows } from './product-margin.utils';
@@ -323,9 +324,12 @@ function buildSheets(
   const orderMap = new Map(dataset.orders.map((order) => [order.id, order]));
 
   const summaryRows: Record<string, CellValue>[] = [
-    {indicador:'Facturación bruta',valor:summary.grossRevenue},
+    {indicador:'Facturación bruta interna',valor:summary.grossRevenue},
     {indicador:'Comisiones liquidadas de Delivery',valor:summary.settledDeliveryCommission},
-    { indicador: 'Facturación neta', valor: summary.netRevenue },
+    { indicador: 'Neto de ventas internas', valor: summary.netRevenue },
+    { indicador: 'Ingreso neto final PedidosYa (Excel)', valor: dataset.pedidosYaFinance?.net ?? null },
+    { indicador: 'Ingreso neto acumulado (sin costos de elaboración)', valor: combinedFinancialNet(summary.netRevenue, dataset.pedidosYaFinance?.net) },
+    { indicador: 'PedidosYa con ingreso informado', valor: dataset.pedidosYaFinance ? `${dataset.pedidosYaFinance.known} / ${dataset.pedidosYaFinance.orders}` : null },
     { indicador: 'Pedidos válidos', valor: summary.validOrders },
     { indicador: 'Pedidos cancelados', valor: summary.cancelledOrders },
     { indicador: 'Ticket promedio', valor: summary.averageTicket },
