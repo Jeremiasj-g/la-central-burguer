@@ -42,6 +42,7 @@ describe('Exportación / movimientos de personal',()=>{
 });
 
 const reportMocks={
+  '@/features/pedidosya/utils/pedidosya-finance.utils':loadSource('src/features/pedidosya/utils/pedidosya-finance.utils.ts'),
   './report-dates.utils':loadSource('src/features/reportes/utils/report-dates.utils.ts'),
   './report-promotions.utils':{summarizePromotionSales:()=>({})},
   './product-margin.utils':{analyzeProductMargins:()=>({}),buildProductMarginExportRows:()=>[]},

@@ -4,7 +4,7 @@
 
 ## Alcance y recorrido
 
-`/admin/venta-mostrador`; ventas de mostrador y registro manual de PedidosYa; pedidos web comparten orders/order_items.
+`/admin/venta-mostrador`; ventas de mostrador; pedidos web comparten orders/order_items. El canal externo usa exclusivamente el reportador [PedidosYa](../pedidosya-v2.md) en /admin/pedidosya.
 
 ## Historias de usuario
 
@@ -14,7 +14,7 @@
 ## Reglas de negocio
 
 - Modalidades mostrador takeaway/dine_in; notas conservan modalidad según servicio.
-- Pedido externo PedidosYa se registra por su RPC propia; no implica recaudación en caja ni reparto propio.
+- El registro manual de PedidosYa no se ofrece en la interfaz de esta versión. Los reportes oficiales importados quedan separados de orders; las RPC históricas se conservan sin crear ventas internas ni asumir depósito bancario.
 - La RPC admin_save_counter_sale exige actor admin, requestKey, 1–50 líneas e importe esperado; rechaza cambio de precio y reuso de clave con datos distintos.
 - Edición exige versión actual y no permite venta mixta ni venta con plan/cobros registrados.
 - Pago combinado condicionado a configuración; no asumir habilitado en entorno.
@@ -25,7 +25,7 @@
 | Operación | Entrada / condición | Resultado / error |
 | --- | --- | --- |
 | Crear / editar mostrador | CreateCounterSaleInput, requestKey, expectedTotal, expectedUpdatedAt para edición | CounterSaleResult con orderId/orderCode/total; error si cambia precio |
-| Guardar PedidosYa | items, requestKey, id opcional y versión | admin_save_pedidosya_sale; resultado de venta |
+| Importar PedidosYa | reporte oficial XLSX/CSV | admin_import_pedidosya; nuevos, actualizados y omitidos; rechazo íntegro si hay errores |
 | Listar | filtros estado, pago, modalidad, búsqueda, orden, página | CounterSalesPage |
 | Cancelar | id, canal, versión opcional | cambio de estado o error |
 

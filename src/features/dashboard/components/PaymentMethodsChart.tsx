@@ -14,7 +14,7 @@ export function PaymentMethodsChart({ data, periodLabel }: { data: ChartPoint[];
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={data} dataKey="value" nameKey="name" innerRadius={58} outerRadius={88} paddingAngle={4}>
-              {data.map((_, index) => <Cell key={index} fill={colors[index % colors.length]} />)}
+              {data.map((entry, index) => <Cell key={entry.name} fill={entry.name==='PedidosYa'?'#EC0050':colors[index % colors.length]} />)}
             </Pie>
             <ChartValueTooltip metric="count" />
           </PieChart>
